@@ -1,0 +1,27 @@
+repo=launchpad
+--- files this slice adds ---
+?? PLAN.md
+?? evidence/
+?? reports/
+?? scripts/prove.sh
+--- PLAN.md first 20 ---
+# Contract v3 walking skeleton
+
+Read-only product: GitHub epics
+[prayog-skills#45](https://github.com/drivestream-lab/prayog-skills/issues/45) and
+[launchpad#100](https://github.com/drivestream-lab/launchpad/issues/100).
+This file does not replace those tickets.
+
+Wave done: sandbox can start one walking-skeleton initiative on candidate tags
+`v3.0.0-rc.1` (prayog-skills) and `v0.5.40-rc.1` (this repo). Programme certificate
+and Mandate journeys are out of this wave. `main` and frozen `v0.5.x` tags are
+not moved.
+
+This repo owns slices 4-5. prayog-skills owns slices 1-3. Slice 0 is both.
+
+## Roles
+
+Every role uses the default model active in the IDE. No role names a model.
+The report names the model that answered.
+
+| Call | Session | Does |

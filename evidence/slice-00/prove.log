@@ -1,0 +1,13 @@
+repo=launchpad
+branch=contract-v3
+parent=b4b81d281f321d2a7d2db2a7fddd39349c6f2a8f
+prove=.rwxr-xr-x@ 817 kumardeepak 29 Nov 13:56 /Users/kumardeepak/workspace/drivestream-lab/launchpad/scripts/prove.sh
+--- prove.sh ---
+PASS  PLAN.md exists
+PASS  PLAN.md names contract-v3
+PASS  PLAN.md lists slice 0
+PASS  reports/ exists
+PASS  scripts/prove.sh is executable
+
+passed=5 failed=0
+exit=0
