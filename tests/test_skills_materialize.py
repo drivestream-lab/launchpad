@@ -145,6 +145,38 @@ class TestResolveSkillNames:
             *_FORGE_SKILLS,
         ]
 
+    def test_v3_pin_omits_frozen_v2_lane_skills(self, tmp_path: Path):
+        (tmp_path / "delivery-contract.yaml").write_text(
+            "id: sdd-delivery\nversion: 3\nworkflow: workflow.yaml\n",
+            encoding="utf-8",
+        )
+        (tmp_path / "workflow.yaml").write_text("id: initiative\n", encoding="utf-8")
+        profile = tmp_path / "profiles" / "meta-pm.yaml"
+        profile.parent.mkdir(parents=True)
+        profile.write_text(
+            "profile: meta-pm\n"
+            "requirements_skills:\n"
+            "  - write-outline\n"
+            "  - write-prd\n"
+            "  - prd-think\n"
+            "forge_skills:\n"
+            "  - open-draft-pr\n",
+            encoding="utf-8",
+        )
+        for name in ("write-outline", "write-prd"):
+            skill = tmp_path / "skills" / name
+            skill.mkdir(parents=True)
+            (skill / "SKILL.md").write_text(f"# {name}\n", encoding="utf-8")
+        forge = tmp_path / "skills" / "forge" / "open-draft-pr"
+        forge.mkdir(parents=True)
+        (forge / "SKILL.md").write_text("# open-draft-pr\n", encoding="utf-8")
+        v2 = tmp_path / "skills" / "requirements" / "prd-think"
+        v2.mkdir(parents=True)
+        (v2 / "SKILL.md").write_text("# prd-think\n", encoding="utf-8")
+        names = resolve_skill_names(tmp_path, _meta_profile(), "meta-pm")
+        assert names == ["write-outline", "write-prd", "open-draft-pr"]
+        assert "prd-think" not in names
+
     def test_delivery_contract_from_pinned_fixture(self):
         assert resolve_delivery_contract(FIXTURES) == "sdd-delivery/v2"
 

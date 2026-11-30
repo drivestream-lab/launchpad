@@ -176,7 +176,34 @@ def resolve_skill_names(
             continue
         seen.add(name)
         names.append(name)
-    return names
+    return _v3_walking_skeleton_names(submodule_root, names)
+
+
+def _v3_walking_skeleton_names(submodule_root: Path, names: list[str]) -> list[str]:
+    """On sdd-delivery/v3, the pin lists flat v3 packages and forge helpers only.
+
+    Frozen v0.5.x names under skills/{requirements,development}/ stay in the
+    prayog profile YAML (consistency still requires them) but must not appear
+    on a v3 programme pin.
+    """
+    try:
+        raw = load_delivery_contract(submodule_root)
+    except HarnessResolveError:
+        return names
+    if str(raw.get("version")) != "3":
+        return names
+    kept: list[str] = []
+    for name in names:
+        flat = submodule_root / "skills" / name / "SKILL.md"
+        forge = submodule_root / "skills" / "forge" / name / "SKILL.md"
+        if flat.is_file() or forge.is_file():
+            kept.append(name)
+    if not kept:
+        raise HarnessResolveError(
+            "sdd-delivery/v3 pin resolved no walking-skeleton skills "
+            "(skills/{name}/ or skills/forge/{name}/)"
+        )
+    return kept
 
 
 def find_skill_source_dir(submodule_root: Path, skill_name: str, *, lane_key: str) -> Path | None:
