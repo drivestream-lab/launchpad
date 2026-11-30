@@ -48,6 +48,9 @@ Open the **repo root**. Skills are gitignored until clone + apply.
 App: `/write-spec` … `/sign-gate`. Board: `/sync-tickets`.
 Last gate `done`/`stopped` **closes** the GitHub issue.
 
+The pin is a **clean slate**. Frozen v0.5.6 packages are not materialized;
+they live on tag `v0.5.6`.
+
 `apply-harness` seeds folders only. It does not resurrect folded `{id}` papers.
 
 ## Not this kit

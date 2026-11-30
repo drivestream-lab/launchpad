@@ -166,7 +166,7 @@ def resolve_skill_names(
         raise HarnessResolveError(
             f"profiles/{profile_file}.yaml has no {FORGE_SKILLS_KEY} list at the pinned "
             f"prayog ref. Add a non-empty {FORGE_SKILLS_KEY} block "
-            f"(e.g. commit-workspace, open-draft-pr, create-board-tickets)."
+            f"(e.g. commit-workspace, open-draft-pr)."
         )
 
     seen: set[str] = set()
@@ -182,9 +182,9 @@ def resolve_skill_names(
 def _v3_walking_skeleton_names(submodule_root: Path, names: list[str]) -> list[str]:
     """On sdd-delivery/v3, the pin lists flat v3 packages and forge helpers only.
 
-    Frozen v0.5.x names under skills/{requirements,development}/ stay in the
-    prayog profile YAML (consistency still requires them) but must not appear
-    on a v3 programme pin.
+    Frozen v0.5.x lanes are not on this pin. Profile YAML lists walking-skeleton
+    names only; this filter still drops anything without skills/{name}/ or
+    skills/forge/{name}/.
     """
     try:
         raw = load_delivery_contract(submodule_root)
@@ -207,9 +207,10 @@ def _v3_walking_skeleton_names(submodule_root: Path, names: list[str]) -> list[s
 
 
 def find_skill_source_dir(submodule_root: Path, skill_name: str, *, lane_key: str) -> Path | None:
-    """Locate skills/{requirements|development|forge}/{name} inside prayog-skills.
+    """Locate a skill package inside the pinned prayog-skills tree.
 
-    Search order: lane bucket (requirements or development from ``lane_key``), then forge.
+    v3: ``skills/{name}/`` then ``skills/forge/{name}/``.
+    v0.5.6: ``skills/{requirements|development|forge}/{name}/``.
     """
     flat = submodule_root / "skills" / skill_name
     if (flat / "SKILL.md").is_file():

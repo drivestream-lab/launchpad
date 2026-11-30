@@ -16,5 +16,7 @@ Greenfield: [`contract-v3.md`](contract-v3.md). This page is the factory delta.
 | Re-apply harness | could look like restoring papers | seed dirs only; no `{id}` resurrection |
 | Closure | `/purge-initiative-artifacts-*` | no purge command in the pin |
 
-In-flight v0.5.6 programmes stay on that pin. New programmes take rc.3 (after
-Mandate W2, live sandbox moves from rc.1).
+The v3 pin is a **clean slate**: frozen `skills/{requirements,development,engg-reviews}/`
+are not on `v3.0.0-rc.3`. They remain on tag `v0.5.6`. In-flight v0.5.6
+programmes stay on that pin. New programmes take rc.3 (after Mandate W2,
+live sandbox moves from rc.1).
