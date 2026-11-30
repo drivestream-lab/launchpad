@@ -1,0 +1,6 @@
+profile: python-backend
+delivery_contract: sdd-delivery/v3
+role: service
+agent_skills:
+  repo: drivestream-lab/prayog-skills
+  ref: v3.0.0-rc.1

@@ -1,0 +1,6 @@
+profile: meta-pm
+delivery_contract: sdd-delivery/v3
+role: meta
+agent_skills:
+  repo: drivestream-lab/prayog-skills
+  ref: v3.0.0-rc.1
