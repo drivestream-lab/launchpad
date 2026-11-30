@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from launchpad.github_client import GitHubError
-from launchpad.github_ops import ensure_label, team_repo_permission
+from launchpad.github_ops import ensure_label, ensure_ruleset, team_repo_permission
 
 
 class FakeClient:
@@ -66,6 +68,24 @@ def test_ensure_label_updates_drift() -> None:
         description="prd-impact-acceptance awaiting PE review",
     )
     assert client.calls[-1][0] == "PATCH"
+
+
+def test_ensure_ruleset_fails_when_get_existing_fails() -> None:
+    body = {"name": "sdd-governed", "rules": []}
+    client = FakeClient(
+        [
+            [{"id": 9, "name": "sdd-governed"}],
+            GitHubError("read failed", status=500),
+        ]
+    )
+    with pytest.raises(GitHubError, match="read failed"):
+        ensure_ruleset(
+            client,  # type: ignore[arg-type]
+            "org",
+            "repo",
+            body,
+        )
+    assert not any(method == "PUT" for method, _path, _body in client.calls)
 
 
 def test_team_repo_permission_reports_access() -> None:

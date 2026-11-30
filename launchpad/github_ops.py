@@ -560,12 +560,9 @@ def ensure_ruleset(
         else:
             print(f"  Updating ruleset: {org}/{repo} {name!r} (id={existing_id})")
             payload = body
-            try:
-                current = client.rest(
-                    "GET", f"/repos/{org}/{repo}/rulesets/{existing_id}"
-                )
-            except GitHubError:
-                current = None
+            current = client.rest(
+                "GET", f"/repos/{org}/{repo}/rulesets/{existing_id}"
+            )
             if isinstance(current, dict):
                 payload = merge_status_check_apps(body, current)
             client.rest(

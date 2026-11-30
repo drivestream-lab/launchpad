@@ -188,7 +188,7 @@ stamp:
 
 records:
   attestation:
-    location: pull-request-comment
+    location: approve-review-body
     format: yaml
     top-level-key: attestation
     extra-keys: closed
@@ -199,6 +199,11 @@ records:
       encoding: hex
       file: content-sha256
       directory: sorted-path-and-file-digest
+      paths-relative-to: repo-root
+      text-encoding: utf-8
+      line: "{path} {file-digest}"
+      separator: "\n"
+      trailing-newline: true
     upstream-heads:
       item: [repo, pull-request, head]
     fields: [initiative, gate, repo, pull-request, head, digests, artifact-paths, upstream-heads, stamp]

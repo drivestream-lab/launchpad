@@ -66,8 +66,8 @@ def main() -> int:
     bypass = ruleset.get("bypass")
     if not isinstance(bypass, list) or bypass:
         fail("ruleset bypass must be empty", errors)
-    if ruleset.get("workflows_codeowner") != "@platform-engineer":
-        fail("workflows_codeowner must be @platform-engineer", errors)
+    if "workflows_codeowner" in ruleset:
+        fail("workflows_codeowner must not be recorded; CODEOWNERS binds workflows", errors)
     if ruleset.get("enforcement") != "active":
         fail("ruleset enforcement must be active", errors)
     checks = (ruleset.get("required_status_checks") or {}).get("mandate") or []
@@ -82,15 +82,22 @@ def main() -> int:
         ROOT / "launchpad" / "templates" / "github" / "workflows" / "deploy-stub.yml"
     )
     pin_decision = ROOT / "decisions" / "pin-prayog-skills-v3.yaml"
+    packaged_pin = ROOT / "launchpad" / "decisions" / "pin-prayog-skills-v3.yaml"
     for path, label in (
         (reviewers_tpl, "REVIEWERS template"),
         (verify_tpl, "mandate-verify workflow template"),
         (deploy_tpl, "deploy-stub workflow template"),
         (pin_decision, "pin decision"),
+        (packaged_pin, "packaged pin decision"),
     ):
         if not path.is_file():
             fail(f"missing {label}: {path.relative_to(ROOT)}", errors)
 
+    if pin_decision.is_file() and packaged_pin.is_file():
+        if pin_decision.read_text(encoding="utf-8") != packaged_pin.read_text(
+            encoding="utf-8"
+        ):
+            fail("packaged pin decision must match decisions/pin-prayog-skills-v3.yaml", errors)
     if pin_decision.is_file():
         pin = yaml.safe_load(pin_decision.read_text(encoding="utf-8")) or {}
         if pin.get("ref") != "v3.0.0-rc.1":
@@ -194,6 +201,7 @@ def main() -> int:
                     tracker={"kind": "github", "project": "prove"},
                     declared_role=role,
                     stack_profile=profile,
+                    status_check_apps={"mandate/gate-decision": 4242},
                 )
                 if gaps:
                     fail(f"seeded {role} repo is not ready: {gaps}", errors)
@@ -207,6 +215,7 @@ def main() -> int:
                         tracker={"kind": "github", "project": "prove"},
                         declared_role=role,
                         stack_profile=profile,
+                        status_check_apps={"mandate/gate-decision": 4242},
                     )
                     if not any("REVIEWERS" in item for item in gaps):
                         fail("readiness did not name missing REVIEWERS", errors)

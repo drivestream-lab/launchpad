@@ -17,7 +17,12 @@ from launchpad.v3.reviewers import (
     generate_codeowners,
     parse_reviewers,
 )
-from launchpad.v3.ruleset import github_ruleset_body, merge_status_check_apps, ruleset_payload
+from launchpad.v3.ruleset import (
+    github_ruleset_body,
+    merge_status_check_apps,
+    require_mandate_check_app,
+    ruleset_payload,
+)
 from launchpad.v3.scaffold import seed_governed_repo
 
 V3 = Path(__file__).resolve().parent / "fixtures" / "prayog-skills-v3"
@@ -241,6 +246,7 @@ def test_seeded_mandate_repo_skips_verify_and_deploy(tmp_path: Path):
         tracker=TRACKER,
         declared_role="service",
         stack_profile="python-backend",
+        status_check_apps={"mandate/gate-decision": 4242},
     )
     assert errors == []
     assert not (repo / ".github/workflows/mandate-verify.yml").is_file()
@@ -268,7 +274,7 @@ def test_readiness_rejects_branch_pin(tmp_path: Path):
         declared_role="service",
         stack_profile="python-backend",
     )
-    assert any("commit SHA" in item for item in errors)
+    assert any("recorded tag or local_sha" in item for item in errors)
 
 
 def test_seeded_meta_repo_has_meta_folders(tmp_path: Path):
@@ -281,6 +287,7 @@ def test_seeded_meta_repo_has_meta_folders(tmp_path: Path):
         tracker=TRACKER,
         declared_role="meta",
         stack_profile="meta-pm",
+        status_check_apps={"mandate/gate-decision": 4242},
     )
     assert errors == []
     assert (repo / "docs/prd").is_dir()
@@ -374,6 +381,51 @@ def test_governance_v3_fields():
     assert gov.status_check_apps == {"mandate/gate-decision": 4242}
     assert gov.tracker["kind"] == "github"
     assert gov.repos["mandate-sandbox-meta"].role == "meta"
+
+
+def test_require_mandate_check_app_fails_when_missing():
+    with pytest.raises(ValueError, match="status_check_apps"):
+        require_mandate_check_app("mandate", {})
+    require_mandate_check_app("github", {})
+    require_mandate_check_app("mandate", {"mandate/gate-decision": 4242})
+
+
+def test_mandate_readiness_names_missing_app(tmp_path: Path):
+    repo = _ready(tmp_path, "service", enforcement_profile="mandate")
+    errors = check_governed_readiness(
+        repo,
+        role="service",
+        expected_labels=_labels("python-backend"),
+        enforcement_profile="mandate",
+        tracker=TRACKER,
+        declared_role="service",
+        stack_profile="python-backend",
+    )
+    assert any("status_check_apps mandate/gate-decision" in item for item in errors)
+
+
+def test_readiness_rejects_sha_other_than_local_sha(tmp_path: Path):
+    repo = _ready(tmp_path, "service")
+    pin = repo / ".harness-pin.yaml"
+    pin.write_text(
+        "profile: python-backend\n"
+        "delivery_contract: sdd-delivery/v3\n"
+        "role: service\n"
+        "agent_skills:\n"
+        "  repo: drivestream-lab/prayog-skills\n"
+        "  ref: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+        encoding="utf-8",
+    )
+    errors = check_governed_readiness(
+        repo,
+        role="service",
+        expected_labels=_labels("python-backend"),
+        enforcement_profile="github",
+        tracker=TRACKER,
+        declared_role="service",
+        stack_profile="python-backend",
+    )
+    assert any("recorded tag or local_sha" in item for item in errors)
 
 
 def test_governance_rejects_star_role():

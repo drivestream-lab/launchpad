@@ -10,7 +10,6 @@ block_force_push: true
 block_deletion: true
 require_up_to_date: false
 enforcement: active
-workflows_codeowner: "@platform-engineer"
 
 required_approvals:
   mandate: 0

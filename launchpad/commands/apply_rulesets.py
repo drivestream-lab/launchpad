@@ -12,7 +12,7 @@ from launchpad.schema import SchemaError
 from launchpad.schema.governance import load_governance
 from launchpad.schema.programme import load_programme
 from launchpad.ui import print_next_box
-from launchpad.v3.ruleset import github_ruleset_body
+from launchpad.v3.ruleset import github_ruleset_body, require_mandate_check_app
 
 
 def _find_config(config_dir: Path, pattern: str) -> Path | None:
@@ -56,6 +56,11 @@ def run_apply_rulesets(
         return 1
 
     profile = governance.profile or "github"
+    try:
+        require_mandate_check_app(profile, governance.status_check_apps)
+    except ValueError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
     body = github_ruleset_body(profile, check_apps=governance.status_check_apps)
     print(f"apply-rulesets  →  {governance.org}/{target}  [profile: {profile}]")
     merge_methods = ["merge"]

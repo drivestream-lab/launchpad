@@ -36,7 +36,6 @@ def ruleset_payload(profile: str, defaults: dict[str, Any] | None = None) -> dic
         "block_deletion": data.get("block_deletion"),
         "require_up_to_date": data.get("require_up_to_date"),
         "enforcement": data.get("enforcement"),
-        "workflows_codeowner": data.get("workflows_codeowner"),
         "required_approvals": approvals,
         "required_status_checks": list(checks),
         "require_code_owner_reviews": profile == "github",
@@ -45,6 +44,19 @@ def ruleset_payload(profile: str, defaults: dict[str, Any] | None = None) -> dic
 
 
 RULESET_NAME = "sdd-governed"
+MANDATE_GATE_CHECK = "mandate/gate-decision"
+
+
+def require_mandate_check_app(profile: str, check_apps: dict[str, int] | None) -> None:
+    """Fail closed: mandate required checks must name an App integration_id."""
+    if profile != "mandate":
+        return
+    apps = check_apps or {}
+    if MANDATE_GATE_CHECK not in apps:
+        raise ValueError(
+            "profile mandate requires status_check_apps"
+            f"[{MANDATE_GATE_CHECK!r}] (GitHub App integration_id)"
+        )
 
 GITHUB_FREE_RULES_HINT = (
     "Private repos on GitHub Free cannot use classic branch protection or "

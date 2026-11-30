@@ -93,6 +93,7 @@ def main() -> int:
             tracker=governance.tracker,
             declared_role=role,
             stack_profile=stack,
+            status_check_apps=governance.status_check_apps,
         )
         if gaps:
             fail(f"{name} not ready: {gaps}", errors)

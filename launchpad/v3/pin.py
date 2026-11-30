@@ -8,37 +8,58 @@ from typing import Any
 
 import yaml
 
-PIN_REF = "v3.0.0-rc.1"
 PIN_CONTRACT = "sdd-delivery/v3"
-PIN_DECISION = Path(__file__).resolve().parents[2] / "decisions" / "pin-prayog-skills-v3.yaml"
+PIN_REF = "v3.0.0-rc.1"
+_PACKAGE_DECISION = (
+    Path(__file__).resolve().parent.parent / "decisions" / "pin-prayog-skills-v3.yaml"
+)
+_REPO_DECISION = (
+    Path(__file__).resolve().parents[2] / "decisions" / "pin-prayog-skills-v3.yaml"
+)
+PIN_DECISION = _PACKAGE_DECISION
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
-def recorded_pin_ref(ref: str) -> bool:
-    """True when ref is the recorded tag or a commit SHA. Branch names fail."""
-    value = (ref or "").strip()
-    return value == PIN_REF or bool(_SHA_RE.fullmatch(value))
-
-
 def load_pin_decision(path: Path | None = None) -> dict[str, Any]:
-    """Load the recorded pin. After pip install, prefer an explicit path or cwd."""
-    target = path or PIN_DECISION
-    if not target.is_file():
-        fallback = Path.cwd() / "decisions" / "pin-prayog-skills-v3.yaml"
-        if fallback.is_file():
-            target = fallback
-        else:
-            raise FileNotFoundError(
-                f"pin decision not found at {target} or {fallback}"
-            )
+    """Load the recorded pin. Packaged copy wins after pip install."""
+    candidates: list[Path] = []
+    if path is not None:
+        candidates.append(path)
+    candidates.extend(
+        (
+            _PACKAGE_DECISION,
+            _REPO_DECISION,
+            Path.cwd() / "decisions" / "pin-prayog-skills-v3.yaml",
+        )
+    )
+    target = next((item for item in candidates if item.is_file()), None)
+    if target is None:
+        raise FileNotFoundError(
+            "pin decision not found at "
+            + ", ".join(str(item) for item in candidates)
+        )
     raw = yaml.safe_load(target.read_text(encoding="utf-8")) or {}
     if not isinstance(raw, dict):
         raise ValueError("pin decision must be a mapping")
     return raw
 
 
+def recorded_pin_ref(ref: str, decision: dict[str, Any] | None = None) -> bool:
+    """True when ref is the decision's tag or its recorded local_sha."""
+    try:
+        recorded = decision if decision is not None else load_pin_decision()
+    except FileNotFoundError:
+        return False
+    value = (ref or "").strip()
+    tag = str(recorded.get("ref") or "").strip()
+    local_sha = str(recorded.get("local_sha") or "").strip()
+    if value and value == tag:
+        return True
+    return bool(_SHA_RE.fullmatch(value) and value == local_sha)
+
+
 def render_v3_harness_pin(*, profile: str, role: str, ref: str | None = None) -> str:
-    pin_ref = (ref or "").strip() or PIN_REF
+    pin_ref = (ref or "").strip() or str(load_pin_decision().get("ref") or "").strip()
     return (
         f"profile: {profile}\n"
         f"delivery_contract: {PIN_CONTRACT}\n"

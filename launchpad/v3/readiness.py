@@ -10,7 +10,7 @@ import yaml
 from launchpad.v3.folders import FILES_BY_ROLE, FOLDERS_BY_ROLE
 from launchpad.v3.pin import PIN_CONTRACT, recorded_pin_ref
 from launchpad.v3.reviewers import ReviewersError, generate_codeowners, parse_reviewers
-from launchpad.v3.ruleset import V2_LABELS, ruleset_payload
+from launchpad.v3.ruleset import MANDATE_GATE_CHECK, V2_LABELS, ruleset_payload
 
 GITHUB_VERIFY_MARKERS = (
     "workflow_dispatch",
@@ -41,6 +41,7 @@ def check_governed_readiness(
     tracker: dict[str, Any] | None = None,
     declared_role: str = "",
     stack_profile: str = "",
+    status_check_apps: dict[str, int] | None = None,
 ) -> list[str]:
     """Return named gaps. Empty list means the repo is ready."""
     errors: list[str] = []
@@ -117,7 +118,12 @@ def check_governed_readiness(
         if not ref:
             _missing("v3 pin (ref)", errors)
         elif not recorded_pin_ref(ref):
-            _missing("v3 pin (ref must be v3.0.0-rc.1 or a commit SHA)", errors)
+            _missing("v3 pin (ref must be the recorded tag or local_sha)", errors)
+
+    if enforcement_profile == "mandate":
+        apps = status_check_apps or {}
+        if MANDATE_GATE_CHECK not in apps:
+            _missing(f"status_check_apps {MANDATE_GATE_CHECK}", errors)
 
     if not labels_path.is_file():
         _missing("labels", errors)
