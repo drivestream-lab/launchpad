@@ -11,6 +11,22 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ---
 
+## [0.5.40-rc.1] — 2026-11-30
+
+Walking-skeleton RC on `contract-v3` (not `main`). Pin `prayog-skills` at `v3.0.0-rc.1`. Later factory fixes are `v0.5.40-rc.2` and up.
+
+### Added
+
+- Mandate profile fail-closed on missing `status_check_apps["mandate/gate-decision"]`.
+- Packaged pin decision in the wheel; pytest fails if it drifts from `decisions/`.
+
+### Changed
+
+- `ensure_ruleset` raises on GET failure (no PUT without the current App id).
+- Dropped `workflows_codeowner` from ruleset defaults (CODEOWNERS already binds workflows).
+
+---
+
 ## [0.5.39] — 2026-09-30
 
 ### Changed

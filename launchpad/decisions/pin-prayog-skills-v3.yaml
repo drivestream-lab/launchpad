@@ -5,11 +5,10 @@ apiVersion: launchpad/v1
 kind: RecordedDecision
 id: pin-prayog-skills-v3
 ticket: 96
-status: pending-tag
+status: tagged
 ref: v3.0.0-rc.1
 delivery_contract: sdd-delivery/v3
-# Candidate tag is not cut yet. KD cuts. SHA is prayog-skills origin/contract-v3
-# at 39ed681 (golden eval is the ticket uniqueness proof).
+# KD cut v3.0.0-rc.1 on contract-v3. Later fixes are v3.0.0-rc.2+.
 local_sha: 39ed681b59c6a0570f72429668add69f303e8f31
 decision: >-
   New Mandate-governed programmes pin drivestream-lab/prayog-skills at
