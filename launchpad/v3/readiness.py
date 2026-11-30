@@ -24,7 +24,6 @@ DEPLOY_FIELDS = (
     "finished-at",
     "result",
 )
-EXPECTED_LABEL_COUNT = 32
 
 
 def _missing(name: str, errors: list[str]) -> None:
@@ -111,8 +110,8 @@ def check_governed_readiness(
         raw = yaml.safe_load(labels_path.read_text(encoding="utf-8")) or {}
         names = [str(item) for item in (raw.get("labels") or [])]
         expected = [str(item) for item in expected_labels]
-        if len(names) != EXPECTED_LABEL_COUNT:
-            _missing(f"labels (count {len(names)} != {EXPECTED_LABEL_COUNT})", errors)
+        if not expected:
+            _missing("labels (no profile-scoped expected set)", errors)
         overlap = set(names) & V2_LABELS
         if overlap:
             _missing(f"labels (v2 leftovers {sorted(overlap)})", errors)

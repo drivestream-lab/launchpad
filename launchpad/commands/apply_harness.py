@@ -35,6 +35,7 @@ from launchpad.harness.skills_resolve import (
     HarnessResolveError,
     copy_harness_profile,
     resolve_delivery_contract,
+    resolve_gate_resources,
     resolve_skill_names,
     slash_list,
 )
@@ -46,7 +47,6 @@ from launchpad.schema.harness import HarnessProfile, load_harness
 from launchpad.schema.governance import load_governance
 from launchpad.ui import print_next_box
 from launchpad.v3.folders import role_from_profile
-from launchpad.v3.labels import V3_CONTRACT_FIXTURE, labels_from_contract
 from launchpad.v3.reviewers import ReviewersError
 from launchpad.v3.scaffold import seed_governed_repo
 
@@ -415,6 +415,29 @@ _DELIVERY_WORKFLOW_TEMPLATES: tuple[str, ...] = (
 _V3_CONTRACT = "sdd-delivery/v3"
 
 
+def _resolve_v3_labels(
+    prayog_submodule: Path,
+    profile_name: str,
+    *,
+    apply: bool,
+) -> list[dict[str, str]] | None:
+    """Profile-scoped labels from the pinned contract. Never a test fixture.
+
+    None means dry-run before the submodule exists. Missing contract on
+    apply is an error.
+    """
+    contract_path = prayog_submodule / "delivery-contract.yaml"
+    if contract_path.is_file():
+        labels, _roles = resolve_gate_resources(prayog_submodule, profile_name)
+        return labels
+    if apply:
+        raise HarnessResolveError(
+            "pinned prayog-skills has no delivery-contract.yaml; "
+            "bump skills[].ref to a GitHub release that ships the contract"
+        )
+    return None
+
+
 def _seed_delivery_workflows(
     repo_path: Path,
     *,
@@ -597,7 +620,6 @@ def _apply_harness_to_repo(
     meta_templates: Path | None = None,
     repo_role: str = "",
     enforcement_profile: str = "",
-    v3_labels: list[dict[str, str]] | None = None,
     delivery_roles: dict[str, str] | None = None,
     known_teams: set[str] | None = None,
 ) -> int:
@@ -716,13 +738,29 @@ def _apply_harness_to_repo(
             profile_name=profile_name,
             apply=False,
         )
+        v3_labels: list[dict[str, str]] = []
+        if delivery_contract == _V3_CONTRACT:
+            try:
+                resolved = _resolve_v3_labels(
+                    prayog_submodule, profile_name, apply=False
+                )
+            except HarnessResolveError as exc:
+                print(f"ERROR: {exc}", file=sys.stderr)
+                return 1
+            if resolved is None:
+                print(
+                    "    [dry-run] v3 labels  ← pinned delivery-contract.yaml "
+                    "after submodule pin"
+                )
+            else:
+                v3_labels = resolved
         try:
             _seed_v3_governed(
                 repo_path,
                 delivery_contract=delivery_contract,
                 profile_name=profile_name,
                 role=repo_role or role_from_profile(profile_name),
-                labels=v3_labels or [],
+                labels=v3_labels,
                 enforcement_profile=enforcement_profile,
                 apply=False,
                 org=org,
@@ -856,13 +894,21 @@ def _apply_harness_to_repo(
         profile_name=profile_name,
         apply=True,
     )
+    v3_labels: list[dict[str, str]] = []
+    if delivery_contract == _V3_CONTRACT:
+        try:
+            resolved = _resolve_v3_labels(prayog_submodule, profile_name, apply=True)
+        except HarnessResolveError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        v3_labels = resolved or []
     try:
         _seed_v3_governed(
             repo_path,
             delivery_contract=delivery_contract,
             profile_name=profile_name,
             role=repo_role or role_from_profile(profile_name),
-            labels=v3_labels or [],
+            labels=v3_labels,
             enforcement_profile=enforcement_profile,
             apply=True,
             org=org,
@@ -870,7 +916,7 @@ def _apply_harness_to_repo(
             known_teams=known_teams,
             pin_ref=agent_skills_ref or None,
         )
-    except ReviewersError as exc:
+    except (ReviewersError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
     return 0
@@ -1001,12 +1047,6 @@ def _run_apply_harness(
 
     entry = gov.repos.get(target)
     repo_role = (entry.role if entry and entry.role else role_from_profile(profile_name))
-    v3_labels: list[dict[str, str]] = []
-    if h.delivery_contract == _V3_CONTRACT:
-        contract_path = repo_path / PRAYOG_SKILLS_SUBMODULE_REL / "delivery-contract.yaml"
-        if not contract_path.is_file():
-            contract_path = V3_CONTRACT_FIXTURE
-        v3_labels = [{"name": name} for name in labels_from_contract(contract_path)]
     result = _apply_harness_to_repo(
         repo_path,
         profile,
@@ -1021,7 +1061,6 @@ def _run_apply_harness(
         meta_templates=cdir / "templates",
         repo_role=repo_role,
         enforcement_profile=gov.profile,
-        v3_labels=v3_labels,
         delivery_roles=h.delivery_roles,
         known_teams=set(gov.team_names),
     )

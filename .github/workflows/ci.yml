@@ -2,9 +2,9 @@ name: ci
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main, develop, contract-v3]
   pull_request:
-    branches: [main, develop]
+    branches: [main, develop, contract-v3]
 
 jobs:
   test:
@@ -43,6 +43,9 @@ jobs:
 
       - name: Full unit test suite
         run: pytest tests/ -v
+
+      - name: Walking-skeleton v3 prove
+        run: bash scripts/prove.sh
 
       - name: Schema smoke — example config validates
         run: |

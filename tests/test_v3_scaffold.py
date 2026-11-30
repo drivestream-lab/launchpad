@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from launchpad.harness.skills_resolve import resolve_gate_resources
 from launchpad.schema.governance import GovernanceSchema, SchemaError
 from launchpad.v3.folders import FOLDERS_BY_ROLE
-from launchpad.v3.labels import labels_from_contract
 from launchpad.v3.pin import PIN_CONTRACT, PIN_REF, load_pin_decision
 from launchpad.v3.readiness import check_governed_readiness
 from launchpad.v3.reviewers import (
@@ -20,15 +20,21 @@ from launchpad.v3.reviewers import (
 from launchpad.v3.ruleset import github_ruleset_body, ruleset_payload
 from launchpad.v3.scaffold import seed_governed_repo
 
-LABELS = labels_from_contract()
+V3 = Path(__file__).resolve().parent / "fixtures" / "prayog-skills-v3"
 TRACKER = {"kind": "github", "project": "Mandate sandbox"}
 
 
+def _labels(profile: str) -> list[str]:
+    labels, _roles = resolve_gate_resources(V3, profile)
+    return [item["name"] for item in labels]
+
+
 def _ready(tmp_path: Path, role: str = "service") -> Path:
+    profile = "meta-pm" if role == "meta" else "python-backend"
     seed_governed_repo(
         tmp_path,
         role=role,
-        labels=LABELS,
+        labels=_labels(profile),
         enforcement_profile="mandate",
         apply=True,
     )
@@ -116,12 +122,34 @@ def test_bind_reviewers_rejects_unknown_team():
         )
 
 
+def test_profile_scoped_labels_are_not_the_full_vocabulary():
+    meta = _labels("meta-pm")
+    app = _labels("python-backend")
+    assert len(meta) != 32
+    assert len(app) != 32
+    assert "prd/approved" in meta
+    assert "spec/approved" not in meta
+    assert "spec/approved" in app
+    assert "prd/approved" not in app
+
+
+def test_seed_without_labels_fails_closed(tmp_path: Path):
+    with pytest.raises(ValueError, match="profile-scoped labels"):
+        seed_governed_repo(
+            tmp_path,
+            role="service",
+            labels=[],
+            enforcement_profile="github",
+            apply=True,
+        )
+
+
 def test_seeded_service_repo_is_ready(tmp_path: Path):
     repo = _ready(tmp_path, "service")
     errors = check_governed_readiness(
         repo,
         role="service",
-        expected_labels=LABELS,
+        expected_labels=_labels("python-backend"),
         enforcement_profile="mandate",
         tracker=TRACKER,
         declared_role="service",
@@ -144,7 +172,7 @@ def test_seeded_meta_repo_has_meta_folders(tmp_path: Path):
     errors = check_governed_readiness(
         repo,
         role="meta",
-        expected_labels=LABELS,
+        expected_labels=_labels("meta-pm"),
         enforcement_profile="mandate",
         tracker=TRACKER,
         declared_role="meta",
@@ -180,7 +208,7 @@ def test_readiness_names_the_missing_item(tmp_path: Path, gone: str, named: str)
     errors = check_governed_readiness(
         repo,
         role="service",
-        expected_labels=LABELS,
+        expected_labels=_labels("python-backend"),
         enforcement_profile="mandate",
         tracker=TRACKER,
         declared_role="service",
@@ -201,7 +229,7 @@ def test_removing_one_label_is_named(tmp_path: Path):
     errors = check_governed_readiness(
         repo,
         role="service",
-        expected_labels=LABELS,
+        expected_labels=_labels("python-backend"),
         enforcement_profile="mandate",
         tracker=TRACKER,
         declared_role="service",

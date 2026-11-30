@@ -6,6 +6,7 @@ from pathlib import Path
 
 import yaml
 
+# Test helper only. Production apply-harness reads the pinned submodule.
 V3_CONTRACT_FIXTURE = (
     Path(__file__).resolve().parents[2]
     / "tests"
@@ -16,6 +17,7 @@ V3_CONTRACT_FIXTURE = (
 
 
 def labels_from_contract(path: Path | None = None) -> list[str]:
+    """All 32 vocabulary names. Profile-scoped apply uses resolve_gate_resources."""
     target = path or V3_CONTRACT_FIXTURE
     raw = yaml.safe_load(target.read_text(encoding="utf-8")) or {}
     github = raw.get("github") or {}

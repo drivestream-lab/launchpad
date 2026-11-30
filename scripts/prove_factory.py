@@ -113,7 +113,7 @@ def main() -> int:
                 fail(f"deploy-stub missing field {field}", errors)
 
     try:
-        from launchpad.v3.labels import labels_from_contract
+        from launchpad.harness.skills_resolve import resolve_gate_resources
         from launchpad.v3.readiness import check_governed_readiness
         from launchpad.v3.reviewers import ReviewersError, bind_reviewers, parse_reviewers
         from launchpad.v3.ruleset import github_ruleset_body
@@ -157,39 +157,49 @@ def main() -> int:
         fail("bind_reviewers left portable @product-manager in place", errors)
 
     if reviewers_tpl.is_file() and verify_tpl.is_file() and deploy_tpl.is_file():
-        label_names = labels_from_contract(CONTRACT)
-        with tempfile.TemporaryDirectory() as tmp:
-            repo = Path(tmp)
-            seed_governed_repo(
-                repo,
-                role="service",
-                labels=label_names,
-                enforcement_profile="mandate",
-                apply=True,
-            )
-            gaps = check_governed_readiness(
-                repo,
-                role="service",
-                expected_labels=label_names,
-                enforcement_profile="mandate",
-                tracker={"kind": "github", "project": "prove"},
-                declared_role="service",
-                stack_profile="python-backend",
-            )
-            if gaps:
-                fail(f"seeded service repo is not ready: {gaps}", errors)
-            (repo / "REVIEWERS").unlink()
-            gaps = check_governed_readiness(
-                repo,
-                role="service",
-                expected_labels=label_names,
-                enforcement_profile="mandate",
-                tracker={"kind": "github", "project": "prove"},
-                declared_role="service",
-                stack_profile="python-backend",
-            )
-            if not any("REVIEWERS" in item for item in gaps):
-                fail("readiness did not name missing REVIEWERS", errors)
+        role_profiles = (("service", "python-backend"), ("meta", "meta-pm"))
+        for role, profile in role_profiles:
+            labels, _roles = resolve_gate_resources(FIXTURE, profile)
+            label_names = [item["name"] for item in labels]
+            if len(label_names) == 32:
+                fail(f"{profile} labels must be profile-scoped, not the full 32", errors)
+            if role == "service" and "prd/approved" in label_names:
+                fail("service labels must not include prd/*", errors)
+            if role == "meta" and "spec/approved" in label_names:
+                fail("meta labels must not include spec/*", errors)
+            with tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp)
+                seed_governed_repo(
+                    repo,
+                    role=role,
+                    labels=label_names,
+                    enforcement_profile="mandate",
+                    apply=True,
+                )
+                gaps = check_governed_readiness(
+                    repo,
+                    role=role,
+                    expected_labels=label_names,
+                    enforcement_profile="mandate",
+                    tracker={"kind": "github", "project": "prove"},
+                    declared_role=role,
+                    stack_profile=profile,
+                )
+                if gaps:
+                    fail(f"seeded {role} repo is not ready: {gaps}", errors)
+                if role == "service":
+                    (repo / "REVIEWERS").unlink()
+                    gaps = check_governed_readiness(
+                        repo,
+                        role=role,
+                        expected_labels=label_names,
+                        enforcement_profile="mandate",
+                        tracker={"kind": "github", "project": "prove"},
+                        declared_role=role,
+                        stack_profile=profile,
+                    )
+                    if not any("REVIEWERS" in item for item in gaps):
+                        fail("readiness did not name missing REVIEWERS", errors)
 
     if errors:
         print("FAIL  v3 factory fixture")
@@ -197,6 +207,7 @@ def main() -> int:
             print(f"  {item}")
         return 1
     print("PASS  v3 fixture contract is sdd-delivery/v3 with 32 labels")
+    print("PASS  readiness expects profile-scoped labels, not 32 on every repo")
     print("PASS  ruleset defaults: merge-commit-only, empty bypass, mandate/gate-decision")
     print("PASS  pin decision records v3.0.0-rc.1 as sdd-delivery/v3")
     print("PASS  REVIEWERS, CODEOWNERS, folders, verify caller, stub deploy, readiness")

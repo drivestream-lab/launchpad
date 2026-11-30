@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 SANDBOX = ROOT / "tests" / "fixtures" / "mandate-sandbox"
+V3_FIXTURE = ROOT / "tests" / "fixtures" / "prayog-skills-v3"
 V2_LABELS = {"impact-map-lgtm", "spec-lgtm", "wave-accepted"}
 REPOS = (
     ("mandate-sandbox-meta", "meta", "meta-pm"),
@@ -32,7 +33,7 @@ def main() -> int:
     from launchpad.schema.governance import load_governance
     from launchpad.schema.harness import load_harness
     from launchpad.schema.programme import load_programme
-    from launchpad.v3.labels import labels_from_contract
+    from launchpad.harness.skills_resolve import resolve_gate_resources
     from launchpad.v3.readiness import check_governed_readiness
 
     programme_path = SANDBOX / "programme.yaml"
@@ -71,7 +72,6 @@ def main() -> int:
         if entry.stack != stack:
             fail(f"{name} stack {entry.stack!r} != {stack}", errors)
 
-    labels = labels_from_contract()
     for name, role, stack in REPOS:
         repo = SANDBOX / "repos" / name
         if not repo.is_dir():
@@ -81,10 +81,14 @@ def main() -> int:
         overlap = [label for label in V2_LABELS if label in tree_text]
         if overlap:
             fail(f"{name} still names v2 labels {overlap}", errors)
+        scoped, _roles = resolve_gate_resources(V3_FIXTURE, stack)
+        expected = [item["name"] for item in scoped]
+        if len(expected) == 32:
+            fail(f"{name} expected labels must be profile-scoped, not 32", errors)
         gaps = check_governed_readiness(
             repo,
             role=role,
-            expected_labels=labels,
+            expected_labels=expected,
             enforcement_profile=governance.profile,
             tracker=governance.tracker,
             declared_role=role,

@@ -2,9 +2,24 @@
 
 from __future__ import annotations
 
-from launchpad.commands.apply_harness import _seed_delivery_workflows, _seed_v3_governed
+from pathlib import Path
+
+import pytest
+
+from launchpad.commands.apply_harness import (
+    _resolve_v3_labels,
+    _seed_delivery_workflows,
+    _seed_v3_governed,
+)
 from launchpad.harness.paths import PM_HARNESS_PROFILE
-from launchpad.v3.labels import labels_from_contract
+from launchpad.harness.skills_resolve import HarnessResolveError, resolve_gate_resources
+
+V3 = Path(__file__).resolve().parent / "fixtures" / "prayog-skills-v3"
+
+
+def _profile_labels(profile: str) -> list[dict[str, str]]:
+    labels, _roles = resolve_gate_resources(V3, profile)
+    return labels
 
 
 def test_v2_workflow_seed_does_not_write_v3_files(tmp_path) -> None:
@@ -35,7 +50,7 @@ def test_v3_seed_keeps_applied_pin_ref(tmp_path) -> None:
         delivery_contract="sdd-delivery/v3",
         profile_name="python-backend",
         role="service",
-        labels=[{"name": name} for name in labels_from_contract()],
+        labels=_profile_labels("python-backend"),
         enforcement_profile="github",
         apply=True,
         pin_ref="contract-v3",
@@ -51,7 +66,7 @@ def test_v3_seed_binds_reviewers_to_org_teams(tmp_path) -> None:
         delivery_contract="sdd-delivery/v3",
         profile_name="python-backend",
         role="service",
-        labels=[{"name": name} for name in labels_from_contract()],
+        labels=_profile_labels("python-backend"),
         enforcement_profile="github",
         apply=True,
         org="drivestream-lab",
@@ -76,7 +91,7 @@ def test_v3_seed_writes_governed_files(tmp_path) -> None:
         delivery_contract="sdd-delivery/v3",
         profile_name="python-backend",
         role="service",
-        labels=[{"name": name} for name in labels_from_contract()],
+        labels=_profile_labels("python-backend"),
         enforcement_profile="mandate",
         apply=True,
     )
@@ -106,9 +121,25 @@ def test_v3_seed_skips_nothing_on_meta_pm(tmp_path) -> None:
         delivery_contract="sdd-delivery/v3",
         profile_name=PM_HARNESS_PROFILE,
         role="meta",
-        labels=[{"name": name} for name in labels_from_contract()],
+        labels=_profile_labels("meta-pm"),
         enforcement_profile="mandate",
         apply=True,
     )
     assert (tmp_path / "docs" / "prd").is_dir()
     assert (tmp_path / ".github" / "workflows" / "mandate-verify.yml").is_file()
+    seeded = (tmp_path / ".launchpad" / "labels.yaml").read_text(encoding="utf-8")
+    assert "prd/approved" in seeded
+    assert "spec/approved" not in seeded
+
+
+def test_v3_labels_refuse_missing_pin_contract(tmp_path: Path):
+    with pytest.raises(HarnessResolveError, match="delivery-contract.yaml"):
+        _resolve_v3_labels(tmp_path, "python-backend", apply=True)
+    assert _resolve_v3_labels(tmp_path, "python-backend", apply=False) is None
+
+
+def test_v3_labels_are_profile_scoped():
+    names = {item["name"] for item in _resolve_v3_labels(V3, "meta-pm", apply=True) or []}
+    assert "prd/approved" in names
+    assert "spec/approved" not in names
+    assert len(names) != 32

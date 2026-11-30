@@ -9,7 +9,6 @@ from typing import Any
 import yaml
 
 from launchpad.v3.folders import seed_artifact_folders
-from launchpad.v3.labels import labels_from_contract
 from launchpad.v3.pin import PIN_CONTRACT, PIN_REF, render_v3_harness_pin
 from launchpad.v3.reviewers import bind_reviewers, generate_codeowners, parse_reviewers
 from launchpad.v3.ruleset import ruleset_payload
@@ -70,7 +69,12 @@ def seed_governed_repo(
         if name:
             names.append(name)
     if not names:
-        names = labels_from_contract()
+        if apply:
+            raise ValueError(
+                "v3 seed requires profile-scoped labels from the pinned "
+                "delivery-contract; missing contract is a hard fail"
+            )
+        names = []
     labels_payload = {"labels": names}
     ruleset = ruleset_payload(enforcement_profile)
 

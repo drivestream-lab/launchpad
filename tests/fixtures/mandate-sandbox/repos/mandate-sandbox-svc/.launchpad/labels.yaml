@@ -1,7 +1,4 @@
 labels:
-- prd/approved
-- prd/revised
-- prd/stale
 - spec/approved
 - spec/revised
 - spec/stale
