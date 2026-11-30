@@ -6,11 +6,11 @@ kind: RecordedDecision
 id: pin-prayog-skills-v3
 ticket: 96
 status: tagged
-ref: v3.0.0-rc.1
+ref: v3.0.0-rc.2
 delivery_contract: sdd-delivery/v3
-# KD cut v3.0.0-rc.1 on contract-v3. Later fixes are v3.0.0-rc.2+.
-local_sha: 39ed681b59c6a0570f72429668add69f303e8f31
+# KD cut v3.0.0-rc.2 on contract-v3. Later skill-learning work is v3.0.0-rc.3+.
+local_sha: 0574913f305a78e4435f85c5a73ee1b29363708c
 decision: >-
-  New Mandate-governed programmes pin drivestream-lab/prayog-skills at
-  v3.0.0-rc.1 (sdd-delivery/v3). Mandate reads the pin from the base branch
-  and refuses an unrecorded change.
+  New programmes pin drivestream-lab/prayog-skills at v3.0.0-rc.2
+  (sdd-delivery/v3). Mandate W4–W7 can use this tag. Mandate reads the pin
+  from the base branch and refuses an unrecorded change.

@@ -116,11 +116,14 @@ def run_board_bind(
             print(f"  Linking {org}/{target_repo} → {binding.name}")
             forge.link_repo_to_project(org, target_repo, board_id)
 
-    if binding.number is not None and not governance.project_board.get("number"):
-        print(
-            f"\nTip: add to governance project_board for offline resolution:\n"
-            f"  number: {binding.number}\n"
-            f"  url: {binding.url}",
-        )
+    if binding.number is not None:
+        from launchpad.programme.board_binding import persist_project_board_fields
+
+        if persist_project_board_fields(
+            governance_path, number=binding.number, url=binding.url
+        ):
+            print(
+                f"  ✔  recorded project_board.number {binding.number} in {governance_path.name}"
+            )
 
     return 0

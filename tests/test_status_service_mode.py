@@ -322,3 +322,50 @@ def test_status_default_format_stays_human_tty(
     with pytest.raises(json.JSONDecodeError):
         json.loads(out)
     assert rc in (0, 1)
+
+
+def test_status_client_uses_clients_yaml_workspace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """#66: clone check follows clients.yaml, not another machine's layout."""
+    laptop_ws = tmp_path / "this-laptop"
+    stale_ws = tmp_path / "other-machine"
+    meta = laptop_ws / "example-meta"
+    config = meta / "config"
+    _write_minimal_meta(config)
+    (meta / ".git").mkdir(parents=True)
+
+    good_clone = laptop_ws / "example-api"
+    good_clone.mkdir(parents=True)
+    (good_clone / ".git").mkdir()
+
+    stale_clone = stale_ws / "example-api"
+    stale_clone.mkdir(parents=True)
+    (stale_clone / ".git").mkdir()
+
+    clients_file = tmp_path / "clients.yaml"
+    clients_file.write_text(
+        yaml.safe_dump(
+            {
+                "default": "example",
+                "clients": [
+                    {
+                        "id": "example",
+                        "path": str(meta),
+                        "workspace": str(laptop_ws),
+                        "forge": "github",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(clients_mod, "CLIENTS_FILE", clients_file)
+    monkeypatch.setattr(clients_mod, "ENV_D_DIR", tmp_path / "no-env-d")
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+
+    rc = main(["--client", "example", "status", "--repo", "example-api"])
+    out = capsys.readouterr().out
+    assert str(good_clone) in out
+    assert str(stale_clone) not in out
+    assert rc in (0, 1)

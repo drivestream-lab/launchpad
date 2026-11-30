@@ -158,6 +158,10 @@ def check_governed_readiness(
             got.get("required_status_checks") or []
         ):
             _missing("governed ruleset (mandate/gate-decision)", errors)
+        if enforcement_profile == "github" and "mandate/gate-decision" in (
+            got.get("required_status_checks") or []
+        ):
+            _missing("governed ruleset (github profile must not require mandate/gate-decision)", errors)
 
     if not declared_role:
         _missing("repo role", errors)

@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 
 from launchpad.harness.skills_resolve import resolve_gate_resources
 from launchpad.schema.governance import GovernanceSchema, SchemaError
@@ -121,7 +122,10 @@ def test_ruleset_payload_mandate_and_github():
     body = github_ruleset_body("github")
     pr_rule = next(item for item in body["rules"] if item["type"] == "pull_request")
     assert pr_rule["parameters"]["allowed_merge_methods"] == ["merge"]
+    assert pr_rule["parameters"]["require_code_owner_review"] is True
+    assert pr_rule["parameters"]["required_approving_review_count"] == 1
     assert body["bypass_actors"] == []
+    assert not any(item["type"] == "required_status_checks" for item in body["rules"])
 
 
 def test_bind_reviewers_uses_delivery_roles():
@@ -413,6 +417,24 @@ def test_mandate_readiness_names_missing_app(tmp_path: Path):
         stack_profile="python-backend",
     )
     assert any("status_check_apps mandate/gate-decision" in item for item in errors)
+
+
+def test_github_readiness_rejects_mandate_check(tmp_path: Path):
+    repo = _ready(tmp_path, "service", enforcement_profile="github")
+    ruleset = repo / ".launchpad" / "ruleset.yaml"
+    raw = yaml.safe_load(ruleset.read_text(encoding="utf-8")) or {}
+    raw["required_status_checks"] = ["mandate/gate-decision"]
+    ruleset.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    errors = check_governed_readiness(
+        repo,
+        role="service",
+        expected_labels=_labels("python-backend"),
+        enforcement_profile="github",
+        tracker=TRACKER,
+        declared_role="service",
+        stack_profile="python-backend",
+    )
+    assert any("must not require mandate/gate-decision" in item for item in errors)
 
 
 def test_readiness_rejects_sha_other_than_local_sha(tmp_path: Path):

@@ -13,6 +13,7 @@ from launchpad.commands.apply_harness import (
 )
 from launchpad.harness.paths import PM_HARNESS_PROFILE
 from launchpad.harness.skills_resolve import HarnessResolveError, resolve_gate_resources
+from launchpad.v3.pin import PIN_REF
 
 V3 = Path(__file__).resolve().parent / "fixtures" / "prayog-skills-v3"
 
@@ -65,7 +66,7 @@ def test_v3_seed_keeps_applied_pin_ref(tmp_path) -> None:
     )
     text = pin.read_text(encoding="utf-8")
     assert "ref: contract-v3" in text
-    assert "v3.0.0-rc.1" not in text
+    assert PIN_REF not in text
 
 
 def test_v3_seed_binds_reviewers_to_org_teams(tmp_path) -> None:

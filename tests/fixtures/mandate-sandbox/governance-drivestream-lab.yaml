@@ -4,7 +4,7 @@ kind: GovernanceConfig
 org: drivestream-lab
 profile: mandate
 status_check_apps:
-  mandate/gate-decision: 4242
+  mandate/gate-decision: 5832609
 tracker:
   kind: github
   project: Mandate sandbox
@@ -23,14 +23,20 @@ repos:
     stack: meta-pm
     role: meta
     teams: [platform-engineer]
-    visibility: private
+    visibility: public
     description: Mandate sandbox meta
   mandate-sandbox-svc:
     stack: python-backend
     role: service
     teams: [platform-engineer]
-    visibility: private
+    visibility: public
     description: Mandate sandbox service
+
+policy:
+  default_branch: main
+  integration_branch: develop
+  require_pr_reviews: 0
+  dismiss_stale_reviews: true
 
 project_board:
   enabled: true

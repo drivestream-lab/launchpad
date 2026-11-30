@@ -388,6 +388,32 @@ def _seed_agents_md(
     print("  ✔  AGENTS.md  (inserted launchpad harness block — team content kept)")
 
 
+_CLAUDE_MD = """# Claude Code
+
+This programme uses the same v3 pin as `AGENTS.md`. Cursor is not required.
+
+After `launchpad apply-harness --apply`, skills are at `.claude/skills/<name>/`.
+Invoke with `/skill-name` (for example `/write-outline`, `/sign-gate`, `/write-spec`).
+Artifact paths are the contract paths under `docs/`.
+"""
+
+
+def _seed_claude_md(repo_path: Path, *, apply: bool) -> None:
+    """Seed CLAUDE.md once so Claude Code has a project instruction file."""
+    dest = repo_path / "CLAUDE.md"
+    if not apply:
+        if dest.is_file():
+            print("    [dry-run] CLAUDE.md  (present)")
+        else:
+            print("    [dry-run] CLAUDE.md  ← seed Claude Code instructions")
+        return
+    if dest.is_file():
+        print("  –  CLAUDE.md  (exists)")
+        return
+    dest.write_text(_CLAUDE_MD, encoding="utf-8")
+    print("  ✔  CLAUDE.md  ← Claude Code instructions")
+
+
 _HARNESS_GITIGNORE_MARKER = "# launchpad harness — skill symlinks (apply-harness)"
 _LEGACY_AGENTS_GITIGNORE = ".agents/skills/*/"
 _LEGACY_CLAUDE_GITIGNORE = ".claude/skills/"
@@ -731,6 +757,7 @@ def _apply_harness_to_repo(
             apply=False,
             agent_skills_ref=agent_skills_ref,
         )
+        _seed_claude_md(repo_path, apply=False)
         _seed_gitignore_harness(repo_path, apply=False)
         _seed_delivery_workflows(
             repo_path,
@@ -887,6 +914,7 @@ def _apply_harness_to_repo(
         apply=True,
         agent_skills_ref=agent_skills_ref,
     )
+    _seed_claude_md(repo_path, apply=True)
     _seed_gitignore_harness(repo_path, apply=True)
     _seed_delivery_workflows(
         repo_path,

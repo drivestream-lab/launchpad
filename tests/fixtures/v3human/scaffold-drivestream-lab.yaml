@@ -1,0 +1,27 @@
+apiVersion: launchpad/v1
+kind: ScaffoldConfig
+
+org: drivestream-lab
+
+meta:
+  enabled: false
+  engine: cookiecutter
+  template: gh:drivestream-lab/tenant-meta-foundation
+  ref: v0.1.0
+  context:
+    meta_repo: v3human-meta
+    client_id: v3human
+    display_name: V3 human
+    org: drivestream-lab
+    forge_type: github
+
+repos:
+  v3human-svc:
+    enabled: false
+    engine: cookiecutter
+    template: gh:drivestream-lab/python-fastapi-foundation
+    ref: v0.3.5
+    context:
+      service_name: v3human-svc
+      service_description: Dummy service for rc.2 github-profile live proof
+      default_port: "8000"

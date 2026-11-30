@@ -1,0 +1,8 @@
+apiVersion: launchpad/v1
+kind: Programme
+programme: V3 human
+programme_slug: v3human
+org: drivestream-lab
+meta_repo: v3human-meta
+forge:
+  provider: github

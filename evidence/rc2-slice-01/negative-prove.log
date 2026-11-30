@@ -1,0 +1,17 @@
+Traceback (most recent call last):
+  File "<stdin>", line 4, in <module>
+  File "/Users/kumardeepak/workspace/drivestream-lab/launchpad/launchpad/v3/__init__.py", line 3, in <module>
+    from launchpad.v3.folders import FOLDERS_BY_ROLE, role_from_profile
+  File "/Users/kumardeepak/workspace/drivestream-lab/launchpad/launchpad/v3/folders.py", line 7, in <module>
+    from launchpad.harness.paths import PM_HARNESS_PROFILE
+  File "/Users/kumardeepak/workspace/drivestream-lab/launchpad/launchpad/harness/__init__.py", line 3, in <module>
+    from launchpad.harness.codeowners_render import resolve_codeowners_content, seed_codeowners
+  File "/Users/kumardeepak/workspace/drivestream-lab/launchpad/launchpad/harness/codeowners_render.py", line 8, in <module>
+    from launchpad.schema.owners import (
+    ...<4 lines>...
+    )
+  File "/Users/kumardeepak/workspace/drivestream-lab/launchpad/launchpad/schema/__init__.py", line 11, in <module>
+    from launchpad.schema.programme import ProgrammeSchema, load_programme
+  File "/Users/kumardeepak/workspace/drivestream-lab/launchpad/launchpad/schema/programme.py", line 27, in <module>
+    import yaml
+ModuleNotFoundError: No module named 'yaml'

@@ -22,6 +22,9 @@ Pipeline (for --repo <name>):
   8. Print NEXT: block
 
 All steps are idempotent — re-run after a config fix with the same flags.
+
+``--force`` is not valid here (operators confuse it with apply-scaffold).
+The CLI rejects it with a hint pointing at ``apply-scaffold --apply --force``.
 """
 
 from __future__ import annotations
@@ -209,15 +212,28 @@ def _setup_local_repo(
                     )
 
 
+INIT_CLIENT_FORCE_HINT = (
+    "ERROR: --force is not valid for init-client.\n"
+    "  Use it on apply-scaffold after the local clone exists:\n"
+    "\n"
+    "    launchpad --client <id> apply-scaffold --meta --apply --force\n"
+    "    launchpad --client <id> apply-scaffold --repo <name> --apply --force"
+)
+
+
 def run_init_client(
     *,
     meta: bool = False,
     repo_name: str = "",
     apply: bool = False,
     dry_run: bool = True,
+    force: bool = False,
     config_dir: Path | None = None,  # None only in tests — main() always resolves via clients.yaml
     client_id: str | None = None,
 ) -> int:
+    if force:
+        print(INIT_CLIENT_FORCE_HINT, file=sys.stderr)
+        return 1
     if not meta and not repo_name:
         print("ERROR: pass --meta or --repo <name>", file=sys.stderr)
         return 1
@@ -264,6 +280,23 @@ def run_init_client(
             if not dr:
                 print(f"  Ensuring project board: {board_name}")
             board_id = forge.ensure_project_board(org, board_name)
+            if not dr:
+                from launchpad.github_client import GitHubClient
+                from launchpad.github_ops import _project_number_by_title
+                from launchpad.programme.board_binding import (
+                    persist_project_board_fields,
+                    project_board_url,
+                )
+
+                gov_path = _find_config(cdir, "governance-*.yaml")
+                with GitHubClient(dry_run=False) as client:
+                    number = _project_number_by_title(client, org, board_name)
+                if gov_path is not None and number is not None:
+                    url = project_board_url(org, number)
+                    if persist_project_board_fields(gov_path, number=number, url=url):
+                        print(
+                            f"  ✔  recorded project_board.number {number} in {gov_path.name}"
+                        )
 
         for target_repo in targets:
             repo_cfg = gov.repos.get(target_repo)

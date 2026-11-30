@@ -1,0 +1,20 @@
+apiVersion: launchpad/v1
+kind: ServiceCatalog
+
+org: drivestream-lab
+
+services:
+  v3human-meta:
+    stack: meta-pm
+    description: v3 human-pin meta
+    status: live
+    teams: [platform-engineer]
+    links:
+      repo: https://github.com/drivestream-lab/v3human-meta
+  v3human-svc:
+    stack: python-backend
+    description: v3 human-pin service
+    status: live
+    teams: [platform-engineer]
+    links:
+      repo: https://github.com/drivestream-lab/v3human-svc

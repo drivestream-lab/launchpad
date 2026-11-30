@@ -1,0 +1,33 @@
+META .claude/skills:
+check-stale
+commit-workspace
+create-board-tickets
+open-draft-pr
+run-readiness
+sign-gate
+sync-tickets
+write-outline
+write-prd
+META .agents/skills:
+check-stale
+commit-workspace
+create-board-tickets
+open-draft-pr
+run-readiness
+sign-gate
+sync-tickets
+write-outline
+write-prd
+SVC .claude/skills:
+build-wave
+check-stale
+close-wave
+commit-workspace
+create-board-tickets
+open-draft-pr
+review-code
+review-spec
+sign-gate
+sync-tickets
+write-spec
+write-tests

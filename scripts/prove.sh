@@ -59,6 +59,10 @@ check "v3 factory fixture and ruleset defaults" "$PYTHON" scripts/prove_factory.
 check "scripts/prove_sandbox.py is executable" test -x scripts/prove_sandbox.py
 check "mandate-sandbox dry-run readiness" "$PYTHON" scripts/prove_sandbox.py
 
+# rc.2 slice 1 — v3human github-profile recorded config (no Mandate)
+check "scripts/prove_v3human.py is executable" test -x scripts/prove_v3human.py
+check "v3human github-profile config" "$PYTHON" scripts/prove_v3human.py
+
 printf '\npassed=%s failed=%s\n' "$pass" "$fail"
 if [[ "$fail" -ne 0 ]]; then
   exit 1

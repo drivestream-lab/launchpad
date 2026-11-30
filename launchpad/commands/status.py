@@ -723,6 +723,8 @@ def _run_status(
             board_detail = "project_board disabled in governance"
     print(f"  [{_mark(board_ok if not board_neutral else None, neutral=board_neutral)}] Programme board          ({board_detail})")
 
+    # Clone path comes from clients.yaml (resolve_programme_workspace), never
+    # from a committed programme.yaml workspace field (#66).
     repo_path = Path(ws).expanduser().resolve() / target
     clone_ok = (repo_path / ".git").is_dir()
     clone_detail = str(repo_path) if clone_ok else (

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from launchpad.github_client import GitHubClient, GitHubError
@@ -55,6 +56,36 @@ def resolve_board_binding(org: str, project_board: dict[str, Any] | None) -> Boa
         number=number,
         url=url,
     )
+
+
+_PROJECT_BOARD_BLOCK = re.compile(r"(?m)^project_board:\n(?:^[ \t]+.*\n)*")
+
+
+def persist_project_board_fields(path: Path, *, number: int, url: str) -> bool:
+    """Write project_board.number and url without rewriting the rest of the file."""
+    text = path.read_text(encoding="utf-8")
+    match = _PROJECT_BOARD_BLOCK.search(text)
+    if not match:
+        return False
+    block = match.group(0)
+
+    def upsert(current: str, key: str, value: str) -> str:
+        pat = re.compile(rf"^([ \t]+){re.escape(key)}:[ \t]*.*$", re.M)
+        found = pat.search(current)
+        if found:
+            return pat.sub(rf"\1{key}: {value}", current, count=1)
+        name_m = re.search(r"^([ \t]+)name:.*$", current, re.M)
+        indent = name_m.group(1) if name_m else "  "
+        if not current.endswith("\n"):
+            current += "\n"
+        return current + f"{indent}{key}: {value}\n"
+
+    updated = upsert(block, "number", str(number))
+    updated = upsert(updated, "url", url)
+    if updated == block:
+        return False
+    path.write_text(text[: match.start()] + updated + text[match.end() :], encoding="utf-8")
+    return True
 
 
 def enrich_board_binding(

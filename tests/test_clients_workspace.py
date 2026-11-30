@@ -105,14 +105,20 @@ def test_resolve_programme_workspace_blank_override_uses_client(
     assert resolve_programme_workspace(client_id="example", override=None) == ws.resolve()
 
 
-def test_resolve_programme_workspace_from_config_dir(tmp_path: Path) -> None:
+def test_resolve_programme_workspace_from_config_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
     meta = tmp_path / "kola-meta"
     config = meta / "config"
     config.mkdir(parents=True)
     assert resolve_programme_workspace(config_dir=config) == tmp_path.resolve()
 
 
-def test_resolve_programme_workspace_missing_raises() -> None:
+def test_resolve_programme_workspace_missing_raises(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
     with pytest.raises(ClientRegistryError, match="cannot resolve workspace"):
         resolve_programme_workspace()
 

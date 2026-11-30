@@ -1,0 +1,30 @@
+apiVersion: launchpad/v1
+kind: HarnessConfig
+org: drivestream-lab
+
+delivery_contract: sdd-delivery/v3
+delivery_roles:
+  intent-decider: platform-engineer
+  design-decider: platform-engineer
+  release-decider: platform-engineer
+  housekeeping-decider: platform-engineer
+
+profiles:
+  meta-pm:
+    skills:
+      - repo: prayog-skills
+        ref: v3.0.0-rc.2
+    skill_runtimes:
+      - .agents/skills
+      - .claude/skills
+  python-backend:
+    skills:
+      - repo: prayog-skills
+        ref: v3.0.0-rc.2
+    skill_runtimes:
+      - .agents/skills
+      - .claude/skills
+
+repos:
+  v3human-meta: meta-pm
+  v3human-svc: python-backend

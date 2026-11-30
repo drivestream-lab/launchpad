@@ -11,6 +11,24 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ---
 
+## [0.5.40-rc.2] — 2026-11-30
+
+Github-profile factory RC on `contract-v3` (not `main`). Pin `prayog-skills` at `v3.0.0-rc.2`. Skill-learning loop is `v0.5.40-rc.3` and up.
+
+### Added
+
+- `status` uses `clients.yaml` workspace; `init-client --force` explains instead of clobbering.
+- Claude Code: `apply-harness` seeds `CLAUDE.md` once; skills stay gitignored until clone.
+- v3human github-profile fixture (`profile: github`, no Mandate check).
+- Persist GitHub Project number/status on `board-bind`.
+
+### Changed
+
+- github-profile readiness fails if the ruleset requires `mandate/gate-decision`.
+- Mandate-sandbox recorded config: App **5832609**, public repos, policy 0 reviews.
+
+---
+
 ## [0.5.40-rc.1] — 2026-11-30
 
 Walking-skeleton RC on `contract-v3` (not `main`). Pin `prayog-skills` at `v3.0.0-rc.1`. Later factory fixes are `v0.5.40-rc.2` and up.

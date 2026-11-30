@@ -168,6 +168,7 @@ def cmd_init_client(args: argparse.Namespace) -> int:
         repo_name=args.repo or "",
         apply=getattr(args, "apply", False),
         dry_run=_dry_run_from_args(args),
+        force=getattr(args, "force", False),
         config_dir=_config_dir(args),
         client_id=_active_client_id(),
     )
@@ -327,6 +328,11 @@ def build_parser() -> argparse.ArgumentParser:
     _add_scope_flags(p)
     _add_apply_flags(p)
     p.add_argument("--config-dir", default="", help="Override config/ dir (default: derived from clients.yaml)")
+    p.add_argument(
+        "--force",
+        action="store_true",
+        help="not valid here; use apply-scaffold --apply --force (rejected)",
+    )
     p.set_defaults(func=cmd_init_client)
 
     # ── apply-scaffold ────────────────────────────────────────────────────────
@@ -451,6 +457,11 @@ def main(argv: list[str] | None = None) -> int:
     raw_argv = list(argv) if argv is not None else sys.argv[1:]
     args = parser.parse_args(argv)
     command = getattr(args, "command", "") or ""
+    if command == "init-client" and getattr(args, "force", False):
+        from launchpad.commands.init_client import INIT_CLIENT_FORCE_HINT
+
+        print(INIT_CLIENT_FORCE_HINT, file=sys.stderr)
+        return 1
     no_client = bool(getattr(args, "no_client", False))
     client_flag_on_argv = any(
         a == "--client" or a.startswith("--client=") for a in raw_argv

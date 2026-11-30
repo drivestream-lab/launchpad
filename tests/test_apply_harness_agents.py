@@ -6,6 +6,7 @@ from launchpad.commands.apply_harness import (
     _HARNESS_BLOCK_END,
     _HARNESS_BLOCK_START,
     _seed_agents_md,
+    _seed_claude_md,
     _strip_factory_owned_agents_prose,
 )
 from launchpad.schema.harness import HarnessProfile
@@ -145,3 +146,13 @@ def test_strip_factory_owned_keeps_team_sections() -> None:
     assert "Agent skills:" not in cleaned
     assert "## Run and verify" in cleaned
     assert "make test" in cleaned
+
+
+def test_seed_claude_md_creates_once(tmp_path) -> None:
+    _seed_claude_md(tmp_path, apply=True)
+    text = (tmp_path / "CLAUDE.md").read_text(encoding="utf-8")
+    assert "/write-outline" in text
+    assert ".claude/skills/" in text
+    (tmp_path / "CLAUDE.md").write_text("# team\n", encoding="utf-8")
+    _seed_claude_md(tmp_path, apply=True)
+    assert (tmp_path / "CLAUDE.md").read_text(encoding="utf-8") == "# team\n"

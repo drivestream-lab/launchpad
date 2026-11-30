@@ -1,0 +1,41 @@
+apiVersion: launchpad/v1
+kind: GovernanceConfig
+
+org: drivestream-lab
+profile: github
+tracker:
+  kind: github
+  project: V3 human
+
+stack_profiles:
+  meta-pm: Programme management
+  python-backend: Python service
+
+teams:
+  - name: platform-engineer
+    description: Platform owners
+    privacy: closed
+
+repos:
+  v3human-meta:
+    stack: meta-pm
+    role: meta
+    teams: [platform-engineer]
+    visibility: public
+    description: v3 human-pin meta
+  v3human-svc:
+    stack: python-backend
+    role: service
+    teams: [platform-engineer]
+    visibility: public
+    description: v3 human-pin service
+
+policy:
+  default_branch: main
+  integration_branch: develop
+  require_pr_reviews: 1
+  dismiss_stale_reviews: true
+
+project_board:
+  enabled: true
+  name: V3 human
