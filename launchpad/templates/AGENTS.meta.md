@@ -8,9 +8,11 @@ PM workspace for **{{ORG}}** (`{{META_REPO}}`).
 Installed under **`.harness/skills/<skill>/`** (hub) mirrored to **`.agents/skills/`** and **`.claude/skills/`**:
 
 - Prayog PM bundle @ **{{AGENT_SKILLS_REF}}**: {{AGENT_SKILLS_SLASH_LIST}}
-- Authoring (human): `/prd-think` → `/prd-quality` → promote → validate chain
+- Walk: `/write-outline` → `/write-prd` → `/run-readiness` → `/sign-gate`
+- Daily kinds: `/triage-item` then the kind graph (spike does not merge)
 
 Pin record: [`.harness-pin.yaml`](.harness-pin.yaml) (`profile: meta-pm`).
+Human walk: `prayog-skills/docs/guide.md`.
 
 Re-sync after clone: `launchpad apply-harness --meta --apply`
 
@@ -21,31 +23,21 @@ Re-sync after clone: `launchpad apply-harness --meta --apply`
 - Pin record: `.harness-pin.yaml`
 - Skill hub: `.harness/skills/`
 
-When asked “what next?”, read the latest persistent handoff and the pinned
-workflow, then explain the current stage, blockers, and next candidate. Do not
-perform file or GitHub mutations unless the user explicitly authorizes them.
+When asked “what next?”, read the pinned workflow and the current PR. Do not
+mutate git or GitHub unless the user authorizes it.
 
-PM content skills only change the local workspace and record Forge readiness.
-Branch/commit/push/PR/issue/label/merge happen only via forge skills
-(`/commit-workspace`, `/open-draft-pr`, `/create-board-tickets`).
-
-**Closure (all waves done, once — not per wave):** eng loop then PM loop.
-After `/purge-initiative-artifacts-app` and `initiative-closure-pr-action-app` /
-`initiative-closure-signoff-app` (human merge app), run
-`/purge-initiative-artifacts-meta` **in this meta workspace**, then
-`initiative-closure-pr-action-meta` → `initiative-closure-signoff-meta`
-(human merge meta). Do not require a human `/open-draft-pr` when the pin sets
-`authorization: automated` on those PR nodes — walkers may still run them.
-Launchpad does not delete files (KEEP/PURGE is pin semantics).
+PM content skills only change the local workspace. Branch / commit / PR /
+issue / merge happen via `/commit-workspace`, `/open-draft-pr`, `/sync-tickets`.
+PRD leaves `develop` at **initiative closure**. Last `/sign-gate` on a touched
+repo drops walk-time papers. There is no `/purge`.
 <!-- launchpad:harness-end -->
 
 ## Repository truth
 
-- PRDs: `prd/`
-- Reports and impact maps: `prd/reports/`
+- Outline / PRD: `docs/outline/`, `docs/prd/` (walk-time; see pin lifecycle)
 - Service ownership: `config/service-catalog*.yaml`
 - Programme/harness configuration: `config/`
 
 Product decisions must be committed into PRD artifacts. Engineering decisions
-are routed to engineering. Check existing branches and PRs before proposing a
-new initiative PR.
+are routed to app repos. Check existing branches and PRs before proposing a
+new initiative.

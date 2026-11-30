@@ -8,8 +8,8 @@ ticket: 96
 status: tagged
 ref: v3.0.0-rc.3
 delivery_contract: sdd-delivery/v3
-# KD cut v3.0.0-rc.3 on contract-v3. Later RCs do not move this tag.
-local_sha: 070edee4a0ab210ebd95fdf61a258825936790f2
+# KD retagged v3.0.0-rc.3 on contract-v3 to include greenfield docs.
+local_sha: 95636abbd89085b89a77097f752917e001a3fd09
 decision: >-
   New programmes pin drivestream-lab/prayog-skills at v3.0.0-rc.3
   (sdd-delivery/v3). Mandate W8 can use online-signal schema on this tag.

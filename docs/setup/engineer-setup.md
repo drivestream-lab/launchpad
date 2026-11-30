@@ -31,7 +31,7 @@ Join an **existing** app repo on a new machine. PM/platform has already onboarde
 ```text
 ~/Workspace/example/
 ├── example-meta/     # read-only — launchpad reads config/
-└── example-api/      # primary — open in Cursor
+└── example-api/      # primary — open at repo root (Cursor or Claude Code)
 ```
 
 Launchpad resolves harness rules from `example-meta/config/harness-example-org.yaml` when you run `--repo example-api`.
@@ -70,7 +70,7 @@ git submodule update --init --recursive
 
 ### 3. Materialize skills (required)
 
-Symlinks are **not in git** — without this step Cursor skills will not load:
+Symlinks are **not in git** — without this step `/write-spec` will not load:
 
 ```bash
 launchpad --client example apply-harness --repo example-api --apply
@@ -88,18 +88,18 @@ cp .env.example .env    # if present
 make setup && make check && make test
 ```
 
-Open **`example-api`** in Cursor. Read `AGENTS.md` for process links and skill names.
+Open **`example-api`** at the repo root (Cursor or Claude Code). Read `AGENTS.md`.
+Walk: [contract-v3.md](../contract-v3.md). Knew v0.5.6? [v2-to-v3.md](../v2-to-v3.md).
 
 After a spec PR merges to `develop`:
 
 ```bash
-launchpad --client example board-bind          # programme board from meta governance
-/create-board-tickets INIT-<id>                # forge; validates plan §9 then projects board
-# Pass-1: /pre-implement → /loop-spec → wave-pr-action → wave-acceptance (label wave-accepted)
-# Pass-2: /learning-extract → /ground-spec → wave-done-action → wave-signoff (merge only)
-# Closure: initiative-closure → purge-app → signoff-app → purge-meta → signoff-meta
-# (/open-draft-pr remains for walkers; not required when pin authorization: automated)
-gh auth refresh -s project                     # once per machine — Project scope
+launchpad --client example board-bind
+/sync-tickets INIT-<id>
+# /write-spec → /write-tests → /review-spec → /sign-gate
+# /build-wave → /review-code → /close-wave → /sign-gate
+# last sign folds tests; no /purge
+gh auth refresh -s project
 ```
 
 ---
@@ -122,11 +122,11 @@ gh auth refresh -s project                     # once per machine — Project sc
 
 | Task | Tool |
 |------|------|
-| Implement feature | Cursor + dev skills in app repo |
+| Implement feature | `/write-spec` … `/build-wave` in the app repo |
 | Open PR | `gh` / GitHub |
-| Read PRD | GitHub `example-meta/prd/` or local meta clone |
-| Board | `launchpad board-bind` → `/create-board-tickets` after spec merge |
-| Process | `AGENTS.md` → [playbook](../../playbook/README.md) |
+| Read PRD | GitHub `example-meta` `docs/prd/` or local meta clone |
+| Board | `launchpad board-bind` → `/sync-tickets` |
+| Process | `AGENTS.md` → [contract-v3.md](../contract-v3.md) |
 
 Do **not** run `apply-harness --meta` or commit to meta unless explicitly asked.
 

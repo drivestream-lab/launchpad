@@ -4,6 +4,8 @@ Process and factory docs for the launchpad kit. **Product content** (PRDs, plann
 
 Pick the latest install tag from [CHANGELOG.md](../CHANGELOG.md) or [GitHub Releases](https://github.com/drivestream-lab/launchpad/releases).
 
+**`sdd-delivery/v3` now:** [contract-v3.md](contract-v3.md). Knew v0.5.x? [v2-to-v3.md](v2-to-v3.md).
+
 ---
 
 ## 1. Setup and usage

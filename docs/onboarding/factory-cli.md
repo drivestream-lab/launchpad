@@ -91,7 +91,9 @@ All apply commands default to **`--dry-run`**. Pass **`--apply`** to execute.
 | `onboard interview` | 4 questions → 5 YAMLs + registry + PAT stub | local only |
 | `init-client` | Teams, repo, gitflow, project board | `--meta` or `--repo <name>` |
 | `apply-scaffold` | Cookiecutter from scaffold YAML | `--meta` or `--repo <name>` |
-| `apply-harness` | Pin rules + prayog submodules, AGENTS.md, symlinks | `--meta` or `--repo <name>` |
+| `apply-harness` | Pin rules + prayog submodules, AGENTS.md, CLAUDE.md, symlinks | `--meta` or `--repo <name>` |
+| `apply-gates` | v3 labels + REVIEWERS | `--meta` or `--repo <name>` |
+| `apply-rulesets` | Upsert `sdd-governed` (github or mandate profile) | `--meta` or `--repo <name>` |
 | `reset-harness` | Clear local harness materialization (hubs, pin, AGENTS block) | `--meta` or `--repo <name>` |
 | `apply-forge-templates` | Issue forms + PR template | `--meta` or `--repo <name>` |
 | `status` | Readiness checklist + NEXT | `--meta` or `--repo <name>` |
@@ -127,7 +129,7 @@ Reference: [SCHEMA.md](../SCHEMA.md).
 ## What stays manual
 
 - Add people to teams (GitHub UI)
-- Wave issues: `/create-board-tickets` after spec merge
+- Wave issues: `/sync-tickets` (last gate `done`/`stopped` closes the GitHub issue)
 - Wiki publish — [wiki setup](../../playbook/wiki/wiki-setup.md)
 
 ---

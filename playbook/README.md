@@ -6,6 +6,7 @@ bindings. Delivery-stage semantics come from the pinned Prayog
 [docs/](../docs/README.md).
 
 Pick install tag from [CHANGELOG.md](../CHANGELOG.md).
+v3 pin: [`docs/contract-v3.md`](../docs/contract-v3.md). Delta: [`docs/v2-to-v3.md`](../docs/v2-to-v3.md).
 
 ---
 

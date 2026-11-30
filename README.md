@@ -7,6 +7,10 @@ where **specs are truth**, **agents have a pinned constitution**, and **factory 
 the configured environment** — gitflow, project board, constitution submodules,
 and agent skills. The pinned Prayog contract defines delivery-stage semantics.
 
+**v3 (this branch):** pin prayog-skills **`v3.0.0-rc.3`**. Kit tag
+**`v0.5.40-rc.3`**. Walk: [docs/contract-v3.md](docs/contract-v3.md).
+Came from v2: [docs/v2-to-v3.md](docs/v2-to-v3.md).
+
 ---
 
 ## Core commands
@@ -15,9 +19,10 @@ and agent skills. The pinned Prayog contract defines delivery-stage semantics.
 launchpad onboard interview          # Day 0  — 4 questions → 5 YAML files + registry
 launchpad init-client --meta         # Day 1  — meta repo on GitHub (teams, gitflow, board)
 launchpad apply-scaffold --meta      # Day 1  — scaffold from YAML (optional)
-launchpad apply-harness  --meta      # Day 1  — pin constitution + seed skills
-launchpad apply-gates    --meta      # Day 1  — provision delivery labels + review roles
-launchpad status  --meta      # Any    — verify harness is correct
+launchpad apply-harness  --meta      # Day 1  — pin constitution + seed skills (Cursor + Claude Code)
+launchpad apply-gates    --meta      # Day 1  — provision v3 labels + REVIEWERS
+launchpad apply-rulesets --meta      # Day 1  — upsert sdd-governed (github or mandate profile)
+launchpad status         --meta      # Any    — verify harness is correct
 ```
 
 All commands are **dry-run by default** — pass `--apply` to execute.
@@ -104,6 +109,8 @@ Creates team, repo, gitflow, project board.  Idempotent — safe to re-run.
 launchpad apply-scaffold --meta --apply
 
 launchpad apply-harness --meta --apply
+launchpad apply-gates --meta --apply
+launchpad apply-rulesets --meta --apply
 launchpad status --meta
 ```
 
@@ -117,6 +124,8 @@ launchpad init-client --repo kola-platform-core --apply
 launchpad apply-scaffold --repo kola-platform-core --apply
 
 launchpad apply-harness --repo kola-platform-core --apply
+launchpad apply-gates --repo kola-platform-core --apply
+launchpad apply-rulesets --repo kola-platform-core --apply
 launchpad status --repo kola-platform-core
 ```
 
@@ -178,6 +187,8 @@ See **[docs/README.md](docs/README.md)** for the full index. Quick links:
 
 | Document | Purpose |
 |---|---|
+| [docs/contract-v3.md](docs/contract-v3.md) | sdd-delivery/v3 pin, rulesets, Cursor + Claude Code |
+| [docs/v2-to-v3.md](docs/v2-to-v3.md) | Factory delta from v0.5.x |
 | [docs/setup/pm-setup.md](docs/setup/pm-setup.md) | PM joining an existing programme |
 | [docs/setup/engineer-setup.md](docs/setup/engineer-setup.md) | Engineer joining an existing programme |
 | [docs/onboarding/tenant-meta.md](docs/onboarding/tenant-meta.md) | New tenant meta onboarding |

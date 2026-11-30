@@ -22,7 +22,8 @@ Learning-loop RC on `contract-v3` (not `main`). Pin `prayog-skills` at `v3.0.0-r
 
 ### Changed
 
-- Recorded pin `v3.0.0-rc.3` / `070edee4a0ab210ebd95fdf61a258825936790f2`.
+- Recorded pin `v3.0.0-rc.3` / `95636abbd89085b89a77097f752917e001a3fd09`.
+- Front-door docs are greenfield v3 ([`docs/contract-v3.md`](docs/contract-v3.md)); v0.5.x delta is [`docs/v2-to-v3.md`](docs/v2-to-v3.md).
 
 ---
 

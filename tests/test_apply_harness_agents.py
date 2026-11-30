@@ -87,7 +87,7 @@ def test_seed_agents_refreshes_only_harness_block(tmp_path) -> None:
     assert "/create-board-tickets" in text
     assert "Eng Board" in text
     assert "`/verify`" not in text
-    assert "tests/verify" in text  # smoke path, not a skill
+    assert "tests/acceptance/" in text
 
 
 def test_seed_agents_legacy_kit_dedupes_factory_prose(tmp_path) -> None:

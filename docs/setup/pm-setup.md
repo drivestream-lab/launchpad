@@ -77,7 +77,7 @@ Nothing to push for symlinks (gitignored). Commit only if pin file, `AGENTS.md`,
 
 ### 4. Open workspace
 
-Open **`example-meta`** in Cursor. Process: [delivery workflow](../../playbook/ship/delivery-workflow.md).
+Open **`example-meta`** at the repo root (Cursor or Claude Code). Process: [contract-v3.md](../contract-v3.md).
 
 ---
 
@@ -85,8 +85,8 @@ Open **`example-meta`** in Cursor. Process: [delivery workflow](../../playbook/s
 
 | Task | Where |
 |------|-------|
-| Author PRD | `example-meta/prd/` → meta PR |
-| PM skills (`/validate-requirements`, etc.) | Cursor in meta after `apply-harness --meta` |
+| Author PRD | `/write-outline` then `/write-prd` → meta PR |
+| PM skills | `/write-prd`, `/run-readiness`, `/sign-gate` after `apply-harness --meta` |
 | Register new app repo | Edit `config/` → `init-client --repo` — see [greenfield app repo](../../playbook/operator/greenfield-app-repo.md) |
 | Readiness check | `launchpad --client example status --meta` |
 

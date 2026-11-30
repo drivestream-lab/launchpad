@@ -63,6 +63,9 @@ check "mandate-sandbox dry-run readiness" "$PYTHON" scripts/prove_sandbox.py
 check "scripts/prove_v3human.py is executable" test -x scripts/prove_v3human.py
 check "v3human github-profile config" "$PYTHON" scripts/prove_v3human.py
 check "github_ops maps done to closed" grep -q "github_issue_state" launchpad/github_ops.py
+check "docs/contract-v3.md exists" test -f docs/contract-v3.md
+check "docs/v2-to-v3.md exists" test -f docs/v2-to-v3.md
+check "README names v3.0.0-rc.3" grep -q "v3.0.0-rc.3" README.md
 
 printf '\npassed=%s failed=%s\n' "$pass" "$fail"
 if [[ "$fail" -ne 0 ]]; then
