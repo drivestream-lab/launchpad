@@ -5,17 +5,41 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+python_bin() {
+  if python3 -c 'import yaml' >/dev/null 2>&1; then
+    command -v python3
+    return
+  fi
+  if [[ -x "$ROOT/.venv/bin/python" ]] && "$ROOT/.venv/bin/python" -c 'import yaml' >/dev/null 2>&1; then
+    echo "$ROOT/.venv/bin/python"
+    return
+  fi
+  python3 -m venv "$ROOT/.venv"
+  "$ROOT/.venv/bin/pip" -q install pyyaml
+  echo "$ROOT/.venv/bin/python"
+}
+
+PYTHON="$(python_bin)"
+
 pass=0
 fail=0
 
 check() {
   local name="$1"
   shift
-  if "$@" >/dev/null 2>&1; then
+  local out rc
+  set +e
+  out="$("$@" 2>&1)"
+  rc=$?
+  set -e
+  if [[ "$rc" -eq 0 ]]; then
     printf 'PASS  %s\n' "$name"
     pass=$((pass + 1))
   else
     printf 'FAIL  %s\n' "$name"
+    if [[ -n "$out" ]]; then
+      printf '%s\n' "$out"
+    fi
     fail=$((fail + 1))
   fi
 }
@@ -27,7 +51,9 @@ check "PLAN.md lists slice 0" grep -q "scripts/prove.sh" PLAN.md
 check "reports/ exists" test -d reports
 check "scripts/prove.sh is executable" test -x scripts/prove.sh
 
-# Later slices append checks below this line.
+# Slice 4 start — v3 fixture + recorded ruleset defaults (no pin/tag yet)
+check "scripts/prove_factory.py is executable" test -x scripts/prove_factory.py
+check "v3 factory fixture and ruleset defaults" "$PYTHON" scripts/prove_factory.py
 
 printf '\npassed=%s failed=%s\n' "$pass" "$fail"
 if [[ "$fail" -ne 0 ]]; then

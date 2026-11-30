@@ -1,0 +1,22 @@
+# Governed-repo ruleset defaults for Mandate programmes (#95).
+# Recorded this slice; GitHub apply is later in slice 4.
+# Applied to develop and main on every programme repo.
+
+merge_method: merge-commit-only
+bypass: []
+required_pull_request: true
+dismiss_stale_reviews: true
+block_force_push: true
+block_deletion: true
+require_up_to_date: false
+enforcement: active
+workflows_codeowner: "@platform-engineer"
+
+required_approvals:
+  mandate: 0
+  github: 1
+
+required_status_checks:
+  mandate:
+    - mandate/gate-decision
+  github: []

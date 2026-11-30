@@ -1,0 +1,14 @@
+repo=launchpad
+--- prove.sh after non-empty bypass ---
+PASS  PLAN.md exists
+PASS  PLAN.md names contract-v3
+PASS  PLAN.md lists slice 0
+PASS  reports/ exists
+PASS  scripts/prove.sh is executable
+PASS  scripts/prove_factory.py is executable
+FAIL  v3 factory fixture and ruleset defaults
+FAIL  v3 factory fixture
+  ruleset bypass must be empty
+
+passed=6 failed=1
+exit=1
