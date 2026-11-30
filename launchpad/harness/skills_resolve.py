@@ -184,6 +184,9 @@ def find_skill_source_dir(submodule_root: Path, skill_name: str, *, lane_key: st
 
     Search order: lane bucket (requirements or development from ``lane_key``), then forge.
     """
+    flat = submodule_root / "skills" / skill_name
+    if (flat / "SKILL.md").is_file():
+        return flat
     bucket = "requirements" if lane_key == "requirements_skills" else "development"
     for area in (bucket, "forge"):
         candidate = submodule_root / "skills" / area / skill_name

@@ -40,7 +40,16 @@ Edit policy in YAML, PR to meta, re-run `init-client --apply` — idempotent.
 
 ## Advanced enforcement (manual / reference templates)
 
-v0.5.10 does **not** yet automate rulesets or workflow seeding. Tenants deploy workflow reference templates from [`launchpad/templates/github/workflows/`](../../launchpad/templates/github/workflows/policy-branch-name.yml):
+v3 programmes apply the recorded ruleset with:
+
+```bash
+launchpad --client <id> apply-rulesets --meta --apply
+launchpad --client <id> apply-rulesets --repo <name> --apply
+```
+
+That command sets merge-commit-only on the repo and upserts ruleset `sdd-governed` (PR required, empty bypass, github or mandate profile). **GitHub Free cannot attach repository rulesets or classic branch protection to private repos** — make the repo public, or upgrade the org to GitHub Team. `init-client` logs the same 403 as a warning and continues.
+
+Workflow reference templates still live in [`launchpad/templates/github/workflows/`](../../launchpad/templates/github/workflows/policy-branch-name.yml):
 
 | Template | Purpose |
 |----------|---------|

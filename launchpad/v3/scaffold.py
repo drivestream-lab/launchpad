@@ -11,7 +11,7 @@ import yaml
 from launchpad.v3.folders import seed_artifact_folders
 from launchpad.v3.labels import labels_from_contract
 from launchpad.v3.pin import PIN_CONTRACT, PIN_REF, render_v3_harness_pin
-from launchpad.v3.reviewers import generate_codeowners, parse_reviewers
+from launchpad.v3.reviewers import bind_reviewers, generate_codeowners, parse_reviewers
 from launchpad.v3.ruleset import ruleset_payload
 
 _TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
@@ -35,15 +35,32 @@ def seed_governed_repo(
     enforcement_profile: str = "mandate",
     stack_profile: str = "",
     apply: bool = True,
+    org: str = "",
+    delivery_roles: dict[str, str] | None = None,
+    known_teams: set[str] | None = None,
+    pin_ref: str | None = None,
 ) -> dict[str, str]:
     """Write walking-skeleton v3 factory files. Returns relative paths written."""
     reviewers_text = REVIEWERS_TEMPLATE.read_text(encoding="utf-8")
+    if delivery_roles:
+        reviewers_text = bind_reviewers(
+            reviewers_text,
+            org=org,
+            delivery_roles=delivery_roles,
+            known_teams=known_teams,
+        )
     entries = parse_reviewers(reviewers_text)
     codeowners_text = generate_codeowners(entries)
     verify_text = VERIFY_TEMPLATE.read_text(encoding="utf-8")
     deploy_text = DEPLOY_TEMPLATE.read_text(encoding="utf-8")
     pin_profile = stack_profile or ("meta-pm" if role == "meta" else "python-backend")
-    pin_text = render_v3_harness_pin(profile=pin_profile, role=role)
+    pin_path = repo_path / ".harness-pin.yaml"
+    keep_existing_pin = pin_path.is_file()
+    pin_text = render_v3_harness_pin(
+        profile=pin_profile,
+        role=role,
+        ref=pin_ref,
+    )
     names: list[str] = []
     for item in labels:
         if isinstance(item, dict):
@@ -82,7 +99,10 @@ def seed_governed_repo(
         deploy_text,
         apply=True,
     )
-    _write(repo_path / ".harness-pin.yaml", pin_text, apply=True)
+    if keep_existing_pin:
+        planned.pop("pin", None)
+    else:
+        _write(pin_path, pin_text, apply=True)
     _write(
         repo_path / ".launchpad" / "labels.yaml",
         yaml.safe_dump(labels_payload, sort_keys=False),
@@ -98,7 +118,7 @@ def seed_governed_repo(
         "role": role,
         "enforcement_profile": enforcement_profile,
         "delivery_contract": PIN_CONTRACT,
-        "pin": PIN_REF,
+        "pin": pin_ref or PIN_REF,
     }
     _write(
         repo_path / ".launchpad" / "record.json",

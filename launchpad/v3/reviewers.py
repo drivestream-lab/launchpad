@@ -59,6 +59,60 @@ def parse_reviewers(text: str) -> list[ReviewerEntry]:
     return entries
 
 
+PORTABLE_OWNER_TO_ROLE = {
+    "product-manager": "intent-decider",
+    "tech-lead": "design-decider",
+    "platform-engineer": "release-decider",
+    "sre": "housekeeping-decider",
+}
+
+
+def bind_reviewers(
+    text: str,
+    *,
+    org: str,
+    delivery_roles: dict[str, str],
+    known_teams: set[str] | None = None,
+) -> str:
+    """Replace portable @role owners with @{org}/{governance-team}."""
+    if not delivery_roles:
+        return text
+    org_slug = org.strip()
+    if not org_slug:
+        raise ReviewersError("org is required to bind REVIEWERS to GitHub teams")
+    lines: list[str] = []
+    for raw_line in text.splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            lines.append(raw_line)
+            continue
+        match = ENTRY_RE.fullmatch(stripped)
+        if not match:
+            raise ReviewersError(f"invalid REVIEWERS line: {raw_line!r}")
+        owner = match.group("owner")
+        portable = owner.lstrip("@").split("/")[-1]
+        role = PORTABLE_OWNER_TO_ROLE.get(portable)
+        if role is None:
+            lines.append(raw_line)
+            continue
+        team = str(delivery_roles.get(role) or "").strip()
+        if not team:
+            raise ReviewersError(
+                f"delivery_roles has no team for {role} (from REVIEWERS owner {owner})"
+            )
+        if known_teams is not None and team not in known_teams:
+            raise ReviewersError(
+                f"REVIEWERS team {team!r} is not declared in governance.teams"
+            )
+        rebuilt = (
+            f"{match.group('path')} @{org_slug}/{team} {match.group('mode')}"
+        )
+        if match.group("threshold"):
+            rebuilt += f" threshold={match.group('threshold')}"
+        lines.append(rebuilt)
+    return "\n".join(lines) + ("\n" if text.endswith("\n") else "")
+
+
 def generate_codeowners(entries: list[ReviewerEntry]) -> str:
     blocking = [item for item in entries if item.mode == "blocking"]
     lines = [CODEOWNERS_HEADER.rstrip(), ""]

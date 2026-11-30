@@ -11,8 +11,13 @@ from launchpad.v3.folders import FOLDERS_BY_ROLE
 from launchpad.v3.labels import labels_from_contract
 from launchpad.v3.pin import PIN_CONTRACT, PIN_REF, load_pin_decision
 from launchpad.v3.readiness import check_governed_readiness
-from launchpad.v3.reviewers import ReviewersError, generate_codeowners, parse_reviewers
-from launchpad.v3.ruleset import ruleset_payload
+from launchpad.v3.reviewers import (
+    ReviewersError,
+    bind_reviewers,
+    generate_codeowners,
+    parse_reviewers,
+)
+from launchpad.v3.ruleset import github_ruleset_body, ruleset_payload
 from launchpad.v3.scaffold import seed_governed_repo
 
 LABELS = labels_from_contract()
@@ -74,6 +79,41 @@ def test_ruleset_payload_mandate_and_github():
     assert github["required_status_checks"] == []
     assert github["required_approvals"] == 1
     assert github["require_code_owner_reviews"] is True
+    assert github["allowed_merge_methods"] == ["merge"]
+    body = github_ruleset_body("github")
+    pr_rule = next(item for item in body["rules"] if item["type"] == "pull_request")
+    assert pr_rule["parameters"]["allowed_merge_methods"] == ["merge"]
+    assert body["bypass_actors"] == []
+
+
+def test_bind_reviewers_uses_delivery_roles():
+    text = (
+        "docs/outline/ @product-manager blocking\n"
+        ".github/workflows/ @platform-engineer blocking\n"
+        "* @product-manager advisory\n"
+    )
+    bound = bind_reviewers(
+        text,
+        org="drivestream-lab",
+        delivery_roles={
+            "intent-decider": "v3live-owners",
+            "release-decider": "v3live-owners",
+        },
+        known_teams={"v3live-owners"},
+    )
+    assert "@drivestream-lab/v3live-owners" in bound
+    assert "@product-manager" not in bound
+    assert "@platform-engineer" not in bound
+
+
+def test_bind_reviewers_rejects_unknown_team():
+    with pytest.raises(ReviewersError, match="not declared"):
+        bind_reviewers(
+            "docs/prd/ @product-manager blocking\n",
+            org="drivestream-lab",
+            delivery_roles={"intent-decider": "missing-team"},
+            known_teams={"v3live-owners"},
+        )
 
 
 def test_seeded_service_repo_is_ready(tmp_path: Path):

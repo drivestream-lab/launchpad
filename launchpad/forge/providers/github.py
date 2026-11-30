@@ -203,3 +203,34 @@ class GitHubForgeProvider:
             print(f"  [dry-run] link {org}/{repo} → project {project_id}")
             return
         gh.link_repo_to_project(self.client, org, repo, project_id)
+
+    def list_labels(self, org: str, repo: str, *, dry_run: bool | None = None) -> list[str]:
+        dr = self._effective_dry_run(dry_run)
+        if dr:
+            print(f"  [dry-run] list labels: {org}/{repo}")
+            return []
+        return gh.list_labels(self.client, org, repo)
+
+    def ensure_merge_commit_only(
+        self, org: str, repo: str, *, dry_run: bool | None = None
+    ) -> None:
+        dr = self._effective_dry_run(dry_run)
+        if dr:
+            print(f"  [dry-run] merge-commit-only: {org}/{repo}")
+            return
+        gh.ensure_merge_commit_only(self.client, org, repo)
+
+    def ensure_ruleset(
+        self,
+        org: str,
+        repo: str,
+        body: dict,
+        *,
+        dry_run: bool | None = None,
+    ) -> None:
+        dr = self._effective_dry_run(dry_run)
+        name = str(body.get("name") or "sdd-governed")
+        if dr:
+            print(f"  [dry-run] ensure ruleset: {org}/{repo} {name!r}")
+            return
+        gh.ensure_ruleset(self.client, org, repo, body)

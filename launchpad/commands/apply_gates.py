@@ -7,6 +7,7 @@ from pathlib import Path
 
 from launchpad.clients import ClientRegistryError, resolve_programme_workspace
 from launchpad.forge.providers.github import GitHubForgeProvider
+from launchpad.github_ops import GITHUB_DEFAULT_LABELS
 from launchpad.harness.paths import PM_HARNESS_PROFILE, PRAYOG_SKILLS_SUBMODULE_REL
 from launchpad.harness.skills_resolve import (
     HarnessResolveError,
@@ -154,6 +155,20 @@ def run_apply_gates(
                 errors += 1
                 continue
             print(f"  ✔  {gate}: {role} → {team}  (permission: {permission})")
+
+        live_names = set(forge.list_labels(governance.org, target))
+        unmanaged = sorted(
+            name
+            for name in live_names
+            if name in GITHUB_DEFAULT_LABELS
+            or name not in {item["name"] for item in labels}
+        )
+        default_left = sorted(name for name in unmanaged if name in GITHUB_DEFAULT_LABELS)
+        if default_left:
+            print(
+                "  [–] unmanaged GitHub default labels (left in place): "
+                + ", ".join(default_left)
+            )
 
     if not apply:
         target_flag = "--meta" if meta else f"--repo {target}"

@@ -20,12 +20,13 @@ def load_pin_decision(path: Path | None = None) -> dict[str, Any]:
     return raw
 
 
-def render_v3_harness_pin(*, profile: str, role: str) -> str:
+def render_v3_harness_pin(*, profile: str, role: str, ref: str | None = None) -> str:
+    pin_ref = (ref or "").strip() or PIN_REF
     return (
         f"profile: {profile}\n"
         f"delivery_contract: {PIN_CONTRACT}\n"
         f"role: {role}\n"
         "agent_skills:\n"
         "  repo: drivestream-lab/prayog-skills\n"
-        f"  ref: {PIN_REF}\n"
+        f"  ref: {pin_ref}\n"
     )

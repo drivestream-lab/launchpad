@@ -339,6 +339,8 @@ def update_branch_protection(
             return
         detail = (exc.body or str(exc))[:300]
         print(f"  WARN: branch protection failed ({exc.status}): {detail}")
+        if exc.status == 403:
+            print(f"  WARN: {GITHUB_FREE_RULES_HINT}")
         return
 
 
@@ -467,3 +469,102 @@ def link_repo_to_project(
             print("  (already linked)")
         else:
             raise
+
+
+GITHUB_FREE_RULES_HINT = (
+    "Private repos on GitHub Free cannot use classic branch protection or "
+    "repository rulesets. Make the repo public, or upgrade the org to GitHub Team."
+)
+
+GITHUB_DEFAULT_LABELS = frozenset(
+    {
+        "bug",
+        "documentation",
+        "duplicate",
+        "enhancement",
+        "good first issue",
+        "help wanted",
+        "invalid",
+        "question",
+        "wontfix",
+    }
+)
+
+
+def list_labels(client: GitHubClient, org: str, repo: str) -> list[str]:
+    names: list[str] = []
+    page = 1
+    while True:
+        payload = client.rest(
+            "GET",
+            f"/repos/{org}/{repo}/labels",
+            params={"per_page": 100, "page": page},
+        )
+        if not isinstance(payload, list) or not payload:
+            break
+        for item in payload:
+            if isinstance(item, dict) and item.get("name"):
+                names.append(str(item["name"]))
+        if len(payload) < 100:
+            break
+        page += 1
+    return names
+
+
+def ensure_merge_commit_only(client: GitHubClient, org: str, repo: str) -> None:
+    print(f"  Merge method: {org}/{repo} merge-commit-only")
+    client.rest(
+        "PATCH",
+        f"/repos/{org}/{repo}",
+        json_body={
+            "allow_merge_commit": True,
+            "allow_squash_merge": False,
+            "allow_rebase_merge": False,
+        },
+    )
+    print(f"  ✔  merge-commit-only: {org}/{repo}")
+
+
+def ensure_ruleset(
+    client: GitHubClient,
+    org: str,
+    repo: str,
+    body: dict[str, Any],
+) -> None:
+    name = str(body.get("name") or "").strip()
+    if not name:
+        raise GitHubError("ruleset body missing name")
+    existing_id = None
+    try:
+        listed = client.rest("GET", f"/repos/{org}/{repo}/rulesets")
+    except GitHubError as exc:
+        if exc.status == 403:
+            print(f"  ✗  ruleset 403 for {org}/{repo}: {GITHUB_FREE_RULES_HINT}")
+            raise
+        raise
+    if isinstance(listed, list):
+        for item in listed:
+            if isinstance(item, dict) and str(item.get("name") or "") == name:
+                existing_id = item.get("id")
+                break
+    try:
+        if existing_id is None:
+            print(f"  Creating ruleset: {org}/{repo} {name!r}")
+            created = client.rest(
+                "POST",
+                f"/repos/{org}/{repo}/rulesets",
+                json_body=body,
+            )
+            print(f"  ✔  ruleset created: {name} (id={created.get('id') if isinstance(created, dict) else ''})")
+        else:
+            print(f"  Updating ruleset: {org}/{repo} {name!r} (id={existing_id})")
+            client.rest(
+                "PUT",
+                f"/repos/{org}/{repo}/rulesets/{existing_id}",
+                json_body=body,
+            )
+            print(f"  ✔  ruleset updated: {name}")
+    except GitHubError as exc:
+        if exc.status == 403:
+            print(f"  ✗  ruleset 403 for {org}/{repo}: {GITHUB_FREE_RULES_HINT}")
+        raise

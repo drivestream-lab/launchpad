@@ -8,7 +8,7 @@ from typing import Any
 import yaml
 
 from launchpad.v3.folders import FILES_BY_ROLE, FOLDERS_BY_ROLE
-from launchpad.v3.pin import PIN_CONTRACT, PIN_REF
+from launchpad.v3.pin import PIN_CONTRACT
 from launchpad.v3.reviewers import ReviewersError, generate_codeowners, parse_reviewers
 from launchpad.v3.ruleset import V2_LABELS, ruleset_payload
 
@@ -102,7 +102,7 @@ def check_governed_readiness(
         if pin.get("delivery_contract") != PIN_CONTRACT:
             _missing("v3 pin (delivery_contract)", errors)
         skills = pin.get("agent_skills") or {}
-        if skills.get("ref") != PIN_REF:
+        if not str(skills.get("ref") or "").strip():
             _missing("v3 pin (ref)", errors)
 
     if not labels_path.is_file():

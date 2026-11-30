@@ -265,6 +265,13 @@ class TestFindSkillSourceDir:
         src = find_skill_source_dir(FIXTURES, "commit-workspace", lane_key="requirements_skills")
         assert src == FIXTURES / "skills" / "forge" / "commit-workspace"
 
+    def test_finds_v3_flat_skill_tree(self, tmp_path: Path):
+        skill = tmp_path / "skills" / "write-outline"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text("# write-outline\n", encoding="utf-8")
+        src = find_skill_source_dir(tmp_path, "write-outline", lane_key="requirements_skills")
+        assert src == skill
+
 
 class TestMaterializeSkillTree:
     @pytest.fixture

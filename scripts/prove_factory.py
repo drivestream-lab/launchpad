@@ -115,7 +115,8 @@ def main() -> int:
     try:
         from launchpad.v3.labels import labels_from_contract
         from launchpad.v3.readiness import check_governed_readiness
-        from launchpad.v3.reviewers import ReviewersError, parse_reviewers
+        from launchpad.v3.reviewers import ReviewersError, bind_reviewers, parse_reviewers
+        from launchpad.v3.ruleset import github_ruleset_body
         from launchpad.v3.scaffold import seed_governed_repo
     except Exception as exc:  # noqa: BLE001 — oracle must name import gaps
         fail(f"v3 factory import failed: {exc}", errors)
@@ -129,6 +130,31 @@ def main() -> int:
         fail("catch-all blocking was accepted", errors)
     except ReviewersError:
         pass
+
+    gh_body = github_ruleset_body("github")
+    if gh_body.get("bypass_actors") != []:
+        fail("github ruleset bypass_actors must be empty", errors)
+    pr_rule = next(
+        (item for item in gh_body.get("rules") or [] if item.get("type") == "pull_request"),
+        {},
+    )
+    methods = (pr_rule.get("parameters") or {}).get("allowed_merge_methods")
+    if methods != ["merge"]:
+        fail(f"github ruleset allowed_merge_methods {methods!r}, want ['merge']", errors)
+
+    bound = bind_reviewers(
+        "docs/outline/ @product-manager blocking\n.github/workflows/ @platform-engineer blocking\n",
+        org="drivestream-lab",
+        delivery_roles={
+            "intent-decider": "v3live-owners",
+            "release-decider": "v3live-owners",
+        },
+        known_teams={"v3live-owners"},
+    )
+    if "@drivestream-lab/v3live-owners" not in bound:
+        fail("bind_reviewers did not map portable owners to org teams", errors)
+    if "@product-manager" in bound:
+        fail("bind_reviewers left portable @product-manager in place", errors)
 
     if reviewers_tpl.is_file() and verify_tpl.is_file() and deploy_tpl.is_file():
         label_names = labels_from_contract(CONTRACT)

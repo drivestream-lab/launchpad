@@ -7,6 +7,7 @@ Public commands:
   apply-harness       Pin constitution + seed agent skills from harness-<org>.yaml
   reset-harness       Clear local harness materialization before remount
   apply-gates         Provision delivery labels + validate review-role bindings
+  apply-rulesets      Apply the recorded github/mandate ruleset (merge-commit-only)
   board-bind          Resolve programme engineering board from governance config
   apply-forge-templates  Seed issue forms + PR template from kit + governance
   status              Readiness checklist + kit version + constitution drift check
@@ -238,6 +239,18 @@ def cmd_apply_gates(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_apply_rulesets(args: argparse.Namespace) -> int:
+    from launchpad.commands.apply_rulesets import run_apply_rulesets
+
+    return run_apply_rulesets(
+        meta=args.meta,
+        repo_name=args.repo or "",
+        apply=getattr(args, "apply", False),
+        config_dir=_config_dir(args),
+        client_id=_active_client_id(),
+    )
+
+
 def cmd_board_bind(args: argparse.Namespace) -> int:
     from launchpad.commands.board_bind import run_board_bind
 
@@ -381,6 +394,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="Override config/ dir (default: derived from clients.yaml)",
     )
     p.set_defaults(func=cmd_apply_gates)
+
+    # ── apply-rulesets ────────────────────────────────────────────────────────
+    p = sub.add_parser(
+        "apply-rulesets",
+        help="Apply the recorded v3 ruleset (merge-commit-only, empty bypass)",
+    )
+    _add_scope_flags(p)
+    _add_apply_flags(p)
+    p.add_argument(
+        "--config-dir",
+        default="",
+        help="Override config/ dir (default: derived from clients.yaml)",
+    )
+    p.set_defaults(func=cmd_apply_rulesets)
 
     # ── board-bind ────────────────────────────────────────────────────────────
     p = sub.add_parser(

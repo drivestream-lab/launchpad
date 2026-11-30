@@ -47,6 +47,7 @@ from launchpad.schema.governance import load_governance
 from launchpad.ui import print_next_box
 from launchpad.v3.folders import role_from_profile
 from launchpad.v3.labels import V3_CONTRACT_FIXTURE, labels_from_contract
+from launchpad.v3.reviewers import ReviewersError
 from launchpad.v3.scaffold import seed_governed_repo
 
 
@@ -464,6 +465,10 @@ def _seed_v3_governed(
     labels: list[dict[str, str]],
     enforcement_profile: str,
     apply: bool,
+    org: str = "",
+    delivery_roles: dict[str, str] | None = None,
+    known_teams: set[str] | None = None,
+    pin_ref: str | None = None,
 ) -> None:
     if delivery_contract != _V3_CONTRACT:
         return
@@ -474,6 +479,10 @@ def _seed_v3_governed(
         enforcement_profile=enforcement_profile or "mandate",
         stack_profile=profile_name,
         apply=apply,
+        org=org,
+        delivery_roles=delivery_roles,
+        known_teams=known_teams,
+        pin_ref=pin_ref,
     )
     for key, rel in planned.items():
         prefix = "    [dry-run] " if not apply else "  ✔  "
@@ -589,6 +598,8 @@ def _apply_harness_to_repo(
     repo_role: str = "",
     enforcement_profile: str = "",
     v3_labels: list[dict[str, str]] | None = None,
+    delivery_roles: dict[str, str] | None = None,
+    known_teams: set[str] | None = None,
 ) -> int:
     prayog_submodule = repo_path / PRAYOG_SKILLS_SUBMODULE_REL
     skill_names: list[str] = []
@@ -705,15 +716,23 @@ def _apply_harness_to_repo(
             profile_name=profile_name,
             apply=False,
         )
-        _seed_v3_governed(
-            repo_path,
-            delivery_contract=delivery_contract,
-            profile_name=profile_name,
-            role=repo_role or role_from_profile(profile_name),
-            labels=v3_labels or [],
-            enforcement_profile=enforcement_profile,
-            apply=False,
-        )
+        try:
+            _seed_v3_governed(
+                repo_path,
+                delivery_contract=delivery_contract,
+                profile_name=profile_name,
+                role=repo_role or role_from_profile(profile_name),
+                labels=v3_labels or [],
+                enforcement_profile=enforcement_profile,
+                apply=False,
+                org=org,
+                delivery_roles=delivery_roles,
+                known_teams=known_teams,
+                pin_ref=agent_skills_ref or None,
+            )
+        except ReviewersError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
         return 0
 
     con = profile.constitution
@@ -837,15 +856,23 @@ def _apply_harness_to_repo(
         profile_name=profile_name,
         apply=True,
     )
-    _seed_v3_governed(
-        repo_path,
-        delivery_contract=delivery_contract,
-        profile_name=profile_name,
-        role=repo_role or role_from_profile(profile_name),
-        labels=v3_labels or [],
-        enforcement_profile=enforcement_profile,
-        apply=True,
-    )
+    try:
+        _seed_v3_governed(
+            repo_path,
+            delivery_contract=delivery_contract,
+            profile_name=profile_name,
+            role=repo_role or role_from_profile(profile_name),
+            labels=v3_labels or [],
+            enforcement_profile=enforcement_profile,
+            apply=True,
+            org=org,
+            delivery_roles=delivery_roles,
+            known_teams=known_teams,
+            pin_ref=agent_skills_ref or None,
+        )
+    except ReviewersError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
     return 0
 
 
@@ -995,6 +1022,8 @@ def _run_apply_harness(
         repo_role=repo_role,
         enforcement_profile=gov.profile,
         v3_labels=v3_labels,
+        delivery_roles=h.delivery_roles,
+        known_teams=set(gov.team_names),
     )
     if result != 0:
         report.add_check("apply", False, "apply-harness failed")

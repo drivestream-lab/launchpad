@@ -1,0 +1,90 @@
+"""apply-rulesets — push the recorded github/mandate ruleset to GitHub (#95)."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+from launchpad.clients import ClientRegistryError, resolve_programme_workspace
+from launchpad.forge.providers.github import GitHubForgeProvider
+from launchpad.github_client import GitHubError
+from launchpad.schema import SchemaError
+from launchpad.schema.governance import load_governance
+from launchpad.schema.programme import load_programme
+from launchpad.ui import print_next_box
+from launchpad.v3.ruleset import github_ruleset_body
+
+
+def _find_config(config_dir: Path, pattern: str) -> Path | None:
+    matches = list(config_dir.glob(pattern))
+    return matches[0] if matches else None
+
+
+def run_apply_rulesets(
+    *,
+    meta: bool = False,
+    repo_name: str = "",
+    apply: bool = False,
+    config_dir: Path | None = None,
+    workspace: Path | None = None,
+    client_id: str | None = None,
+) -> int:
+    if not meta and not repo_name:
+        print("ERROR: pass --meta or --repo <name>", file=sys.stderr)
+        return 1
+    if config_dir is None:
+        raise RuntimeError(
+            "config_dir not resolved — pass --client <id> or run launchpad onboard interview"
+        )
+
+    governance_path = _find_config(config_dir, "governance-*.yaml")
+    programme_path = config_dir / "programme.yaml"
+    if not governance_path or not programme_path.is_file():
+        print("ERROR: programme and governance config are required", file=sys.stderr)
+        return 1
+
+    try:
+        governance = load_governance(governance_path)
+        programme = load_programme(programme_path)
+    except SchemaError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    target = programme.meta_repo if meta else repo_name
+    if not meta and target not in governance.repos:
+        print(f"ERROR: repo '{target}' not in governance", file=sys.stderr)
+        return 1
+
+    profile = governance.profile or "github"
+    body = github_ruleset_body(profile)
+    print(f"apply-rulesets  →  {governance.org}/{target}  [profile: {profile}]")
+    merge_methods = ["merge"]
+    for rule in body.get("rules") or []:
+        if rule.get("type") == "pull_request":
+            merge_methods = list((rule.get("parameters") or {}).get("allowed_merge_methods") or [])
+    print(f"  merge methods: {merge_methods}")
+
+    try:
+        resolve_programme_workspace(
+            client_id=client_id,
+            config_dir=config_dir,
+            override=workspace,
+        )
+    except ClientRegistryError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    try:
+        with GitHubForgeProvider(dry_run=not apply) as forge:
+            forge.ensure_merge_commit_only(governance.org, target)
+            forge.ensure_ruleset(governance.org, target, body)
+    except GitHubError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+
+    target_flag = "--meta" if meta else f"--repo {target}"
+    if not apply:
+        print_next_box([f"launchpad apply-rulesets {target_flag} --apply"])
+    else:
+        print_next_box([f"launchpad status {target_flag}"])
+    return 0
