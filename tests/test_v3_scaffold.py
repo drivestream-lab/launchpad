@@ -62,11 +62,22 @@ def _ready(
     return tmp_path
 
 
+PACKAGED_PIN_FILE = REPO_ROOT / "launchpad" / "decisions" / "pin-prayog-skills-v3.yaml"
+
+
 def test_pin_decision_records_v3_tag():
     decision = load_pin_decision(PIN_FILE)
     assert decision["ref"] == PIN_REF
     assert decision["delivery_contract"] == PIN_CONTRACT
     assert decision["ticket"] == 96
+
+
+def test_packaged_pin_decision_matches_repo_root_copy():
+    assert PIN_FILE.is_file()
+    assert PACKAGED_PIN_FILE.is_file()
+    assert PIN_FILE.read_text(encoding="utf-8") == PACKAGED_PIN_FILE.read_text(
+        encoding="utf-8"
+    )
 
 
 def test_catch_all_blocking_rejected():
