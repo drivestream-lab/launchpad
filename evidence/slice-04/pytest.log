@@ -1,0 +1,7 @@
+repo=launchpad
+branch=contract-v3
+command=.venv/bin/pytest tests/test_v3_scaffold.py tests/test_v3_apply_harness.py tests/test_v3_gate_labels.py -q
+--- pytest ---
+..........................                                               [100%]
+26 passed in 0.27s
+exit=0

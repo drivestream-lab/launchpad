@@ -1,0 +1,16 @@
+repo=launchpad
+--- prove.sh after hiding sandbox meta REVIEWERS ---
+PASS  PLAN.md exists
+PASS  PLAN.md names contract-v3
+PASS  PLAN.md lists slice 0
+PASS  reports/ exists
+PASS  scripts/prove.sh is executable
+PASS  scripts/prove_factory.py is executable
+PASS  v3 factory fixture and ruleset defaults
+PASS  scripts/prove_sandbox.py is executable
+FAIL  mandate-sandbox dry-run readiness
+FAIL  mandate-sandbox dry-run
+  mandate-sandbox-meta not ready: ['REVIEWERS']
+
+passed=8 failed=1
+exit=1

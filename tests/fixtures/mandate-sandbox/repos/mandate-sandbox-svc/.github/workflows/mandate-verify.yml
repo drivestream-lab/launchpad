@@ -1,0 +1,12 @@
+# Push-triggered caller of drivestream-lab/mandate-verify reusable verify.yml.
+# Mandate trusts evidence only from mandate-verify@main at its live head (#97).
+
+name: mandate-verify
+
+on:
+  push:
+    branches: [develop, main]
+
+jobs:
+  verify:
+    uses: drivestream-lab/mandate-verify/.github/workflows/verify.yml@main

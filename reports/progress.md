@@ -1,10 +1,10 @@
 # Progress
 
-Wave: contract-v3 walking skeleton, slice 0 passed; slice 4 started
-Slice: 0
+Wave: contract-v3 walking skeleton, slices 0, 4 and 5 passed (dry-run)
+Slice: 5
 Model: Grok 4.6, the model active in the IDE
-Last criterion: `scripts/prove.sh` exits 0 — met (now includes v3 fixture + ruleset defaults)
-Blocker: none
-Next: finish slice 4 (pin as recorded decision, REVIEWERS/CODEOWNERS, artifact folders, verify caller, stub deploy, readiness). Pin waits for candidate tags. Skills apply waits for prayog-skills slice 3.
+Last criterion: readiness subset + `prove.sh` — met (sandbox dry-run)
+Blocker: none. Live sandbox apply and tags wait on KD.
+Next: lead opens PRs when asked; KD merges, tags `v3.0.0-rc.1` / `v0.5.40-rc.1`, runs Launchpad on sandbox.
 Certificate: not written. Candidate tags are not cut. Nothing is pushed.
 reviewed_by:

@@ -51,9 +51,13 @@ check "PLAN.md lists slice 0" grep -q "scripts/prove.sh" PLAN.md
 check "reports/ exists" test -d reports
 check "scripts/prove.sh is executable" test -x scripts/prove.sh
 
-# Slice 4 start — v3 fixture + recorded ruleset defaults (no pin/tag yet)
+# Slice 4 — v3 factory: pin, labels, REVIEWERS/CODEOWNERS, folders, verify, deploy, readiness
 check "scripts/prove_factory.py is executable" test -x scripts/prove_factory.py
 check "v3 factory fixture and ruleset defaults" "$PYTHON" scripts/prove_factory.py
+
+# Slice 5 — mandate-sandbox recorded config + dry-run readiness
+check "scripts/prove_sandbox.py is executable" test -x scripts/prove_sandbox.py
+check "mandate-sandbox dry-run readiness" "$PYTHON" scripts/prove_sandbox.py
 
 printf '\npassed=%s failed=%s\n' "$pass" "$fail"
 if [[ "$fail" -ne 0 ]]; then

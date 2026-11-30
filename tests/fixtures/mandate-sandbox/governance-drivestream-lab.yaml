@@ -1,0 +1,35 @@
+apiVersion: launchpad/v1
+kind: GovernanceConfig
+
+org: drivestream-lab
+profile: mandate
+tracker:
+  kind: github
+  project: Mandate sandbox
+
+stack_profiles:
+  meta-pm: Programme management
+  python-backend: Python service
+
+teams:
+  - name: platform-engineer
+    description: Platform owners
+    privacy: closed
+
+repos:
+  mandate-sandbox-meta:
+    stack: meta-pm
+    role: meta
+    teams: [platform-engineer]
+    visibility: private
+    description: Mandate sandbox meta
+  mandate-sandbox-svc:
+    stack: python-backend
+    role: service
+    teams: [platform-engineer]
+    visibility: private
+    description: Mandate sandbox service
+
+project_board:
+  enabled: true
+  name: Mandate sandbox

@@ -36,6 +36,8 @@ KIND = "GovernanceConfig"
 
 _VALID_PRIVACY = {"closed", "secret"}
 _VALID_VISIBILITY = {"private", "public", "internal"}
+_VALID_ROLES = {"meta", "service", "frontend", "infra"}
+_VALID_PROFILES = {"mandate", "github"}
 
 
 class TeamEntry:
@@ -108,6 +110,14 @@ class RepoEntry:
             )
         self.visibility = visibility
         self.description = str(raw.get("description") or "").strip()
+        role = str(raw.get("role") or "").strip()
+        if role and role not in _VALID_ROLES:
+            raise SchemaError(
+                f"repos.{name!r} role={role!r} is invalid",
+                path=path,
+                hint=f"Use one of: {sorted(_VALID_ROLES)}",
+            )
+        self.role = role
 
 
 class GovernanceSchema:
@@ -121,6 +131,8 @@ class GovernanceSchema:
         self.repos: dict[str, RepoEntry] = {}
         self.policy: dict[str, Any] = {}
         self.project_board: dict[str, Any] = {}
+        self.tracker: dict[str, Any] = {}
+        self.profile: str = ""
         self._validate(raw)
 
     def _validate(self, raw: dict[str, Any]) -> None:
@@ -161,6 +173,18 @@ class GovernanceSchema:
             )
 
         self.policy = dict(raw.get("policy") or {})
+        tracker_raw = raw.get("tracker") or {}
+        if tracker_raw and not isinstance(tracker_raw, dict):
+            raise SchemaError("'tracker' must be a mapping", path=p)
+        self.tracker = dict(tracker_raw)
+        profile = str(raw.get("profile") or "").strip()
+        if profile and profile not in _VALID_PROFILES:
+            raise SchemaError(
+                f"profile={profile!r} is invalid",
+                path=p,
+                hint=f"Use one of: {sorted(_VALID_PROFILES)}",
+            )
+        self.profile = profile
         pb_raw = raw.get("project_board") or {}
         if pb_raw and not isinstance(pb_raw, dict):
             raise SchemaError("'project_board' must be a mapping", path=p)
@@ -188,11 +212,19 @@ class GovernanceSchema:
             "stack_profiles": self.stack_profiles,
             "teams": [{"name": t.name, "description": t.description, "privacy": t.privacy} for t in self.teams],
             "repos": {
-                name: {"stack": r.stack, "teams": r.teams, "visibility": r.visibility, "description": r.description}
+                name: {
+                    "stack": r.stack,
+                    "teams": r.teams,
+                    "visibility": r.visibility,
+                    "description": r.description,
+                    **({"role": r.role} if r.role else {}),
+                }
                 for name, r in self.repos.items()
             },
             "policy": self.policy,
             "project_board": self.project_board,
+            **({"tracker": self.tracker} if self.tracker else {}),
+            **({"profile": self.profile} if self.profile else {}),
         }
 
 

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Slice 4 start: v3 contract fixture is readable and ruleset defaults are recorded."""
+"""Slice 4: v3 factory fixture, pin, REVIEWERS/CODEOWNERS, folders, readiness."""
 
 from __future__ import annotations
 
 import sys
+import tempfile
 from pathlib import Path
 
 try:
@@ -13,6 +14,7 @@ except ImportError:
     sys.exit(1)
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
 FIXTURE = ROOT / "tests" / "fixtures" / "prayog-skills-v3"
 CONTRACT = FIXTURE / "delivery-contract.yaml"
 WORKFLOW = FIXTURE / "workflow.yaml"
@@ -72,6 +74,97 @@ def main() -> int:
     if "mandate/gate-decision" not in checks:
         fail("mandate profile must require mandate/gate-decision", errors)
 
+    reviewers_tpl = ROOT / "launchpad" / "templates" / "github" / "REVIEWERS"
+    verify_tpl = (
+        ROOT / "launchpad" / "templates" / "github" / "workflows" / "mandate-verify.yml"
+    )
+    deploy_tpl = (
+        ROOT / "launchpad" / "templates" / "github" / "workflows" / "deploy-stub.yml"
+    )
+    pin_decision = ROOT / "decisions" / "pin-prayog-skills-v3.yaml"
+    for path, label in (
+        (reviewers_tpl, "REVIEWERS template"),
+        (verify_tpl, "mandate-verify workflow template"),
+        (deploy_tpl, "deploy-stub workflow template"),
+        (pin_decision, "pin decision"),
+    ):
+        if not path.is_file():
+            fail(f"missing {label}: {path.relative_to(ROOT)}", errors)
+
+    if pin_decision.is_file():
+        pin = yaml.safe_load(pin_decision.read_text(encoding="utf-8")) or {}
+        if pin.get("ref") != "v3.0.0-rc.1":
+            fail(f"pin ref is {pin.get('ref')!r}, want v3.0.0-rc.1", errors)
+        if pin.get("delivery_contract") != "sdd-delivery/v3":
+            fail("pin delivery_contract must be sdd-delivery/v3", errors)
+        if pin.get("ticket") != 96:
+            fail("pin ticket must be 96", errors)
+
+    if verify_tpl.is_file():
+        verify_text = verify_tpl.read_text(encoding="utf-8")
+        if "drivestream-lab/mandate-verify/.github/workflows/verify.yml@main" not in verify_text:
+            fail("mandate-verify template must call verify.yml@main", errors)
+        if "push:" not in verify_text:
+            fail("mandate-verify template must trigger on push", errors)
+    if deploy_tpl.is_file():
+        deploy_text = deploy_tpl.read_text(encoding="utf-8")
+        for field in ("commit", "environment", "started-at", "finished-at", "result"):
+            if field not in deploy_text:
+                fail(f"deploy-stub missing field {field}", errors)
+
+    try:
+        from launchpad.v3.labels import labels_from_contract
+        from launchpad.v3.readiness import check_governed_readiness
+        from launchpad.v3.reviewers import ReviewersError, parse_reviewers
+        from launchpad.v3.scaffold import seed_governed_repo
+    except Exception as exc:  # noqa: BLE001 — oracle must name import gaps
+        fail(f"v3 factory import failed: {exc}", errors)
+        print("FAIL  v3 factory fixture")
+        for item in errors:
+            print(f"  {item}")
+        return 1
+
+    try:
+        parse_reviewers("* @x blocking\n")
+        fail("catch-all blocking was accepted", errors)
+    except ReviewersError:
+        pass
+
+    if reviewers_tpl.is_file() and verify_tpl.is_file() and deploy_tpl.is_file():
+        label_names = labels_from_contract(CONTRACT)
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            seed_governed_repo(
+                repo,
+                role="service",
+                labels=label_names,
+                enforcement_profile="mandate",
+                apply=True,
+            )
+            gaps = check_governed_readiness(
+                repo,
+                role="service",
+                expected_labels=label_names,
+                enforcement_profile="mandate",
+                tracker={"kind": "github", "project": "prove"},
+                declared_role="service",
+                stack_profile="python-backend",
+            )
+            if gaps:
+                fail(f"seeded service repo is not ready: {gaps}", errors)
+            (repo / "REVIEWERS").unlink()
+            gaps = check_governed_readiness(
+                repo,
+                role="service",
+                expected_labels=label_names,
+                enforcement_profile="mandate",
+                tracker={"kind": "github", "project": "prove"},
+                declared_role="service",
+                stack_profile="python-backend",
+            )
+            if not any("REVIEWERS" in item for item in gaps):
+                fail("readiness did not name missing REVIEWERS", errors)
+
     if errors:
         print("FAIL  v3 factory fixture")
         for item in errors:
@@ -79,6 +172,8 @@ def main() -> int:
         return 1
     print("PASS  v3 fixture contract is sdd-delivery/v3 with 32 labels")
     print("PASS  ruleset defaults: merge-commit-only, empty bypass, mandate/gate-decision")
+    print("PASS  pin decision records v3.0.0-rc.1 as sdd-delivery/v3")
+    print("PASS  REVIEWERS, CODEOWNERS, folders, verify caller, stub deploy, readiness")
     return 0
 
 

@@ -1,0 +1,213 @@
+"""Walking-skeleton v3 factory: REVIEWERS, folders, pin, readiness (#95-#98, #101)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from launchpad.schema.governance import GovernanceSchema, SchemaError
+from launchpad.v3.folders import FOLDERS_BY_ROLE
+from launchpad.v3.labels import labels_from_contract
+from launchpad.v3.pin import PIN_CONTRACT, PIN_REF, load_pin_decision
+from launchpad.v3.readiness import check_governed_readiness
+from launchpad.v3.reviewers import ReviewersError, generate_codeowners, parse_reviewers
+from launchpad.v3.ruleset import ruleset_payload
+from launchpad.v3.scaffold import seed_governed_repo
+
+LABELS = labels_from_contract()
+TRACKER = {"kind": "github", "project": "Mandate sandbox"}
+
+
+def _ready(tmp_path: Path, role: str = "service") -> Path:
+    seed_governed_repo(
+        tmp_path,
+        role=role,
+        labels=LABELS,
+        enforcement_profile="mandate",
+        apply=True,
+    )
+    return tmp_path
+
+
+def test_pin_decision_records_v3_tag():
+    decision = load_pin_decision()
+    assert decision["ref"] == PIN_REF
+    assert decision["delivery_contract"] == PIN_CONTRACT
+    assert decision["ticket"] == 96
+
+
+def test_catch_all_blocking_rejected():
+    with pytest.raises(ReviewersError, match="catch-all blocking"):
+        parse_reviewers("* @x blocking\n")
+
+
+def test_codeowners_from_blocking_only():
+    entries = parse_reviewers(
+        "docs/spec/ @tech-lead blocking\n"
+        "* @product-manager advisory\n"
+        ".github/workflows/ @platform-engineer blocking\n"
+    )
+    text = generate_codeowners(entries)
+    assert "docs/spec/ @tech-lead" in text
+    assert ".github/workflows/ @platform-engineer" in text
+    assert "* @product-manager" not in text
+    assert "Thresholds and advisory" in text
+
+
+def test_deleting_blocking_entry_removes_codeowners_line():
+    before = parse_reviewers(
+        "src/payments/** @security-engineer blocking threshold=2\n"
+        ".github/workflows/ @platform-engineer blocking\n"
+    )
+    after = parse_reviewers(".github/workflows/ @platform-engineer blocking\n")
+    assert "src/payments/** @security-engineer" in generate_codeowners(before)
+    assert "src/payments/** @security-engineer" not in generate_codeowners(after)
+
+
+def test_ruleset_payload_mandate_and_github():
+    mandate = ruleset_payload("mandate")
+    github = ruleset_payload("github")
+    assert mandate["bypass"] == []
+    assert mandate["merge_method"] == "merge-commit-only"
+    assert "mandate/gate-decision" in mandate["required_status_checks"]
+    assert github["required_status_checks"] == []
+    assert github["required_approvals"] == 1
+    assert github["require_code_owner_reviews"] is True
+
+
+def test_seeded_service_repo_is_ready(tmp_path: Path):
+    repo = _ready(tmp_path, "service")
+    errors = check_governed_readiness(
+        repo,
+        role="service",
+        expected_labels=LABELS,
+        enforcement_profile="mandate",
+        tracker=TRACKER,
+        declared_role="service",
+        stack_profile="python-backend",
+    )
+    assert errors == []
+    for rel in FOLDERS_BY_ROLE["service"]:
+        assert (repo / rel).is_dir()
+    assert (repo / "tests/quarantine.yaml").is_file()
+    verify = (repo / ".github/workflows/mandate-verify.yml").read_text(encoding="utf-8")
+    assert "uses: drivestream-lab/mandate-verify/.github/workflows/verify.yml@main" in verify
+    assert "\n  push:\n" in verify or verify.startswith("on:\n  push:")
+    deploy = (repo / ".github/workflows/deploy-stub.yml").read_text(encoding="utf-8")
+    for field in ("commit", "environment", "started-at", "finished-at", "result"):
+        assert field in deploy
+
+
+def test_seeded_meta_repo_has_meta_folders(tmp_path: Path):
+    repo = _ready(tmp_path, "meta")
+    errors = check_governed_readiness(
+        repo,
+        role="meta",
+        expected_labels=LABELS,
+        enforcement_profile="mandate",
+        tracker=TRACKER,
+        declared_role="meta",
+        stack_profile="meta-pm",
+    )
+    assert errors == []
+    assert (repo / "docs/prd").is_dir()
+    assert not (repo / "tests/quarantine.yaml").is_file()
+
+
+@pytest.mark.parametrize(
+    "gone,named",
+    [
+        ("REVIEWERS", "REVIEWERS"),
+        (".github/CODEOWNERS", "CODEOWNERS"),
+        ("docs/spec", "docs/spec"),
+        (".github/workflows/mandate-verify.yml", "mandate-verify caller"),
+        (".github/workflows/deploy-stub.yml", "deploy pipeline"),
+        (".harness-pin.yaml", "v3 pin"),
+        (".launchpad/labels.yaml", "labels"),
+        (".launchpad/ruleset.yaml", "governed ruleset"),
+    ],
+)
+def test_readiness_names_the_missing_item(tmp_path: Path, gone: str, named: str):
+    repo = _ready(tmp_path, "service")
+    target = repo / gone
+    if target.is_dir():
+        for child in target.iterdir():
+            child.unlink()
+        target.rmdir()
+    else:
+        target.unlink()
+    errors = check_governed_readiness(
+        repo,
+        role="service",
+        expected_labels=LABELS,
+        enforcement_profile="mandate",
+        tracker=TRACKER,
+        declared_role="service",
+        stack_profile="python-backend",
+    )
+    assert errors, f"expected a failure naming {named}"
+    assert any(named in item for item in errors)
+
+
+def test_removing_one_label_is_named(tmp_path: Path):
+    import yaml
+
+    repo = _ready(tmp_path, "service")
+    labels_path = repo / ".launchpad" / "labels.yaml"
+    payload = yaml.safe_load(labels_path.read_text(encoding="utf-8")) or {}
+    payload["labels"] = [name for name in payload.get("labels") or [] if name != "hold"]
+    labels_path.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
+    errors = check_governed_readiness(
+        repo,
+        role="service",
+        expected_labels=LABELS,
+        enforcement_profile="mandate",
+        tracker=TRACKER,
+        declared_role="service",
+        stack_profile="python-backend",
+    )
+    assert any("label hold" in item for item in errors)
+
+
+def test_v2_governance_fixtures_still_load():
+    from launchpad.schema.governance import load_governance
+
+    gov = load_governance(Path(__file__).parent / "fixtures" / "schema" / "governance-day1.yaml")
+    assert gov.repos["kola-meta"].role == ""
+    assert gov.profile == ""
+    assert gov.tracker == {}
+
+
+def test_governance_v3_fields():
+    gov = GovernanceSchema(
+        {
+            "org": "drivestream-lab",
+            "profile": "mandate",
+            "tracker": {"kind": "github", "project": "sandbox"},
+            "stack_profiles": {"meta-pm": "meta", "python-backend": "svc"},
+            "teams": [{"name": "platform-engineer"}],
+            "repos": {
+                "mandate-sandbox-meta": {
+                    "stack": "meta-pm",
+                    "role": "meta",
+                    "teams": ["platform-engineer"],
+                }
+            },
+        }
+    )
+    assert gov.profile == "mandate"
+    assert gov.tracker["kind"] == "github"
+    assert gov.repos["mandate-sandbox-meta"].role == "meta"
+
+
+def test_governance_rejects_star_role():
+    with pytest.raises(SchemaError, match="role="):
+        GovernanceSchema(
+            {
+                "org": "acme",
+                "stack_profiles": {"meta-pm": "m"},
+                "teams": [{"name": "t"}],
+                "repos": {"r": {"stack": "meta-pm", "role": "everything", "teams": ["t"]}},
+            }
+        )

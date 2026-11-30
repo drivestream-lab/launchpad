@@ -1,0 +1,12 @@
+# REVIEWERS — CODEOWNERS format with blocking|advisory.
+# Read from develop, never from the pull request under review (#41).
+# Blocking "no" blocks the next merge. Advisory is recorded only.
+# Catch-all blocking (`* … blocking`) is rejected.
+# Thresholds are Mandate-only; generated CODEOWNERS omits them.
+
+docs/prd/ @product-manager blocking
+docs/outline/ @product-manager blocking
+docs/spec/ @tech-lead blocking
+docs/incident/ @sre advisory
+.github/workflows/ @platform-engineer blocking
+* @product-manager advisory

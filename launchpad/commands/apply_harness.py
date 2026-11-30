@@ -45,6 +45,9 @@ from launchpad.schema import SchemaError
 from launchpad.schema.harness import HarnessProfile, load_harness
 from launchpad.schema.governance import load_governance
 from launchpad.ui import print_next_box
+from launchpad.v3.folders import role_from_profile
+from launchpad.v3.labels import V3_CONTRACT_FIXTURE, labels_from_contract
+from launchpad.v3.scaffold import seed_governed_repo
 
 
 def _find_config(config_dir: Path, pattern: str) -> Path | None:
@@ -408,6 +411,7 @@ _DELIVERY_WORKFLOW_TEMPLATES: tuple[str, ...] = (
     "github/workflows/ci.yml",
     "github/workflows/policy-branch-name.yml",
 )
+_V3_CONTRACT = "sdd-delivery/v3"
 
 
 def _seed_delivery_workflows(
@@ -449,6 +453,31 @@ def _seed_delivery_workflows(
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(tpl_path.read_text(encoding="utf-8"), encoding="utf-8")
         print(f"  ✔  workflow  ← {kit_rel}  →  .github/workflows/{workflow_name}")
+
+
+def _seed_v3_governed(
+    repo_path: Path,
+    *,
+    delivery_contract: str,
+    profile_name: str,
+    role: str,
+    labels: list[dict[str, str]],
+    enforcement_profile: str,
+    apply: bool,
+) -> None:
+    if delivery_contract != _V3_CONTRACT:
+        return
+    planned = seed_governed_repo(
+        repo_path,
+        role=role,
+        labels=labels,
+        enforcement_profile=enforcement_profile or "mandate",
+        stack_profile=profile_name,
+        apply=apply,
+    )
+    for key, rel in planned.items():
+        prefix = "    [dry-run] " if not apply else "  ✔  "
+        print(f"{prefix}v3 {key}  →  {rel}")
 
 
 def _seed_gitignore_harness(repo_path: Path, *, apply: bool) -> None:
@@ -557,6 +586,9 @@ def _apply_harness_to_repo(
     board_url: str = "",
     apply: bool = False,
     meta_templates: Path | None = None,
+    repo_role: str = "",
+    enforcement_profile: str = "",
+    v3_labels: list[dict[str, str]] | None = None,
 ) -> int:
     prayog_submodule = repo_path / PRAYOG_SKILLS_SUBMODULE_REL
     skill_names: list[str] = []
@@ -671,6 +703,15 @@ def _apply_harness_to_repo(
             repo_path,
             delivery_contract=delivery_contract,
             profile_name=profile_name,
+            apply=False,
+        )
+        _seed_v3_governed(
+            repo_path,
+            delivery_contract=delivery_contract,
+            profile_name=profile_name,
+            role=repo_role or role_from_profile(profile_name),
+            labels=v3_labels or [],
+            enforcement_profile=enforcement_profile,
             apply=False,
         )
         return 0
@@ -794,6 +835,15 @@ def _apply_harness_to_repo(
         repo_path,
         delivery_contract=delivery_contract,
         profile_name=profile_name,
+        apply=True,
+    )
+    _seed_v3_governed(
+        repo_path,
+        delivery_contract=delivery_contract,
+        profile_name=profile_name,
+        role=repo_role or role_from_profile(profile_name),
+        labels=v3_labels or [],
+        enforcement_profile=enforcement_profile,
         apply=True,
     )
     return 0
@@ -922,6 +972,14 @@ def _run_apply_harness(
         if apply:
             return done(1, f"local clone not found at {repo_path}")
 
+    entry = gov.repos.get(target)
+    repo_role = (entry.role if entry and entry.role else role_from_profile(profile_name))
+    v3_labels: list[dict[str, str]] = []
+    if h.delivery_contract == _V3_CONTRACT:
+        contract_path = repo_path / PRAYOG_SKILLS_SUBMODULE_REL / "delivery-contract.yaml"
+        if not contract_path.is_file():
+            contract_path = V3_CONTRACT_FIXTURE
+        v3_labels = [{"name": name} for name in labels_from_contract(contract_path)]
     result = _apply_harness_to_repo(
         repo_path,
         profile,
@@ -934,6 +992,9 @@ def _run_apply_harness(
         board_url=board_url,
         apply=apply,
         meta_templates=cdir / "templates",
+        repo_role=repo_role,
+        enforcement_profile=gov.profile,
+        v3_labels=v3_labels,
     )
     if result != 0:
         report.add_check("apply", False, "apply-harness failed")

@@ -1,0 +1,16 @@
+# Recorded workflow-version decision (#96).
+# New Mandate-governed programmes pin prayog-skills here.
+# Changing this pin requires another recorded decision. No v2 fallback.
+apiVersion: launchpad/v1
+kind: RecordedDecision
+id: pin-prayog-skills-v3
+ticket: 96
+status: pending-tag
+ref: v3.0.0-rc.1
+delivery_contract: sdd-delivery/v3
+# Candidate tag is not cut yet. Local walking-skeleton SHA until KD tags.
+local_sha: 5a45733639a124c5670cca3f9ef77e9a782dc003
+decision: >-
+  New Mandate-governed programmes pin drivestream-lab/prayog-skills at
+  v3.0.0-rc.1 (sdd-delivery/v3). Mandate reads the pin from the base branch
+  and refuses an unrecorded change.
