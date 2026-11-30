@@ -6,7 +6,7 @@ Does not close slice 4. Pin, REVIEWERS, folders, stub deploy, and readiness rema
 | Criterion | Evidence | Result |
 |---|---|---|
 | v3 fixture contract is `sdd-delivery/v3` with 32 labels | `evidence/slice-04a/prove.log` | met |
-| apply-gates can resolve v3 labels without v2 names | `tests/test_v3_gate_labels.py` 3 passed | met |
+| apply-gates can resolve v3 labels without v2 names | `evidence/slice-04a/pytest.log` 3 passed, exit=0 | met |
 | Ruleset defaults record merge-commit-only, empty bypass, `@platform-engineer`, `mandate/gate-decision` | `launchpad/templates/github/ruleset-defaults.yaml` | met |
 | Oracle fails if bypass is not empty | `evidence/slice-04a/negative-prove.log` `exit=1` | met |
 
