@@ -188,6 +188,19 @@ stamp:
 
 records:
   attestation:
+    location: pull-request-comment
+    format: yaml
+    top-level-key: attestation
+    extra-keys: closed
+    pull-request: number
+    gate: merge-gate-id
+    digest:
+      algorithm: sha256
+      encoding: hex
+      file: content-sha256
+      directory: sorted-path-and-file-digest
+    upstream-heads:
+      item: [repo, pull-request, head]
     fields: [initiative, gate, repo, pull-request, head, digests, artifact-paths, upstream-heads, stamp]
   brief:
     fields: [question, options, recommendation, evidence, untrusted-marked]

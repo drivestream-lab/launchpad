@@ -8,8 +8,9 @@ ticket: 96
 status: pending-tag
 ref: v3.0.0-rc.1
 delivery_contract: sdd-delivery/v3
-# Candidate tag is not cut yet. Local walking-skeleton SHA until KD tags.
-local_sha: 5a45733639a124c5670cca3f9ef77e9a782dc003
+# Candidate tag is not cut yet. KD cuts. SHA is prayog-skills origin/contract-v3
+# at d4cdf5e (attestation shape + mandate distinct-decider). Update when tagged.
+local_sha: d4cdf5e3cbb514a339a4119a8bfbbb15374d336c
 decision: >-
   New Mandate-governed programmes pin drivestream-lab/prayog-skills at
   v3.0.0-rc.1 (sdd-delivery/v3). Mandate reads the pin from the base branch

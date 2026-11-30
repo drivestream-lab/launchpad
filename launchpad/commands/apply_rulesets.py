@@ -56,7 +56,7 @@ def run_apply_rulesets(
         return 1
 
     profile = governance.profile or "github"
-    body = github_ruleset_body(profile)
+    body = github_ruleset_body(profile, check_apps=governance.status_check_apps)
     print(f"apply-rulesets  →  {governance.org}/{target}  [profile: {profile}]")
     merge_methods = ["merge"]
     for rule in body.get("rules") or []:

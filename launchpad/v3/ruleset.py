@@ -52,7 +52,49 @@ GITHUB_FREE_RULES_HINT = (
 )
 
 
-def github_ruleset_body(profile: str, *, name: str = RULESET_NAME) -> dict[str, Any]:
+def merge_status_check_apps(
+    body: dict[str, Any],
+    existing: dict[str, Any],
+) -> dict[str, Any]:
+    """Copy integration_id from an existing ruleset onto matching contexts.
+
+    Programme-supplied integration_id on the new body wins. Existing fills gaps
+    so re-apply does not strip an App bind set in GitHub or governance.
+    """
+    existing_by_context: dict[str, int] = {}
+    for rule in existing.get("rules") or []:
+        if not isinstance(rule, dict) or rule.get("type") != "required_status_checks":
+            continue
+        for item in (rule.get("parameters") or {}).get("required_status_checks") or []:
+            if not isinstance(item, dict):
+                continue
+            ctx = str(item.get("context") or "").strip()
+            app_id = item.get("integration_id")
+            if ctx and app_id is not None:
+                existing_by_context[ctx] = int(app_id)
+    for rule in body.get("rules") or []:
+        if not isinstance(rule, dict) or rule.get("type") != "required_status_checks":
+            continue
+        params = rule.setdefault("parameters", {})
+        merged_checks: list[dict[str, Any]] = []
+        for item in params.get("required_status_checks") or []:
+            if not isinstance(item, dict):
+                continue
+            check = dict(item)
+            ctx = str(check.get("context") or "").strip()
+            if check.get("integration_id") is None and ctx in existing_by_context:
+                check["integration_id"] = existing_by_context[ctx]
+            merged_checks.append(check)
+        params["required_status_checks"] = merged_checks
+    return body
+
+
+def github_ruleset_body(
+    profile: str,
+    *,
+    name: str = RULESET_NAME,
+    check_apps: dict[str, int] | None = None,
+) -> dict[str, Any]:
     payload = ruleset_payload(profile)
     pull_request: dict[str, Any] = {
         "required_approving_review_count": int(payload.get("required_approvals") or 0),
@@ -68,14 +110,21 @@ def github_ruleset_body(profile: str, *, name: str = RULESET_NAME) -> dict[str, 
         {"type": "pull_request", "parameters": pull_request},
     ]
     checks = [str(item) for item in (payload.get("required_status_checks") or []) if str(item)]
+    apps = check_apps or {}
     if checks:
+        required: list[dict[str, Any]] = []
+        for ctx in checks:
+            entry: dict[str, Any] = {"context": ctx}
+            if ctx in apps:
+                entry["integration_id"] = int(apps[ctx])
+            required.append(entry)
         rules.append(
             {
                 "type": "required_status_checks",
                 "parameters": {
                     "strict_required_status_checks_policy": False,
                     "do_not_enforce_on_create": True,
-                    "required_status_checks": [{"context": ctx} for ctx in checks],
+                    "required_status_checks": required,
                 },
             }
         )

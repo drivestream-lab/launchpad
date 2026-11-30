@@ -40,18 +40,17 @@ def seed_governed_repo(
     pin_ref: str | None = None,
 ) -> dict[str, str]:
     """Write walking-skeleton v3 factory files. Returns relative paths written."""
-    reviewers_text = REVIEWERS_TEMPLATE.read_text(encoding="utf-8")
-    if delivery_roles:
-        reviewers_text = bind_reviewers(
-            reviewers_text,
-            org=org,
-            delivery_roles=delivery_roles,
-            known_teams=known_teams,
-        )
+    reviewers_text = bind_reviewers(
+        REVIEWERS_TEMPLATE.read_text(encoding="utf-8"),
+        org=org,
+        delivery_roles=delivery_roles or {},
+        known_teams=known_teams,
+    )
     entries = parse_reviewers(reviewers_text)
     codeowners_text = generate_codeowners(entries)
     verify_text = VERIFY_TEMPLATE.read_text(encoding="utf-8")
     deploy_text = DEPLOY_TEMPLATE.read_text(encoding="utf-8")
+    seed_verify_deploy = enforcement_profile != "mandate"
     pin_profile = stack_profile or ("meta-pm" if role == "meta" else "python-backend")
     pin_path = repo_path / ".harness-pin.yaml"
     keep_existing_pin = pin_path.is_file()
@@ -81,28 +80,30 @@ def seed_governed_repo(
     planned = {
         "REVIEWERS": "REVIEWERS",
         "CODEOWNERS": ".github/CODEOWNERS",
-        "mandate-verify": ".github/workflows/mandate-verify.yml",
-        "deploy-stub": ".github/workflows/deploy-stub.yml",
         "pin": ".harness-pin.yaml",
         "labels": ".launchpad/labels.yaml",
         "ruleset": ".launchpad/ruleset.yaml",
     }
+    if seed_verify_deploy:
+        planned["mandate-verify"] = ".github/workflows/mandate-verify.yml"
+        planned["deploy-stub"] = ".github/workflows/deploy-stub.yml"
     if not apply:
         seed_artifact_folders(repo_path, role, apply=False)
         return planned
 
     _write(repo_path / "REVIEWERS", reviewers_text, apply=True)
     _write(repo_path / ".github" / "CODEOWNERS", codeowners_text, apply=True)
-    _write(
-        repo_path / ".github" / "workflows" / "mandate-verify.yml",
-        verify_text,
-        apply=True,
-    )
-    _write(
-        repo_path / ".github" / "workflows" / "deploy-stub.yml",
-        deploy_text,
-        apply=True,
-    )
+    if seed_verify_deploy:
+        _write(
+            repo_path / ".github" / "workflows" / "mandate-verify.yml",
+            verify_text,
+            apply=True,
+        )
+        _write(
+            repo_path / ".github" / "workflows" / "deploy-stub.yml",
+            deploy_text,
+            apply=True,
+        )
     if keep_existing_pin:
         planned.pop("pin", None)
     else:

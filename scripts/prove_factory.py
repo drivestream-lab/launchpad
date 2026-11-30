@@ -102,10 +102,12 @@ def main() -> int:
 
     if verify_tpl.is_file():
         verify_text = verify_tpl.read_text(encoding="utf-8")
-        if "drivestream-lab/mandate-verify/.github/workflows/verify.yml@main" not in verify_text:
-            fail("mandate-verify template must call verify.yml@main", errors)
-        if "push:" not in verify_text:
-            fail("mandate-verify template must trigger on push", errors)
+        if "verify.yml@main" in verify_text:
+            fail("github stub must not call mandate-verify verify.yml", errors)
+        if "workflow_dispatch" not in verify_text:
+            fail("github stub must be workflow_dispatch only", errors)
+        if "push:" in verify_text:
+            fail("github stub must not trigger on push", errors)
     if deploy_tpl.is_file():
         deploy_text = deploy_tpl.read_text(encoding="utf-8")
         for field in ("commit", "environment", "started-at", "finished-at", "result"):
@@ -175,6 +177,14 @@ def main() -> int:
                     labels=label_names,
                     enforcement_profile="mandate",
                     apply=True,
+                    org="drivestream-lab",
+                    delivery_roles={
+                        "intent-decider": "v3live-owners",
+                        "design-decider": "v3live-owners",
+                        "release-decider": "v3live-owners",
+                        "housekeeping-decider": "v3live-owners",
+                    },
+                    known_teams={"v3live-owners"},
                 )
                 gaps = check_governed_readiness(
                     repo,
@@ -210,7 +220,7 @@ def main() -> int:
     print("PASS  readiness expects profile-scoped labels, not 32 on every repo")
     print("PASS  ruleset defaults: merge-commit-only, empty bypass, mandate/gate-decision")
     print("PASS  pin decision records v3.0.0-rc.1 as sdd-delivery/v3")
-    print("PASS  REVIEWERS, CODEOWNERS, folders, verify caller, stub deploy, readiness")
+    print("PASS  REVIEWERS, CODEOWNERS, folders, mandate skips verify/deploy, readiness")
     return 0
 
 

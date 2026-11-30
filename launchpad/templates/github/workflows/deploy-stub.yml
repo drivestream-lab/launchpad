@@ -38,17 +38,20 @@ jobs:
             })
             const finishedAt = new Date().toISOString()
             const result = 'success'
+            const record = {
+              commit: context.sha,
+              environment,
+              'started-at': startedAt,
+              'finished-at': finishedAt,
+              result,
+            }
+            await core.summary.addRaw(JSON.stringify(record)).write()
+            const short = `stub ${result}`.slice(0, 140)
             await github.rest.repos.createDeploymentStatus({
               owner: context.repo.owner,
               repo: context.repo.repo,
               deployment_id: deployment.data.id,
               state: 'success',
               environment,
-              description: JSON.stringify({
-                commit: context.sha,
-                environment,
-                'started-at': startedAt,
-                'finished-at': finishedAt,
-                result,
-              }),
+              description: short,
             })

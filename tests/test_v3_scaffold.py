@@ -17,11 +17,19 @@ from launchpad.v3.reviewers import (
     generate_codeowners,
     parse_reviewers,
 )
-from launchpad.v3.ruleset import github_ruleset_body, ruleset_payload
+from launchpad.v3.ruleset import github_ruleset_body, merge_status_check_apps, ruleset_payload
 from launchpad.v3.scaffold import seed_governed_repo
 
 V3 = Path(__file__).resolve().parent / "fixtures" / "prayog-skills-v3"
+REPO_ROOT = Path(__file__).resolve().parents[1]
+PIN_FILE = REPO_ROOT / "decisions" / "pin-prayog-skills-v3.yaml"
 TRACKER = {"kind": "github", "project": "Mandate sandbox"}
+SEED_ROLES = {
+    "intent-decider": "v3live-owners",
+    "design-decider": "v3live-owners",
+    "release-decider": "v3live-owners",
+    "housekeeping-decider": "v3live-owners",
+}
 
 
 def _labels(profile: str) -> list[str]:
@@ -29,20 +37,28 @@ def _labels(profile: str) -> list[str]:
     return [item["name"] for item in labels]
 
 
-def _ready(tmp_path: Path, role: str = "service") -> Path:
+def _ready(
+    tmp_path: Path,
+    role: str = "service",
+    *,
+    enforcement_profile: str = "github",
+) -> Path:
     profile = "meta-pm" if role == "meta" else "python-backend"
     seed_governed_repo(
         tmp_path,
         role=role,
         labels=_labels(profile),
-        enforcement_profile="mandate",
+        enforcement_profile=enforcement_profile,
         apply=True,
+        org="drivestream-lab",
+        delivery_roles=SEED_ROLES,
+        known_teams={"v3live-owners"},
     )
     return tmp_path
 
 
 def test_pin_decision_records_v3_tag():
-    decision = load_pin_decision()
+    decision = load_pin_decision(PIN_FILE)
     assert decision["ref"] == PIN_REF
     assert decision["delivery_contract"] == PIN_CONTRACT
     assert decision["ticket"] == 96
@@ -112,6 +128,49 @@ def test_bind_reviewers_uses_delivery_roles():
     assert "@platform-engineer" not in bound
 
 
+def test_bind_reviewers_requires_delivery_roles():
+    with pytest.raises(ReviewersError, match="delivery_roles is required"):
+        bind_reviewers(
+            "docs/prd/ @product-manager blocking\n",
+            org="drivestream-lab",
+            delivery_roles={},
+        )
+
+
+def test_github_ruleset_body_binds_optional_app():
+    body = github_ruleset_body(
+        "mandate", check_apps={"mandate/gate-decision": 4242}
+    )
+    checks_rule = next(
+        item for item in body["rules"] if item["type"] == "required_status_checks"
+    )
+    checks = checks_rule["parameters"]["required_status_checks"]
+    assert checks == [{"context": "mandate/gate-decision", "integration_id": 4242}]
+
+
+def test_merge_status_check_apps_keeps_existing_integration_id():
+    body = github_ruleset_body("mandate")
+    existing = {
+        "rules": [
+            {
+                "type": "required_status_checks",
+                "parameters": {
+                    "required_status_checks": [
+                        {"context": "mandate/gate-decision", "integration_id": 99}
+                    ]
+                },
+            }
+        ]
+    }
+    merged = merge_status_check_apps(body, existing)
+    checks_rule = next(
+        item for item in merged["rules"] if item["type"] == "required_status_checks"
+    )
+    assert checks_rule["parameters"]["required_status_checks"] == [
+        {"context": "mandate/gate-decision", "integration_id": 99}
+    ]
+
+
 def test_bind_reviewers_rejects_unknown_team():
     with pytest.raises(ReviewersError, match="not declared"):
         bind_reviewers(
@@ -141,11 +200,39 @@ def test_seed_without_labels_fails_closed(tmp_path: Path):
             labels=[],
             enforcement_profile="github",
             apply=True,
+            org="drivestream-lab",
+            delivery_roles=SEED_ROLES,
+            known_teams={"v3live-owners"},
         )
 
 
-def test_seeded_service_repo_is_ready(tmp_path: Path):
+def test_seeded_github_service_repo_is_ready(tmp_path: Path):
     repo = _ready(tmp_path, "service")
+    errors = check_governed_readiness(
+        repo,
+        role="service",
+        expected_labels=_labels("python-backend"),
+        enforcement_profile="github",
+        tracker=TRACKER,
+        declared_role="service",
+        stack_profile="python-backend",
+    )
+    assert errors == []
+    for rel in FOLDERS_BY_ROLE["service"]:
+        assert (repo / rel).is_dir()
+    assert (repo / "tests/quarantine.yaml").is_file()
+    verify = (repo / ".github/workflows/mandate-verify.yml").read_text(encoding="utf-8")
+    assert "verify.yml@main" not in verify
+    assert "workflow_dispatch" in verify
+    assert "github profile" in verify
+    deploy = (repo / ".github/workflows/deploy-stub.yml").read_text(encoding="utf-8")
+    for field in ("commit", "environment", "started-at", "finished-at", "result"):
+        assert field in deploy
+    assert ".slice(0, 140)" in deploy
+
+
+def test_seeded_mandate_repo_skips_verify_and_deploy(tmp_path: Path):
+    repo = _ready(tmp_path, "service", enforcement_profile="mandate")
     errors = check_governed_readiness(
         repo,
         role="service",
@@ -156,19 +243,36 @@ def test_seeded_service_repo_is_ready(tmp_path: Path):
         stack_profile="python-backend",
     )
     assert errors == []
-    for rel in FOLDERS_BY_ROLE["service"]:
-        assert (repo / rel).is_dir()
-    assert (repo / "tests/quarantine.yaml").is_file()
-    verify = (repo / ".github/workflows/mandate-verify.yml").read_text(encoding="utf-8")
-    assert "uses: drivestream-lab/mandate-verify/.github/workflows/verify.yml@main" in verify
-    assert "\n  push:\n" in verify or verify.startswith("on:\n  push:")
-    deploy = (repo / ".github/workflows/deploy-stub.yml").read_text(encoding="utf-8")
-    for field in ("commit", "environment", "started-at", "finished-at", "result"):
-        assert field in deploy
+    assert not (repo / ".github/workflows/mandate-verify.yml").is_file()
+    assert not (repo / ".github/workflows/deploy-stub.yml").is_file()
+
+
+def test_readiness_rejects_branch_pin(tmp_path: Path):
+    repo = _ready(tmp_path, "service")
+    pin = repo / ".harness-pin.yaml"
+    pin.write_text(
+        "profile: python-backend\n"
+        "delivery_contract: sdd-delivery/v3\n"
+        "role: service\n"
+        "agent_skills:\n"
+        "  repo: drivestream-lab/prayog-skills\n"
+        "  ref: contract-v3\n",
+        encoding="utf-8",
+    )
+    errors = check_governed_readiness(
+        repo,
+        role="service",
+        expected_labels=_labels("python-backend"),
+        enforcement_profile="github",
+        tracker=TRACKER,
+        declared_role="service",
+        stack_profile="python-backend",
+    )
+    assert any("commit SHA" in item for item in errors)
 
 
 def test_seeded_meta_repo_has_meta_folders(tmp_path: Path):
-    repo = _ready(tmp_path, "meta")
+    repo = _ready(tmp_path, "meta", enforcement_profile="mandate")
     errors = check_governed_readiness(
         repo,
         role="meta",
@@ -181,6 +285,7 @@ def test_seeded_meta_repo_has_meta_folders(tmp_path: Path):
     assert errors == []
     assert (repo / "docs/prd").is_dir()
     assert not (repo / "tests/quarantine.yaml").is_file()
+    assert not (repo / ".github/workflows/mandate-verify.yml").is_file()
 
 
 @pytest.mark.parametrize(
@@ -209,7 +314,7 @@ def test_readiness_names_the_missing_item(tmp_path: Path, gone: str, named: str)
         repo,
         role="service",
         expected_labels=_labels("python-backend"),
-        enforcement_profile="mandate",
+        enforcement_profile="github",
         tracker=TRACKER,
         declared_role="service",
         stack_profile="python-backend",
@@ -230,7 +335,7 @@ def test_removing_one_label_is_named(tmp_path: Path):
         repo,
         role="service",
         expected_labels=_labels("python-backend"),
-        enforcement_profile="mandate",
+        enforcement_profile="github",
         tracker=TRACKER,
         declared_role="service",
         stack_profile="python-backend",
@@ -252,6 +357,7 @@ def test_governance_v3_fields():
         {
             "org": "drivestream-lab",
             "profile": "mandate",
+            "status_check_apps": {"mandate/gate-decision": 4242},
             "tracker": {"kind": "github", "project": "sandbox"},
             "stack_profiles": {"meta-pm": "meta", "python-backend": "svc"},
             "teams": [{"name": "platform-engineer"}],
@@ -265,6 +371,7 @@ def test_governance_v3_fields():
         }
     )
     assert gov.profile == "mandate"
+    assert gov.status_check_apps == {"mandate/gate-decision": 4242}
     assert gov.tracker["kind"] == "github"
     assert gov.repos["mandate-sandbox-meta"].role == "meta"
 

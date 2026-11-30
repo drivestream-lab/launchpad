@@ -133,6 +133,7 @@ class GovernanceSchema:
         self.project_board: dict[str, Any] = {}
         self.tracker: dict[str, Any] = {}
         self.profile: str = ""
+        self.status_check_apps: dict[str, int] = {}
         self._validate(raw)
 
     def _validate(self, raw: dict[str, Any]) -> None:
@@ -185,6 +186,23 @@ class GovernanceSchema:
                 hint=f"Use one of: {sorted(_VALID_PROFILES)}",
             )
         self.profile = profile
+        apps_raw = raw.get("status_check_apps") or {}
+        if apps_raw and not isinstance(apps_raw, dict):
+            raise SchemaError("'status_check_apps' must be a mapping", path=p)
+        apps: dict[str, int] = {}
+        for context, app_id in dict(apps_raw).items():
+            ctx = str(context or "").strip()
+            if not ctx:
+                raise SchemaError("status_check_apps keys must be check names", path=p)
+            try:
+                apps[ctx] = int(app_id)
+            except (TypeError, ValueError) as exc:
+                raise SchemaError(
+                    f"status_check_apps.{ctx} must be an integer integration_id",
+                    path=p,
+                    hint="GitHub App id, e.g. mandate/gate-decision: 123456",
+                ) from exc
+        self.status_check_apps = apps
         pb_raw = raw.get("project_board") or {}
         if pb_raw and not isinstance(pb_raw, dict):
             raise SchemaError("'project_board' must be a mapping", path=p)
@@ -225,6 +243,7 @@ class GovernanceSchema:
             "project_board": self.project_board,
             **({"tracker": self.tracker} if self.tracker else {}),
             **({"profile": self.profile} if self.profile else {}),
+            **({"status_check_apps": self.status_check_apps} if self.status_check_apps else {}),
         }
 
 

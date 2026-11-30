@@ -76,7 +76,9 @@ def bind_reviewers(
 ) -> str:
     """Replace portable @role owners with @{org}/{governance-team}."""
     if not delivery_roles:
-        return text
+        raise ReviewersError(
+            "delivery_roles is required to bind REVIEWERS on a v3 repo"
+        )
     org_slug = org.strip()
     if not org_slug:
         raise ReviewersError("org is required to bind REVIEWERS to GitHub teams")

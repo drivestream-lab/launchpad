@@ -1,12 +1,15 @@
-# Push-triggered caller of drivestream-lab/mandate-verify reusable verify.yml.
-# Mandate trusts evidence only from mandate-verify@main at its live head (#97).
+# github-profile stub. Mandate programmes skip this file and install their own
+# caller. Do not invoke mandate-verify verify.yml — that workflow's inputs
+# are Mandate's, and a push trigger would fail develop/main.
 
 name: mandate-verify
 
 on:
-  push:
-    branches: [develop, main]
+  workflow_dispatch:
 
 jobs:
   verify:
-    uses: drivestream-lab/mandate-verify/.github/workflows/verify.yml@main
+    runs-on: ubuntu-latest
+    steps:
+      - name: github profile has no Mandate verify
+        run: echo "github profile: no Mandate verify caller"

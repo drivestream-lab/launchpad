@@ -53,6 +53,14 @@ def test_v3_seed_keeps_applied_pin_ref(tmp_path) -> None:
         labels=_profile_labels("python-backend"),
         enforcement_profile="github",
         apply=True,
+        org="drivestream-lab",
+        delivery_roles={
+            "intent-decider": "v3live-owners",
+            "design-decider": "v3live-owners",
+            "release-decider": "v3live-owners",
+            "housekeeping-decider": "v3live-owners",
+        },
+        known_teams={"v3live-owners"},
         pin_ref="contract-v3",
     )
     text = pin.read_text(encoding="utf-8")
@@ -94,11 +102,19 @@ def test_v3_seed_writes_governed_files(tmp_path) -> None:
         labels=_profile_labels("python-backend"),
         enforcement_profile="mandate",
         apply=True,
+        org="drivestream-lab",
+        delivery_roles={
+            "intent-decider": "v3live-owners",
+            "design-decider": "v3live-owners",
+            "release-decider": "v3live-owners",
+            "housekeeping-decider": "v3live-owners",
+        },
+        known_teams={"v3live-owners"},
     )
     assert (tmp_path / "REVIEWERS").is_file()
     assert (tmp_path / ".github" / "CODEOWNERS").is_file()
-    assert (tmp_path / ".github" / "workflows" / "mandate-verify.yml").is_file()
-    assert (tmp_path / ".github" / "workflows" / "deploy-stub.yml").is_file()
+    assert not (tmp_path / ".github" / "workflows" / "mandate-verify.yml").is_file()
+    assert not (tmp_path / ".github" / "workflows" / "deploy-stub.yml").is_file()
     assert (tmp_path / ".harness-pin.yaml").is_file()
 
 
@@ -124,9 +140,17 @@ def test_v3_seed_skips_nothing_on_meta_pm(tmp_path) -> None:
         labels=_profile_labels("meta-pm"),
         enforcement_profile="mandate",
         apply=True,
+        org="drivestream-lab",
+        delivery_roles={
+            "intent-decider": "v3live-owners",
+            "design-decider": "v3live-owners",
+            "release-decider": "v3live-owners",
+            "housekeeping-decider": "v3live-owners",
+        },
+        known_teams={"v3live-owners"},
     )
     assert (tmp_path / "docs" / "prd").is_dir()
-    assert (tmp_path / ".github" / "workflows" / "mandate-verify.yml").is_file()
+    assert not (tmp_path / ".github" / "workflows" / "mandate-verify.yml").is_file()
     seeded = (tmp_path / ".launchpad" / "labels.yaml").read_text(encoding="utf-8")
     assert "prd/approved" in seeded
     assert "spec/approved" not in seeded

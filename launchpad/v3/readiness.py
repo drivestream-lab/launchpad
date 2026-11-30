@@ -8,14 +8,16 @@ from typing import Any
 import yaml
 
 from launchpad.v3.folders import FILES_BY_ROLE, FOLDERS_BY_ROLE
-from launchpad.v3.pin import PIN_CONTRACT
+from launchpad.v3.pin import PIN_CONTRACT, recorded_pin_ref
 from launchpad.v3.reviewers import ReviewersError, generate_codeowners, parse_reviewers
 from launchpad.v3.ruleset import V2_LABELS, ruleset_payload
 
-VERIFY_MARKERS = (
-    "drivestream-lab/mandate-verify",
+GITHUB_VERIFY_MARKERS = (
+    "workflow_dispatch",
+    "github profile",
+)
+FORBIDDEN_VERIFY_MARKERS = (
     "verify.yml@main",
-    "push:",
 )
 DEPLOY_FIELDS = (
     "commit",
@@ -77,22 +79,32 @@ def check_governed_readiness(
         if not (repo_path / rel).is_file():
             _missing(rel, errors)
 
-    if not verify_path.is_file():
-        _missing("mandate-verify caller", errors)
+    if enforcement_profile == "mandate":
+        if verify_path.is_file():
+            _missing("mandate-verify caller (must not seed under mandate)", errors)
+        if deploy_path.is_file():
+            _missing("deploy pipeline (must not seed under mandate)", errors)
     else:
-        text = verify_path.read_text(encoding="utf-8")
-        for marker in VERIFY_MARKERS:
-            if marker not in text:
-                _missing(f"mandate-verify caller ({marker})", errors)
-                break
+        if not verify_path.is_file():
+            _missing("mandate-verify caller", errors)
+        else:
+            text = verify_path.read_text(encoding="utf-8")
+            for marker in FORBIDDEN_VERIFY_MARKERS:
+                if marker in text:
+                    _missing(f"mandate-verify caller (must not call {marker})", errors)
+                    break
+            for marker in GITHUB_VERIFY_MARKERS:
+                if marker not in text:
+                    _missing(f"mandate-verify caller ({marker})", errors)
+                    break
 
-    if not deploy_path.is_file():
-        _missing("deploy pipeline", errors)
-    else:
-        text = deploy_path.read_text(encoding="utf-8")
-        for field in DEPLOY_FIELDS:
-            if field not in text:
-                _missing(f"deploy pipeline ({field})", errors)
+        if not deploy_path.is_file():
+            _missing("deploy pipeline", errors)
+        else:
+            text = deploy_path.read_text(encoding="utf-8")
+            for field in DEPLOY_FIELDS:
+                if field not in text:
+                    _missing(f"deploy pipeline ({field})", errors)
 
     if not pin_path.is_file():
         _missing("v3 pin", errors)
@@ -101,8 +113,11 @@ def check_governed_readiness(
         if pin.get("delivery_contract") != PIN_CONTRACT:
             _missing("v3 pin (delivery_contract)", errors)
         skills = pin.get("agent_skills") or {}
-        if not str(skills.get("ref") or "").strip():
+        ref = str(skills.get("ref") or "").strip()
+        if not ref:
             _missing("v3 pin (ref)", errors)
+        elif not recorded_pin_ref(ref):
+            _missing("v3 pin (ref must be v3.0.0-rc.1 or a commit SHA)", errors)
 
     if not labels_path.is_file():
         _missing("labels", errors)
