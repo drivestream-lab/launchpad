@@ -9,7 +9,7 @@ import yaml
 
 from launchpad.harness.skills_resolve import resolve_gate_resources
 from launchpad.schema.governance import GovernanceSchema, SchemaError
-from launchpad.v3.folders import FOLDERS_BY_ROLE
+from launchpad.v3.folders import FOLDERS_BY_ROLE, seed_artifact_folders
 from launchpad.v3.pin import PIN_CONTRACT, PIN_REF, load_pin_decision
 from launchpad.v3.readiness import check_governed_readiness
 from launchpad.v3.reviewers import (
@@ -308,6 +308,34 @@ def test_seeded_meta_repo_has_meta_folders(tmp_path: Path):
     assert (repo / "docs/prd").is_dir()
     assert not (repo / "tests/quarantine.yaml").is_file()
     assert not (repo / ".github/workflows/mandate-verify.yml").is_file()
+
+
+def test_seed_does_not_restore_deleted_item_papers(tmp_path: Path):
+    """#103: apply-harness must not recreate folded {id} papers."""
+    prd = tmp_path / "docs" / "prd" / "INIT-GONE.md"
+    prd.parent.mkdir(parents=True)
+    prd.write_text("# gone\n", encoding="utf-8")
+    prd.unlink()
+    spec = tmp_path / "docs" / "spec" / "INIT-GONE" / "spec.md"
+    spec.parent.mkdir(parents=True)
+    spec.write_text("# gone\n", encoding="utf-8")
+    spec.unlink()
+    spec.parent.rmdir()
+    seed_artifact_folders(tmp_path, "meta", apply=True)
+    seed_artifact_folders(tmp_path, "service", apply=True)
+    assert not prd.exists()
+    assert not spec.exists()
+    assert not (tmp_path / "docs" / "spec" / "INIT-GONE").exists()
+    errors = check_governed_readiness(
+        tmp_path,
+        role="meta",
+        expected_labels=_labels("meta-pm"),
+        enforcement_profile="github",
+        tracker=TRACKER,
+        declared_role="meta",
+        stack_profile="meta-pm",
+    )
+    assert not any("INIT-GONE" in item for item in errors)
 
 
 @pytest.mark.parametrize(

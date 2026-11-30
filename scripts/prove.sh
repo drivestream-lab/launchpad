@@ -62,6 +62,7 @@ check "mandate-sandbox dry-run readiness" "$PYTHON" scripts/prove_sandbox.py
 # rc.2 slice 1 — v3human github-profile recorded config (no Mandate)
 check "scripts/prove_v3human.py is executable" test -x scripts/prove_v3human.py
 check "v3human github-profile config" "$PYTHON" scripts/prove_v3human.py
+check "github_ops maps done to closed" grep -q "github_issue_state" launchpad/github_ops.py
 
 printf '\npassed=%s failed=%s\n' "$pass" "$fail"
 if [[ "$fail" -ne 0 ]]; then

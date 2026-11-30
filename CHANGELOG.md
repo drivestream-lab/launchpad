@@ -11,6 +11,21 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ---
 
+## [0.5.40-rc.3] — 2026-11-30
+
+Learning-loop RC on `contract-v3` (not `main`). Pin `prayog-skills` at `v3.0.0-rc.3`. Does not move `v0.5.40-rc.2`. Live mandate-sandbox stays on rc.1 until re-apply.
+
+### Added
+
+- `github_issue_state(done|stopped)=closed` so sync-tickets closes GitHub issues on last gate.
+- Seed folders do not recreate folded `{id}` papers.
+
+### Changed
+
+- Recorded pin `v3.0.0-rc.3` / `070edee4a0ab210ebd95fdf61a258825936790f2`.
+
+---
+
 ## [0.5.40-rc.2] — 2026-11-30
 
 Github-profile factory RC on `contract-v3` (not `main`). Pin `prayog-skills` at `v3.0.0-rc.2`. Skill-learning loop is `v0.5.40-rc.3` and up.

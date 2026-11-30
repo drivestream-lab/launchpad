@@ -1,0 +1,9 @@
+meta=524772ba4d23affb7fd91be7372dbf64823f050d
+svc=1149af3407fa216dabc3767a4a4c4a2c914ecfb9
+before_svc=bbfbe0b
+before_meta=391dbde
+issue=1
+issue_url=https://github.com/drivestream-lab/v3fold-svc/issues/1
+issue_state=CLOSED
+HARNESS_NO_RESURRECT_OK
+dummy_repos_deleted=v3fold-meta,v3fold-svc

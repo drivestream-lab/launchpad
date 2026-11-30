@@ -12,6 +12,15 @@ from urllib.parse import quote
 from launchpad.github_client import GitHubClient, GitHubError
 from launchpad.v3.ruleset import merge_status_check_apps
 
+# Ticket-model derived state → GitHub issue state (rc.3 #102).
+_CLOSED_DERIVED = frozenset({"done", "stopped"})
+
+
+def github_issue_state(derived: str) -> str:
+    """Map sync-tickets derived state to GitHub `open` or `closed`."""
+    value = (derived or "").strip().lower()
+    return "closed" if value in _CLOSED_DERIVED else "open"
+
 
 # ── Existence probes ──────────────────────────────────────────────────────────
 

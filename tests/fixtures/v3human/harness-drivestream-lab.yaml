@@ -13,14 +13,14 @@ profiles:
   meta-pm:
     skills:
       - repo: prayog-skills
-        ref: v3.0.0-rc.2
+        ref: v3.0.0-rc.3
     skill_runtimes:
       - .agents/skills
       - .claude/skills
   python-backend:
     skills:
       - repo: prayog-skills
-        ref: v3.0.0-rc.2
+        ref: v3.0.0-rc.3
     skill_runtimes:
       - .agents/skills
       - .claude/skills
