@@ -15,6 +15,15 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 _(empty)_
 
+## [0.5.40-rc.5] — 2026-12-01
+
+Persona-split RC on `contract-v3` (not `main`). Pin `prayog-skills` at `v3.0.0-rc.5`. Does not move `v0.5.40-rc.4`. Live mandate-sandbox stays on rc.1 until re-apply.
+
+### Changed
+
+- Recorded pin `v3.0.0-rc.5` / `3a49701611845681cb1aa2f3d7799a368c1da271`.
+- App walk: `/ground-prd` before `/write-spec`. `/run-readiness` is PM quality on meta.
+
 ## [0.5.40-rc.4] — 2026-12-01
 
 Ready-PR and PRD-candidate RC on `contract-v3` (not `main`). Pin `prayog-skills` at `v3.0.0-rc.4`. Does not move `v0.5.40-rc.3`. Live mandate-sandbox stays on rc.1 until re-apply.

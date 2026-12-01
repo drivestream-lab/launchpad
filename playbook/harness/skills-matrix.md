@@ -11,7 +11,8 @@ Delta: [`docs/v2-to-v3.md`](../../docs/v2-to-v3.md).
 | Who | Open | Skills |
 |-----|------|--------|
 | **PM** | `<client>-meta` | `/write-outline`, `/write-prd`, `/run-readiness`, `/sign-gate`, `/triage-item`, `/sync-tickets` |
-| **Developer** | app repo | `/write-spec`, `/write-tests`, `/review-spec`, `/build-wave`, `/review-code`, `/close-wave`, `/sign-gate` |
+| **PE / TL** | app repo | `/ground-prd`, `/write-spec`, `/review-spec`, `/sign-gate` |
+| **Developer** | app repo | `/write-tests`, `/build-wave`, `/review-code`, `/close-wave`, `/sign-gate` |
 
 Forge (both): `/commit-workspace`, `/open-draft-pr`.
 Helpers: `/check-stale`, `/eval-skill`, `/review-learnings`.

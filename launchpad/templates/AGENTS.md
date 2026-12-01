@@ -24,7 +24,7 @@ When asked “what next?”, read the pinned workflow and the current PR, then
 name the stage, blockers, and next skill. Do not mutate git or GitHub unless
 the user authorizes it.
 
-App walk: `/write-spec` → `/write-tests` → `/review-spec` → `/sign-gate` →
+App walk: `/ground-prd` → `/write-spec` → `/write-tests` → `/review-spec` → `/sign-gate` →
 `/build-wave` → `/review-code` → `/close-wave` → `/sign-gate`.
 Last `/sign-gate` on this repo folds `{id}` tests into
 `tests/acceptance/{area}/` and drops walk-time papers. There is no `/purge`.

@@ -100,8 +100,8 @@ def main() -> int:
             fail("packaged pin decision must match decisions/pin-prayog-skills-v3.yaml", errors)
     if pin_decision.is_file():
         pin = yaml.safe_load(pin_decision.read_text(encoding="utf-8")) or {}
-        if pin.get("ref") != "v3.0.0-rc.4":
-            fail(f"pin ref is {pin.get('ref')!r}, want v3.0.0-rc.4", errors)
+        if pin.get("ref") != "v3.0.0-rc.5":
+            fail(f"pin ref is {pin.get('ref')!r}, want v3.0.0-rc.5", errors)
         if pin.get("delivery_contract") != "sdd-delivery/v3":
             fail("pin delivery_contract must be sdd-delivery/v3", errors)
         if pin.get("ticket") != 96:
@@ -228,7 +228,7 @@ def main() -> int:
     print("PASS  v3 fixture contract is sdd-delivery/v3 with 32 labels")
     print("PASS  readiness expects profile-scoped labels, not 32 on every repo")
     print("PASS  ruleset defaults: merge-commit-only, empty bypass, mandate/gate-decision")
-    print("PASS  pin decision records v3.0.0-rc.4 as sdd-delivery/v3")
+    print("PASS  pin decision records v3.0.0-rc.5 as sdd-delivery/v3")
     print("PASS  REVIEWERS, CODEOWNERS, folders, mandate skips verify/deploy, readiness")
     return 0
 

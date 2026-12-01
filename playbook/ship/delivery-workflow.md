@@ -3,7 +3,7 @@
 Launchpad binds repos, roles, GitHub, and pins. Stage graph is the pinned
 Prayog `workflow.yaml` (`sdd-delivery/v3`).
 
-Greenfield walk: [prayog guide](https://github.com/drivestream-lab/prayog-skills/blob/v3.0.0-rc.4/docs/guide.md).
+Greenfield walk: [prayog guide](https://github.com/drivestream-lab/prayog-skills/blob/v3.0.0-rc.5/docs/guide.md).
 Factory: [`docs/contract-v3.md`](../../docs/contract-v3.md).
 Knew v0.5.6? [`docs/v2-to-v3.md`](../../docs/v2-to-v3.md).
 
@@ -12,8 +12,9 @@ Knew v0.5.6? [`docs/v2-to-v3.md`](../../docs/v2-to-v3.md).
 | Surface | Who | Skill |
 |---------|-----|-------|
 | Meta outline / PRD | product-manager | `/write-outline`, `/write-prd` |
-| Readiness | principal-engineer | `/run-readiness` |
+| Readiness | product-manager | `/run-readiness` |
 | Sign prd / spec / wave / closure | named decider | `/sign-gate` |
+| Ground PRD on this repo | principal-engineer | `/ground-prd` |
 | App spec + manifest | tech-lead | `/write-spec` |
 | Acceptance tests | quality-engineer | `/write-tests` |
 | Spec review | tech-lead (not producer) | `/review-spec` |

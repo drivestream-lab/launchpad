@@ -98,8 +98,8 @@ def main() -> int:
         if gaps:
             fail(f"{name} not ready: {gaps}", errors)
 
-    if "v3.0.0-rc.4" not in plan_path.read_text(encoding="utf-8"):
-        fail("apply-plan.md must name v3.0.0-rc.4", errors)
+    if "v3.0.0-rc.5" not in plan_path.read_text(encoding="utf-8"):
+        fail("apply-plan.md must name v3.0.0-rc.5", errors)
 
     if errors:
         print("FAIL  mandate-sandbox dry-run")
