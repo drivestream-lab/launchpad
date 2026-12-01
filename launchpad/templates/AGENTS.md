@@ -29,7 +29,7 @@ App walk: `/write-spec` → `/write-tests` → `/review-spec` → `/sign-gate` �
 Last `/sign-gate` on this repo folds `{id}` tests into
 `tests/acceptance/{area}/` and drops walk-time papers. There is no `/purge`.
 
-Forge: `/commit-workspace`, `/open-draft-pr`. Board: `/sync-tickets`.
+Forge: `/commit-workspace`, `/open-draft-pr` (ready PR; that asks the gate). Board: `/sync-tickets`.
 Content skills must not apply labels, commit, or merge. Human `/sign-gate`
 writes the attestation on the Approve review body.
 

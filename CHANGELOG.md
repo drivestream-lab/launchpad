@@ -16,6 +16,7 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 ### Changed
 
 - Community skill materialize finds nested packages (`skills/**/{name}/SKILL.md`) so `mattpocock/skills` `grilling` installs.
+- AGENTS templates: `/open-draft-pr` opens a ready PR (prayog rc.4 forge; pin stays `v3.0.0-rc.3` until that tag exists).
 
 ## [0.5.40-rc.3] — 2026-11-30
 
