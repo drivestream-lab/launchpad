@@ -1,6 +1,6 @@
 # Contract v3 walking skeleton
 
-**Current pin:** `v0.5.40-rc.3` / prayog `v3.0.0-rc.3`. This file is the rc.1
+**Current pin:** `v0.5.40-rc.4` / prayog `v3.0.0-rc.4`. This file is the rc.1
 wave log. User docs: [`docs/contract-v3.md`](docs/contract-v3.md),
 [`docs/v2-to-v3.md`](docs/v2-to-v3.md).
 

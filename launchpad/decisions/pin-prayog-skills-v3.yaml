@@ -6,11 +6,11 @@ kind: RecordedDecision
 id: pin-prayog-skills-v3
 ticket: 96
 status: tagged
-ref: v3.0.0-rc.3
+ref: v3.0.0-rc.4
 delivery_contract: sdd-delivery/v3
-# KD retagged v3.0.0-rc.3 on contract-v3 to the clean-slate pin.
-local_sha: d9ecdd2b57301cab0ed7b9fc31fef316e65052b9
+# KD tagged v3.0.0-rc.4 on contract-v3 (PRD candidates + ready-PR forge).
+local_sha: 5ffaeb28698d053d9c683dc7f593d75ee0881f15
 decision: >-
-  New programmes pin drivestream-lab/prayog-skills at v3.0.0-rc.3
+  New programmes pin drivestream-lab/prayog-skills at v3.0.0-rc.4
   (sdd-delivery/v3). Mandate W8 can use online-signal schema on this tag.
   Mandate reads the pin from the base branch and refuses an unrecorded change.
