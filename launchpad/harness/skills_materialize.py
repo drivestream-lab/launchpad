@@ -137,6 +137,26 @@ def _remove_full_pack_runtime_links(
         print(f"  ✔  removed full-pack runtime link: {runtime}/{_PRAYOG_SUBMODULE_NAME}")
 
 
+def find_community_skill_source(community_root: Path, skill_name: str) -> Path | None:
+    """Locate SKILL.md for a community skill.
+
+    Direct layout: ``skills/{name}/SKILL.md``.
+    Nested layout (mattpocock/skills): ``skills/**/{name}/SKILL.md``.
+    """
+    direct = community_root / "skills" / skill_name
+    if (direct / "SKILL.md").is_file():
+        return direct
+    hits = [
+        path.parent
+        for path in community_root.glob(f"skills/**/{skill_name}/SKILL.md")
+        if path.parent.name == skill_name
+    ]
+    if not hits:
+        return None
+    hits.sort(key=lambda path: len(path.parts))
+    return hits[0]
+
+
 def materialize_community_skill_tree(
     repo_path: Path,
     *,
@@ -148,7 +168,9 @@ def materialize_community_skill_tree(
     """Hub + runtime symlinks for a community skill under .harness/community/."""
     repo = repo_path.resolve()
     hub_root = repo / HARNESS_SKILLS_HUB_REL
-    src = repo / community_submodule_rel / "skills" / skill_name
+    src = find_community_skill_source(repo / community_submodule_rel, skill_name)
+    if src is None:
+        src = repo / community_submodule_rel / "skills" / skill_name
     hub_dest = hub_root / skill_name
     hub_rel = os.path.relpath(src, hub_dest.parent)
 

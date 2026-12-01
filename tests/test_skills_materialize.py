@@ -446,6 +446,25 @@ class TestCommunitySkillTree:
         assert runtime_skill_present(repo, "legacy-skill", ".agents/skills")
         assert (repo / HARNESS_SKILLS_HUB_REL / "legacy-skill").is_symlink()
 
+    def test_community_nested_productivity_grilling(self, tmp_path: Path):
+        repo = tmp_path / "meta"
+        nested = (
+            repo / ".harness" / "community" / "skills" / "skills" / "productivity" / "grilling"
+        )
+        nested.mkdir(parents=True)
+        (nested / "SKILL.md").write_text("# grilling", encoding="utf-8")
+
+        assert materialize_community_skill_tree(
+            repo,
+            community_submodule_rel=".harness/community/skills",
+            skill_name="grilling",
+            runtime_roots=RUNTIMES,
+            apply=True,
+        )
+        assert hub_skill_present(repo, "grilling")
+        assert runtime_skill_present(repo, "grilling", ".agents/skills")
+        assert runtime_skill_present(repo, "grilling", ".claude/skills")
+
 
 class TestSlashList:
     def test_formats_slash_commands(self):

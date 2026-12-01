@@ -11,6 +11,12 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ---
 
+## [Unreleased]
+
+### Changed
+
+- Community skill materialize finds nested packages (`skills/**/{name}/SKILL.md`) so `mattpocock/skills` `grilling` installs.
+
 ## [0.5.40-rc.3] — 2026-11-30
 
 Learning-loop RC on `contract-v3` (not `main`). Pin `prayog-skills` at `v3.0.0-rc.3`. Does not move `v0.5.40-rc.2`. Live mandate-sandbox stays on rc.1 until re-apply.
