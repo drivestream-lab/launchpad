@@ -15,6 +15,15 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 _(empty)_
 
+## [0.5.40-rc.6] — 2026-12-04
+
+PM-lane RC on `contract-v3` (not `main`). Pin `prayog-skills` at `v3.0.0-rc.6`. Does not move `v0.5.40-rc.1`–`rc.5`; `main`, `develop` and `v0.5.x` programmes are unaffected. Mandate and mandate-sandbox are re-applied with this RC.
+
+### Changed
+
+- Pin `prayog-skills` `v3.0.0-rc.6`: PM lane on the v3 prompt architecture (manifests, validators, promote question, walk check).
+- Meta AGENTS walk line: run `/run-readiness` in a fresh chat; it asks the promote question; `/write-prd` promote executes it.
+
 ## [0.5.40-rc.5] — 2026-12-01
 
 Persona-split RC on `contract-v3` (not `main`). Pin `prayog-skills` at `v3.0.0-rc.5`. Does not move `v0.5.40-rc.4`. Live mandate-sandbox stays on rc.1 until re-apply.
