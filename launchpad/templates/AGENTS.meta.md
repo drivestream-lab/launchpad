@@ -8,7 +8,7 @@ PM workspace for **{{ORG}}** (`{{META_REPO}}`).
 Installed under **`.harness/skills/<skill>/`** (hub) mirrored to **`.agents/skills/`** and **`.claude/skills/`**:
 
 - Prayog PM bundle @ **{{AGENT_SKILLS_REF}}**: {{AGENT_SKILLS_SLASH_LIST}}
-- Walk: `/write-outline` → `/write-prd` → `/run-readiness` (PM) → `/sign-gate`. `/ground-prd` is on the service repo.
+- Walk: `/write-outline` → `/write-prd` → `/run-readiness` (PM, in a fresh chat; it asks the promote question) → `/write-prd` promote → `/sign-gate`. `/ground-prd` is on the service repo.
 - Daily kinds: `/triage-item` then the kind graph (spike does not merge)
 
 Pin record: [`.harness-pin.yaml`](.harness-pin.yaml) (`profile: meta-pm`).
