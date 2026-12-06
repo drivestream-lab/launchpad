@@ -74,7 +74,6 @@ def main() -> int:
     if "mandate/gate-decision" not in checks:
         fail("mandate profile must require mandate/gate-decision", errors)
 
-    reviewers_tpl = ROOT / "launchpad" / "templates" / "github" / "REVIEWERS"
     verify_tpl = (
         ROOT / "launchpad" / "templates" / "github" / "workflows" / "mandate-verify.yml"
     )
@@ -84,7 +83,6 @@ def main() -> int:
     pin_decision = ROOT / "decisions" / "pin-prayog-skills-v3.yaml"
     packaged_pin = ROOT / "launchpad" / "decisions" / "pin-prayog-skills-v3.yaml"
     for path, label in (
-        (reviewers_tpl, "REVIEWERS template"),
         (verify_tpl, "mandate-verify workflow template"),
         (deploy_tpl, "deploy-stub workflow template"),
         (pin_decision, "pin decision"),
@@ -124,7 +122,8 @@ def main() -> int:
     try:
         from launchpad.harness.skills_resolve import resolve_gate_resources
         from launchpad.v3.readiness import check_governed_readiness
-        from launchpad.v3.reviewers import ReviewersError, bind_reviewers, parse_reviewers
+        from launchpad.v3.contract import load_lock
+        from launchpad.v3.reviewers import ReviewersError, parse_reviewers, render_reviewers
         from launchpad.v3.ruleset import github_ruleset_body
         from launchpad.v3.scaffold import seed_governed_repo
     except Exception as exc:  # noqa: BLE001 — oracle must name import gaps
@@ -151,21 +150,19 @@ def main() -> int:
     if methods != ["merge"]:
         fail(f"github ruleset allowed_merge_methods {methods!r}, want ['merge']", errors)
 
-    bound = bind_reviewers(
-        "docs/outline/ @product-manager blocking\n.github/workflows/ @platform-engineer blocking\n",
+    bound = render_reviewers(
+        load_lock(),
+        "meta",
         org="drivestream-lab",
-        delivery_roles={
-            "intent-decider": "v3live-owners",
-            "release-decider": "v3live-owners",
-        },
+        delivery_roles={d: "v3live-owners" for d in load_lock()["deciders"]},
         known_teams={"v3live-owners"},
     )
-    if "@drivestream-lab/v3live-owners" not in bound:
-        fail("bind_reviewers did not map portable owners to org teams", errors)
-    if "@product-manager" in bound:
-        fail("bind_reviewers left portable @product-manager in place", errors)
+    if "@drivestream-lab/v3live-owners" not in bound or "docs/prd/" not in bound:
+        fail("REVIEWERS were not generated from the contract with deciders bound to teams", errors)
+    if "docs/spec/" in bound:
+        fail("a meta repo's REVIEWERS must not name docs/spec/", errors)
 
-    if reviewers_tpl.is_file() and verify_tpl.is_file() and deploy_tpl.is_file():
+    if verify_tpl.is_file() and deploy_tpl.is_file():
         role_profiles = (("service", "python-backend"), ("meta", "meta-pm"))
         for role, profile in role_profiles:
             labels, _roles = resolve_gate_resources(FIXTURE, profile)

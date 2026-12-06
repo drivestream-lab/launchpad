@@ -1,38 +1,10 @@
-"""Artifact folders by repo role (#44, #97, #101)."""
+"""Artifact folders by repo role, from the pinned contract's repo_layout (#44, #97, #101)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
 from launchpad.harness.paths import PM_HARNESS_PROFILE
-
-FOLDERS_BY_ROLE: dict[str, tuple[str, ...]] = {
-    "meta": ("docs/outline", "docs/prd", "docs/readiness", "docs/spike"),
-    "service": (
-        "docs/spec",
-        "docs/migration",
-        "docs/incident",
-        "tests/acceptance",
-    ),
-    "frontend": (
-        "docs/spec",
-        "docs/migration",
-        "docs/incident",
-        "tests/acceptance",
-    ),
-    "infra": (
-        "docs/spec",
-        "docs/migration",
-        "docs/incident",
-        "tests/acceptance",
-    ),
-}
-
-FILES_BY_ROLE: dict[str, tuple[str, ...]] = {
-    "service": ("tests/quarantine.yaml",),
-    "frontend": ("tests/quarantine.yaml",),
-    "infra": ("tests/quarantine.yaml",),
-}
 
 PROFILE_ROLE = {
     PM_HARNESS_PROFILE: "meta",
@@ -45,9 +17,18 @@ def role_from_profile(profile_name: str) -> str:
     return PROFILE_ROLE.get(profile_name, "service")
 
 
-def seed_artifact_folders(repo_path: Path, role: str, *, apply: bool) -> list[str]:
-    folders = FOLDERS_BY_ROLE.get(role) or ()
-    files = FILES_BY_ROLE.get(role) or ()
+def artifact_layout(lock: dict, role: str) -> tuple[list[str], list[str]]:
+    """(folders, files) for a repo role from the contract's repo_layout."""
+    lay = (lock.get("repo_layout") or {}).get(role) or {}
+    return list(lay.get("folders") or []), list(lay.get("files") or [])
+
+
+def seed_artifact_folders(repo_path: Path, role: str, *, apply: bool, lock: dict | None = None) -> list[str]:
+    if lock is None:
+        from launchpad.harness.paths import PRAYOG_SKILLS_SUBMODULE_REL
+        from launchpad.v3.contract import load_lock
+        lock = load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL)
+    folders, files = artifact_layout(lock, role)
     planned = list(folders) + list(files)
     if not apply:
         return planned

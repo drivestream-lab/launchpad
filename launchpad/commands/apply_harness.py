@@ -47,8 +47,9 @@ from launchpad.schema.harness import HarnessProfile, load_harness
 from launchpad.schema.governance import load_governance
 from launchpad.ui import print_next_box
 from launchpad.v3.folders import role_from_profile
-from launchpad.v3.reviewers import ReviewersError, bind_reviewers, parse_reviewers
-from launchpad.v3.scaffold import REVIEWERS_TEMPLATE, seed_governed_repo
+from launchpad.v3.contract import load_lock
+from launchpad.v3.reviewers import ReviewersError, parse_reviewers, render_reviewers
+from launchpad.v3.scaffold import seed_governed_repo
 from launchpad.v3.team_check import check_reviewer_teams
 
 
@@ -524,8 +525,8 @@ def _seed_v3_governed(
     if delivery_contract != _V3_CONTRACT:
         return
     if team_checker is not None:
-        entries = parse_reviewers(bind_reviewers(
-            REVIEWERS_TEMPLATE.read_text(encoding="utf-8"), org=org,
+        entries = parse_reviewers(render_reviewers(
+            load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL), role, org=org,
             delivery_roles=delivery_roles or {}, known_teams=known_teams))
         problems = team_checker(entries)
         if problems:

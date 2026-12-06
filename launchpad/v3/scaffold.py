@@ -10,11 +10,10 @@ import yaml
 
 from launchpad.v3.folders import seed_artifact_folders
 from launchpad.v3.pin import PIN_CONTRACT, PIN_REF, render_v3_harness_pin
-from launchpad.v3.reviewers import bind_reviewers, generate_codeowners, parse_reviewers
+from launchpad.v3.reviewers import generate_codeowners, parse_reviewers, render_reviewers
 from launchpad.v3.ruleset import ruleset_payload
 
 _TEMPLATES = Path(__file__).resolve().parent.parent / "templates"
-REVIEWERS_TEMPLATE = _TEMPLATES / "github" / "REVIEWERS"
 VERIFY_TEMPLATE = _TEMPLATES / "github" / "workflows" / "mandate-verify.yml"
 DEPLOY_TEMPLATE = _TEMPLATES / "github" / "workflows" / "deploy-stub.yml"
 
@@ -40,8 +39,12 @@ def seed_governed_repo(
     pin_ref: str | None = None,
 ) -> dict[str, str]:
     """Write walking-skeleton v3 factory files. Returns relative paths written."""
-    reviewers_text = bind_reviewers(
-        REVIEWERS_TEMPLATE.read_text(encoding="utf-8"),
+    from launchpad.harness.paths import PRAYOG_SKILLS_SUBMODULE_REL
+    from launchpad.v3.contract import load_lock
+    lock = load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL)
+    reviewers_text = render_reviewers(
+        lock,
+        role,
         org=org,
         delivery_roles=delivery_roles or {},
         known_teams=known_teams,
@@ -88,7 +91,7 @@ def seed_governed_repo(
         planned["mandate-verify"] = ".github/workflows/mandate-verify.yml"
         planned["deploy-stub"] = ".github/workflows/deploy-stub.yml"
     if not apply:
-        seed_artifact_folders(repo_path, role, apply=False)
+        seed_artifact_folders(repo_path, role, apply=False, lock=lock)
         return planned
 
     _write(repo_path / "REVIEWERS", reviewers_text, apply=True)
@@ -118,7 +121,7 @@ def seed_governed_repo(
         yaml.safe_dump(ruleset, sort_keys=False),
         apply=True,
     )
-    seed_artifact_folders(repo_path, role, apply=True)
+    seed_artifact_folders(repo_path, role, apply=True, lock=lock)
     record = {
         "role": role,
         "enforcement_profile": enforcement_profile,
