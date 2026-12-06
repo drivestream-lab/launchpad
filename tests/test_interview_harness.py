@@ -18,81 +18,68 @@ from launchpad.onboarding.interview import (
 )
 
 
-def test_render_governance_uses_operator_team_slugs() -> None:
-    text = _render_governance(
-        "acme",
-        "acme-meta",
-        pm_team="product-owners",
-        pe_team="platform-eng",
-    )
-    raw = yaml.safe_load(text)
-    names = {t["name"] for t in raw["teams"]}
-    assert names == {"product-owners", "platform-eng"}
-    assert raw["repos"]["acme-meta"]["teams"] == ["product-owners", "platform-eng"]
-    assert "platform-core" not in text
+ROLES = {"intent-decider": "acme-product", "design-decider": "acme-eng",
+         "release-decider": "acme-eng", "housekeeping-decider": "acme-eng"}
+MEMBERS = {"acme-product": ["ana"], "acme-eng": ["raj", "lee"]}
 
 
-def test_render_harness_meta_prd_ready() -> None:
-    text = _render_harness("acme", pe_team="platform-eng")
-    raw = yaml.safe_load(text)
-    assert raw["delivery_contract"] == "sdd-delivery/v2"
-    assert raw["delivery_roles"]["engineering-gate"] == "platform-eng"
-    meta = raw["profiles"]["meta-pm"]
-    assert meta["skills"][0]["repo"] == "prayog-skills"
-    assert meta["skills"][0]["ref"] == "latest"
-    assert "community_skills" not in meta
-    assert "python-agent-skills" not in text
-    assert list(raw["profiles"]) == ["meta-pm"]
+def test_render_governance_one_team_per_decider_with_members() -> None:
+    raw = yaml.safe_load(_render_governance("acme", "acme-meta", delivery_roles=ROLES, members=MEMBERS))
+    assert [(t["name"], t["members"]) for t in raw["teams"]] == [("acme-product", ["ana"]), ("acme-eng", ["raj", "lee"])]
+    assert "intent-decider" in raw["teams"][0]["description"]
+    assert raw["repos"]["acme-meta"]["teams"] == ["acme-product", "acme-eng"]
+
+
+def test_render_harness_is_v3_and_pinned() -> None:
+    raw = yaml.safe_load(_render_harness("acme", contract="sdd-delivery/v3", delivery_roles=ROLES,
+                                         ref="v3.0.0-rc.7", meta_repo="acme-meta"))
+    assert raw["delivery_contract"] == "sdd-delivery/v3"
+    assert raw["delivery_roles"] == ROLES
+    assert raw["profiles"]["meta-pm"]["skills"][0]["ref"] == "v3.0.0-rc.7"
+    assert raw["repos"] == {"acme-meta": "meta-pm"}
 
 
 def test_render_catalog_teams() -> None:
-    text = _render_catalog(
-        "acme", "acme-meta", pm_team="product-owners", pe_team="platform-eng"
-    )
-    raw = yaml.safe_load(text)
-    assert raw["services"]["acme-meta"]["teams"] == ["product-owners", "platform-eng"]
+    raw = yaml.safe_load(_render_catalog("acme", "acme-meta", teams=["acme-product", "acme-eng"]))
+    assert raw["services"]["acme-meta"]["teams"] == ["acme-product", "acme-eng"]
 
 
-def test_run_interview_writes_parameterized_yaml(tmp_path, monkeypatch) -> None:
+def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypatch) -> None:
+    from launchpad.schema import load_governance, load_harness
+    from launchpad.v3.contract import deciders, load_lock
+
     answers = iter(
         [
-            "Demo",  # programme
-            "demo",  # slug
+            "hello_kallu",  # programme (underscore)
+            "",  # slug: accept the derived hello-kallu
             "demo-org",  # org
             str(tmp_path / "ws"),  # workspace
-            "product-owners",  # pm
-            "platform-eng",  # pe
+            "contract-v3",  # prayog ref
+            "", "", "", "",  # one team per decider: accept the defaults
+            "not a login!", "ana",  # intent team members (a bad answer first)
+            "raj, @lee",  # design team
+            "raj", "raj",  # release, housekeeping teams
         ]
     )
     out = StringIO()
+    monkeypatch.setattr("launchpad.onboarding.interview.CLIENTS_FILE", tmp_path / "clients.yaml")
+    monkeypatch.setattr("launchpad.onboarding.interview.CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("launchpad.onboarding.interview.ENV_D_DIR", tmp_path / "env.d")
 
-    def fake_input(prompt: str) -> str:
-        return next(answers)
+    run_interview(input_fn=lambda prompt: next(answers), out=out)
 
-    monkeypatch.setattr(
-        "launchpad.onboarding.interview.CLIENTS_FILE",
-        tmp_path / "clients.yaml",
-    )
-    monkeypatch.setattr(
-        "launchpad.onboarding.interview.CONFIG_DIR",
-        tmp_path,
-    )
-    monkeypatch.setattr(
-        "launchpad.onboarding.interview.ENV_D_DIR",
-        tmp_path / "env.d",
-    )
-
-    run_interview(input_fn=fake_input, out=out)
-
-    harness = yaml.safe_load(
-        (tmp_path / "ws" / "demo-meta" / "config" / "harness-demo-org.yaml").read_text()
-    )
-    gov = yaml.safe_load(
-        (tmp_path / "ws" / "demo-meta" / "config" / "governance-demo-org.yaml").read_text()
-    )
-    assert harness["delivery_roles"]["engineering-gate"] == "platform-eng"
-    assert harness["profiles"]["meta-pm"]["skills"][0]["ref"] == "latest"
-    assert {t["name"] for t in gov["teams"]} == {"product-owners", "platform-eng"}
+    cfg = tmp_path / "ws" / "hello-kallu-meta" / "config"
+    harness = yaml.safe_load((cfg / "harness-demo-org.yaml").read_text())
+    gov = yaml.safe_load((cfg / "governance-demo-org.yaml").read_text())
+    assert harness["delivery_contract"] == "sdd-delivery/v3"
+    assert set(harness["delivery_roles"]) == set(deciders(load_lock()))
+    assert harness["delivery_roles"]["intent-decider"] == "hello-kallu-intent"
+    assert harness["profiles"]["meta-pm"]["skills"][0]["ref"] == "contract-v3"
+    members = {t["name"]: t["members"] for t in gov["teams"]}
+    assert members["hello-kallu-intent"] == ["ana"] and members["hello-kallu-design"] == ["raj", "lee"]
+    assert "Not GitHub logins" in out.getvalue()
+    load_governance(cfg / "governance-demo-org.yaml")
+    load_harness(cfg / "harness-demo-org.yaml")
 
 
 def test_resolve_skills_ref_passthrough() -> None:

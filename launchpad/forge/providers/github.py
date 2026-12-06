@@ -51,6 +51,21 @@ class GitHubForgeProvider:
             return
         gh.ensure_team(self.client, org, name, description=description, privacy=privacy)
 
+    def ensure_team_members(
+        self,
+        org: str,
+        team: str,
+        members: list[str],
+        *,
+        dry_run: bool | None = None,
+    ) -> None:
+        dr = self._effective_dry_run(dry_run)
+        for login in members:
+            if dr:
+                print(f"  [dry-run] ensure member {login} in {org}/{team}")
+                continue
+            gh.ensure_team_member(self.client, org, team, login)
+
     # ── Repos ────────────────────────────────────────────────────────────────
 
     def ensure_repo(

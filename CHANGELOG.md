@@ -13,6 +13,20 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Fixed — the onboarding interview writes a v3 config (rc.7 L3)
+
+- The deciders come from the contract lock shipped with launchpad; the
+  interview asks only who and where: the org, the workspace, the
+  prayog-skills ref to pin (default: the recorded pin; never `latest`), a
+  team for each decider (one team may sign several) and each team's members
+  (GitHub logins, at least one).
+- It writes `delivery_contract` from the lock, `delivery_roles` for every
+  decider, the pinned ref, and governance teams with `members`. It wrote
+  `sdd-delivery/v2`, `engineering-gate`, `ref: latest` and two fixed teams.
+- `init-client` adds each team's members (`members` in governance), so a
+  fresh programme's reviewer teams pass the L1 check on the first run.
+
+
 ### Changed — REVIEWERS and artifact folders from the contract (rc.7 L2, L9)
 
 - REVIEWERS / CODEOWNERS are generated from the pinned contract's

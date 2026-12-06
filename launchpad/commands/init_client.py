@@ -312,6 +312,8 @@ def run_init_client(
                 desc = team_entry.description if team_entry else ""
                 privacy = team_entry.privacy if team_entry else "closed"
                 forge.ensure_team(org, team_name, description=desc, privacy=privacy)
+                if team_entry and team_entry.members:
+                    forge.ensure_team_members(org, team_name, team_entry.members)
 
             # 2. Repo
             forge.ensure_repo(
