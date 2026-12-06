@@ -100,11 +100,14 @@ def _team_desc(team: str, delivery_roles: dict[str, str]) -> str:
 
 
 def _render_governance(org: str, meta_repo: str, *, delivery_roles: dict[str, str],
-                       members: dict[str, list[str]]) -> str:
+                       members: dict[str, list[str]], programme: str = "", profile: str = "github",
+                       visibility: str = "public") -> str:
+    import json
+    programme = programme or org
     teams = list(dict.fromkeys(delivery_roles.values()))
     team_block = "".join(
         f"  - name: {t}\n    description: \"{_team_desc(t, delivery_roles)}\"\n    privacy: closed\n"
-        f"    members: [{', '.join(members.get(t) or [])}]\n" for t in teams)
+        f"    members: {json.dumps(members.get(t) or [])}\n" for t in teams)
     return f"""\
 apiVersion: launchpad/v1
 kind: GovernanceConfig
@@ -129,18 +132,22 @@ repos:
   {meta_repo}:
     stack: meta-pm
     teams: [{', '.join(teams)}]
-    visibility: private
-    description: Control-plane for {org}
+    visibility: {visibility}
+    description: "Meta repo of {programme}"
 
+# Enforcement profile (from the contract's enforcement_profiles): github —
+# GitHub enforces the contract's rulesets; mandate — Mandate decides gates.
+profile: {profile}
+
+# Branch names for the contract's branch roles (integration, release). Branch
+# rules come from the contract's rulesets (launchpad apply-rulesets).
 policy:
   default_branch: main
   integration_branch: develop
-  require_pr_reviews: 1
-  dismiss_stale_reviews: true
 
 project_board:
   enabled: true
-  name: "{org} Board"
+  name: {json.dumps(programme)}
 """
 
 
@@ -242,7 +249,7 @@ org: {org}
 services:
   {meta_repo}:
     stack: meta-pm
-    description: Control-plane for {org}
+    description: Meta repo
     status: live
     teams: [{', '.join(teams)}]
     links:
@@ -370,6 +377,22 @@ def run_interview(
     for d in deciders(lock):
         delivery_roles[d] = _ask_slug(f"Team for {d}", f"{slug}-{d.removesuffix('-decider')}",
                                       input_fn=input_fn, out=out)
+    profiles = list(lock["enforcement_profiles"])
+    out.write(f"\n  Enforcement profile ({' | '.join(profiles)}): github — GitHub enforces the contract's\n")
+    out.write("  rulesets; mandate — the Mandate app decides gates (needs its app id in governance).\n")
+    while True:
+        profile = _ask("Enforcement profile", "github" if "github" in profiles else profiles[0],
+                       input_fn=input_fn, out=out)
+        if profile in profiles:
+            break
+        out.write(f"    One of: {', '.join(profiles)}\n")
+    out.write("\n  Repo visibility. GitHub Free enforces branch rulesets only on public repos;\n")
+    out.write("  choose private only on a paid plan.\n")
+    while True:
+        visibility = _ask("Repo visibility (public | private | internal)", "public", input_fn=input_fn, out=out)
+        if visibility in ("public", "private", "internal"):
+            break
+
     members: dict[str, list[str]] = {}
     out.write("\n  Members — GitHub logins, comma-separated, at least one per team.\n")
     for team in dict.fromkeys(delivery_roles.values()):
@@ -397,6 +420,8 @@ def run_interview(
     for d, t in delivery_roles.items():
         out.write(f"  {d + ':':<23}{t}  ({', '.join(members[t])})\n")
     out.write(f"  prayog skills:   ref: {ref}\n")
+    out.write(f"  profile:         {profile}\n")
+    out.write(f"  visibility:      {visibility}\n")
     out.write(f"  workspace:       {workspace_path}\n")
     out.write(f"  local path:      {meta_path}\n")
     out.write("─" * 50 + "\n\n")
@@ -406,7 +431,8 @@ def run_interview(
     files: dict[str, str] = {
         "programme.yaml": _render_programme(slug, programme, org, meta_repo),
         f"governance-{org}.yaml": _render_governance(
-            org, meta_repo, delivery_roles=delivery_roles, members=members
+            org, meta_repo, delivery_roles=delivery_roles, members=members, programme=programme,
+            profile=profile, visibility=visibility
         ),
         f"harness-{org}.yaml": _render_harness(
             org, contract=contract, delivery_roles=delivery_roles, ref=ref, meta_repo=meta_repo

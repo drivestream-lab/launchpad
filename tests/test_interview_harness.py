@@ -30,6 +30,12 @@ def test_render_governance_one_team_per_decider_with_members() -> None:
     assert raw["repos"]["acme-meta"]["teams"] == ["acme-product", "acme-eng"]
 
 
+def test_hex_like_logins_stay_strings() -> None:
+    raw = yaml.safe_load(_render_governance("acme", "acme-meta", delivery_roles={"intent-decider": "t"},
+                                            members={"t": ["0xbeefdead", "nikd10x"]}))
+    assert raw["teams"][0]["members"] == ["0xbeefdead", "nikd10x"]
+
+
 def test_render_harness_is_v3_and_pinned() -> None:
     raw = yaml.safe_load(_render_harness("acme", contract="sdd-delivery/v3", delivery_roles=ROLES,
                                          ref="v3.0.0-rc.7", meta_repo="acme-meta"))
@@ -56,6 +62,8 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
             str(tmp_path / "ws"),  # workspace
             "contract-v3",  # prayog ref
             "", "", "", "",  # one team per decider: accept the defaults
+            "gitlab", "github",  # enforcement profile (a bad answer first)
+            "",  # visibility: accept public
             "not a login!", "ana",  # intent team members (a bad answer first)
             "raj, @lee",  # design team
             "raj", "raj",  # release, housekeeping teams
@@ -78,6 +86,9 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
     members = {t["name"]: t["members"] for t in gov["teams"]}
     assert members["hello-kallu-intent"] == ["ana"] and members["hello-kallu-design"] == ["raj", "lee"]
     assert "Not GitHub logins" in out.getvalue()
+    assert gov["profile"] == "github" and gov["repos"]["hello-kallu-meta"]["visibility"] == "public"
+    assert gov["project_board"]["name"] == "hello_kallu"
+    assert "require_pr_reviews" not in gov["policy"]
     load_governance(cfg / "governance-demo-org.yaml")
     load_harness(cfg / "harness-demo-org.yaml")
 

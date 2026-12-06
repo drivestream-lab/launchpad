@@ -38,7 +38,7 @@ def check_governed_readiness(
     *,
     role: str,
     expected_labels: list[str],
-    enforcement_profile: str = "mandate",
+    enforcement_profile: str,
     tracker: dict[str, Any] | None = None,
     declared_role: str = "",
     stack_profile: str = "",

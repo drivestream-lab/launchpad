@@ -55,7 +55,11 @@ def run_apply_rulesets(
         print(f"ERROR: repo '{target}' not in governance", file=sys.stderr)
         return 1
 
-    profile = governance.profile or "github"
+    profile = governance.profile
+    if not profile:
+        print(f"ERROR: governance has no profile — set profile: <one of the contract's enforcement_profiles>",
+              file=sys.stderr)
+        return 1
     try:
         require_mandate_check_app(profile, governance.status_check_apps)
     except ValueError as exc:

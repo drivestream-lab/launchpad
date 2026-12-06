@@ -560,7 +560,7 @@ def _seed_v3_governed(
         repo_path,
         role=role,
         labels=labels,
-        enforcement_profile=enforcement_profile or "mandate",
+        enforcement_profile=enforcement_profile,
         stack_profile=profile_name,
         apply=apply,
         org=org,
