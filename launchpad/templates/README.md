@@ -90,7 +90,6 @@ When `harness-<org>.yaml` sets `delivery_contract` (e.g. `sdd-delivery/v2`),
 | File | Purpose |
 |------|---------|
 | `github/workflows/ci.yml` | Placeholder CI — job name `ci` for required checks; **PR-only** default (no `feature/**` push) |
-| `github/workflows/policy-branch-name.yml` | Branch name validation on PRs to `develop` |
 
 **CI triggers (seeded default):** `pull_request` to `develop`/`main` only. Do **not**
 add `push: feature/**` — that doubles CI with PR runs and burns shared Actions
@@ -103,7 +102,6 @@ Manual-only workflows (not auto-seeded):
 
 | File | Purpose |
 |------|---------|
-| `github/workflows/policy-merge-source.yml` | Merge-source validation on PRs to `main` |
 
 ### Issue templates
 

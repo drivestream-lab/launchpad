@@ -1613,6 +1613,298 @@
     "open_pr",
     "sync_board"
   ],
+  "kinds": [
+    "initiative",
+    "enhancement",
+    "bug",
+    "incident-fix",
+    "chore",
+    "spike",
+    "rollout",
+    "data-migration",
+    "deprecation"
+  ],
+  "attributes": [
+    "security",
+    "performance",
+    "infrastructure",
+    "docs"
+  ],
+  "labels": [
+    {
+      "name": "prd/approved",
+      "color": "0E8A16",
+      "description": "prd gate approved on the current head",
+      "profiles": [
+        "meta-pm"
+      ]
+    },
+    {
+      "name": "prd/revised",
+      "color": "FBCA04",
+      "description": "prd revised; re-approval required",
+      "profiles": [
+        "meta-pm"
+      ]
+    },
+    {
+      "name": "prd/stale",
+      "color": "E99695",
+      "description": "prd approval is stale",
+      "profiles": [
+        "meta-pm"
+      ]
+    },
+    {
+      "name": "spec/approved",
+      "color": "0E8A16",
+      "description": "spec gate approved on the current head",
+      "profiles": [
+        "app"
+      ]
+    },
+    {
+      "name": "spec/revised",
+      "color": "FBCA04",
+      "description": "spec revised; re-approval required",
+      "profiles": [
+        "app"
+      ]
+    },
+    {
+      "name": "spec/stale",
+      "color": "E99695",
+      "description": "spec approval is stale",
+      "profiles": [
+        "app"
+      ]
+    },
+    {
+      "name": "wave/approved",
+      "color": "0E8A16",
+      "description": "wave gate approved on the current head",
+      "profiles": [
+        "app"
+      ]
+    },
+    {
+      "name": "wave/revised",
+      "color": "FBCA04",
+      "description": "wave revised; re-approval required",
+      "profiles": [
+        "app"
+      ]
+    },
+    {
+      "name": "wave/stale",
+      "color": "E99695",
+      "description": "wave approval is stale",
+      "profiles": [
+        "app"
+      ]
+    },
+    {
+      "name": "release/approved",
+      "color": "0E8A16",
+      "description": "release gate approved on the current head",
+      "profiles": [
+        "app"
+      ]
+    },
+    {
+      "name": "release/revised",
+      "color": "FBCA04",
+      "description": "release revised; re-approval required",
+      "profiles": [
+        "app"
+      ]
+    },
+    {
+      "name": "release/stale",
+      "color": "E99695",
+      "description": "release approval is stale",
+      "profiles": [
+        "app"
+      ]
+    },
+    {
+      "name": "rollout/approved",
+      "color": "0E8A16",
+      "description": "rollout step approved on the current head",
+      "profiles": [
+        "app"
+      ]
+    },
+    {
+      "name": "rollout/revised",
+      "color": "FBCA04",
+      "description": "rollout revised; re-approval required",
+      "profiles": [
+        "app"
+      ]
+    },
+    {
+      "name": "rollout/stale",
+      "color": "E99695",
+      "description": "rollout approval is stale",
+      "profiles": [
+        "app"
+      ]
+    },
+    {
+      "name": "closure/approved",
+      "color": "0E8A16",
+      "description": "closure gate approved on the current head",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "closure/revised",
+      "color": "FBCA04",
+      "description": "closure revised; re-approval required",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "closure/stale",
+      "color": "E99695",
+      "description": "closure approval is stale",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "kind/initiative",
+      "color": "BFD4F2",
+      "description": "kind initiative",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "kind/enhancement",
+      "color": "BFD4F2",
+      "description": "kind enhancement",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "kind/bug",
+      "color": "BFD4F2",
+      "description": "kind bug",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "kind/incident-fix",
+      "color": "BFD4F2",
+      "description": "kind incident-fix",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "kind/chore",
+      "color": "BFD4F2",
+      "description": "kind chore",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "kind/spike",
+      "color": "BFD4F2",
+      "description": "kind spike",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "kind/rollout",
+      "color": "BFD4F2",
+      "description": "kind rollout",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "kind/data-migration",
+      "color": "BFD4F2",
+      "description": "kind data-migration",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "kind/deprecation",
+      "color": "BFD4F2",
+      "description": "kind deprecation",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "attr/security",
+      "color": "D4C5F9",
+      "description": "attribute security",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "attr/performance",
+      "color": "D4C5F9",
+      "description": "attribute performance",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "attr/infrastructure",
+      "color": "D4C5F9",
+      "description": "attribute infrastructure",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "attr/docs",
+      "color": "D4C5F9",
+      "description": "attribute docs",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "hold",
+      "color": "D73A4A",
+      "description": "recorded blocking no from a holder or scoped reviewer",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    }
+  ],
   "board": {
     "tickets": {
       "initiative": {

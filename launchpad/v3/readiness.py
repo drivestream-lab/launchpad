@@ -149,7 +149,7 @@ def check_governed_readiness(
         _missing("governed ruleset", errors)
     else:
         got = yaml.safe_load(ruleset_path.read_text(encoding="utf-8")) or {}
-        want = ruleset_payload(enforcement_profile)
+        want = ruleset_payload(enforcement_profile, load_lock(repo_path / "prayog-skills"))
         if got.get("bypass"):
             _missing("governed ruleset (bypass must be empty)", errors)
         if got.get("merge_method") != want.get("merge_method"):

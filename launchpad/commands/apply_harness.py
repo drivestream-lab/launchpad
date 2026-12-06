@@ -438,7 +438,6 @@ def _upgrade_harness_gitignore_patterns(text: str) -> str:
 
 _DELIVERY_WORKFLOW_TEMPLATES: tuple[str, ...] = (
     "github/workflows/ci.yml",
-    "github/workflows/policy-branch-name.yml",
 )
 _V3_CONTRACT = "sdd-delivery/v3"
 
@@ -464,6 +463,28 @@ def _resolve_v3_labels(
             "bump skills[].ref to a GitHub release that ships the contract"
         )
     return None
+
+
+def _seed_branch_policies(repo_path: Path, *, delivery_contract: str, policy: dict | None, apply: bool) -> None:
+    """Write the branch-name and merge-source policies from the pinned contract (every v3 repo)."""
+    if delivery_contract != _V3_CONTRACT:
+        return
+    from launchpad.v3.policies import POLICIES, branch_names
+    lock = load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL)
+    names = branch_names(lock, policy)
+    for name, render in POLICIES.items():
+        dest = repo_path / ".github" / "workflows" / name
+        text = render(lock, names)
+        same = dest.is_file() and dest.read_text(encoding="utf-8") == text
+        if not apply:
+            print(f"    [dry-run] .github/workflows/{name}  ← contract branches {'(unchanged)' if same else ''}")
+            continue
+        if same:
+            print(f"  –  unchanged  .github/workflows/{name}")
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(text, encoding="utf-8")
+        print(f"  ✔  policy  ← contract branches  →  .github/workflows/{name}")
 
 
 def _seed_delivery_workflows(
@@ -673,6 +694,7 @@ def _apply_harness_to_repo(
     enforcement_profile: str = "",
     delivery_roles: dict[str, str] | None = None,
     known_teams: set[str] | None = None,
+    branch_policy: dict | None = None,
 ) -> int:
     prayog_submodule = repo_path / PRAYOG_SKILLS_SUBMODULE_REL
     skill_names: list[str] = []
@@ -788,6 +810,12 @@ def _apply_harness_to_repo(
             repo_path,
             delivery_contract=delivery_contract,
             profile_name=profile_name,
+            apply=False,
+        )
+        _seed_branch_policies(
+            repo_path,
+            delivery_contract=delivery_contract,
+            policy=branch_policy,
             apply=False,
         )
         v3_labels: list[dict[str, str]] = []
@@ -946,6 +974,12 @@ def _apply_harness_to_repo(
         repo_path,
         delivery_contract=delivery_contract,
         profile_name=profile_name,
+        apply=True,
+    )
+    _seed_branch_policies(
+        repo_path,
+        delivery_contract=delivery_contract,
+        policy=branch_policy,
         apply=True,
     )
     v3_labels: list[dict[str, str]] = []
@@ -1118,6 +1152,7 @@ def _run_apply_harness(
         enforcement_profile=gov.profile,
         delivery_roles=h.delivery_roles,
         known_teams=set(gov.team_names),
+        branch_policy=gov.policy,
     )
     if result != 0:
         report.add_check("apply", False, "apply-harness failed")

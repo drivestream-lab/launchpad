@@ -18,7 +18,6 @@ sys.path.insert(0, str(ROOT))
 FIXTURE = ROOT / "tests" / "fixtures" / "prayog-skills-v3"
 CONTRACT = FIXTURE / "delivery-contract.yaml"
 WORKFLOW = FIXTURE / "workflow.yaml"
-RULESET = ROOT / "launchpad" / "templates" / "github" / "ruleset-defaults.yaml"
 V2_LABELS = {
     "impact-map-lgtm",
     "spec-lgtm",
@@ -36,8 +35,6 @@ def main() -> int:
         fail("missing tests/fixtures/prayog-skills-v3/delivery-contract.yaml", errors)
     if not WORKFLOW.is_file():
         fail("missing tests/fixtures/prayog-skills-v3/workflow.yaml", errors)
-    if not RULESET.is_file():
-        fail("missing launchpad/templates/github/ruleset-defaults.yaml", errors)
     if errors:
         print("FAIL  v3 factory fixture")
         for item in errors:
@@ -60,18 +57,15 @@ def main() -> int:
         if needed not in names:
             fail(f"missing label {needed}", errors)
 
-    ruleset = yaml.safe_load(RULESET.read_text(encoding="utf-8")) or {}
-    if ruleset.get("merge_method") != "merge-commit-only":
-        fail("ruleset merge_method must be merge-commit-only", errors)
-    bypass = ruleset.get("bypass")
-    if not isinstance(bypass, list) or bypass:
+    from launchpad.v3.ruleset import ruleset_payload
+    mandate, github = ruleset_payload("mandate"), ruleset_payload("github")
+    if github.get("merge_method") != "merge-commit-only":
+        fail("ruleset merge_method must be merge-commit-only (contract github.rulesets)", errors)
+    if github.get("bypass") != [] or mandate.get("bypass") != []:
         fail("ruleset bypass must be empty", errors)
-    if "workflows_codeowner" in ruleset:
-        fail("workflows_codeowner must not be recorded; CODEOWNERS binds workflows", errors)
-    if ruleset.get("enforcement") != "active":
+    if github.get("enforcement") != "active":
         fail("ruleset enforcement must be active", errors)
-    checks = (ruleset.get("required_status_checks") or {}).get("mandate") or []
-    if "mandate/gate-decision" not in checks:
+    if "mandate/gate-decision" not in mandate.get("required_status_checks"):
         fail("mandate profile must require mandate/gate-decision", errors)
 
     verify_tpl = (

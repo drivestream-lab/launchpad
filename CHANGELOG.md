@@ -13,6 +13,20 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Changed — branch policies and rulesets from the contract (rc.7 L4, L5, L6)
+
+- `policy-branch-name` and `policy-merge-source` are generated from the
+  pinned contract's branch model (`{kind}/{id}` work branches, the release
+  role accepting only the integration role), bound to the programme's branch
+  names from governance policy, and written into **every** v3 repo (meta
+  too). They were fixed templates allowing `feature/fix/hotfix/release/chore`
+  and `main` from `develop|release/*|hotfix/*`.
+- Rulesets (approvals, code-owner review, status checks, merge method, force
+  push / deletion, bypass) come from the contract's `github.rulesets`.
+- Removed: `templates/github/ruleset-defaults.yaml` and the two policy
+  templates. The shipped lock is synced to prayog `contract-v3` @ 1c6a49a.
+
+
 ### Fixed — the onboarding interview writes a v3 config (rc.7 L3)
 
 - The deciders come from the contract lock shipped with launchpad; the
