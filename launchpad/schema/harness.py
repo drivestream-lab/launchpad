@@ -13,7 +13,7 @@ omit it.  apply-harness skips the submodule step when constitution is absent.
 Fields
 ------
 org             Must match programme.yaml org.
-delivery_contract Optional expected Prayog delivery contract (sdd-delivery/v3).
+delivery_contract Required: sdd-delivery/v3.
 delivery_roles Optional portable delivery role → tenant team slug mapping.
 profiles        Map of stack name → HarnessProfile.
   constitution  Optional. Omit for repos that need no .cursor/rules submodule.
@@ -53,7 +53,6 @@ from typing import Any
 
 import yaml
 
-from launchpad.schema.owners import OwnersConfig, parse_owners_raw
 from launchpad.schema.errors import SchemaError
 
 API_VERSION = "launchpad/v1"
@@ -204,13 +203,7 @@ class HarnessProfile:
                 )
             self.skill_runtimes = runtimes
 
-        self.owners: OwnersConfig | None = parse_owners_raw(
-            raw.get("owners"),
-            profile=name,
-            path=path,
-        )
-
-        # Optional overrides. Convention defaults kept for legacy remount detection.
+        # Optional overrides of the convention defaults.
         self.codeowners_template_explicit: bool = "codeowners_template" in raw and bool(
             str(raw.get("codeowners_template") or "").strip()
         )
@@ -252,6 +245,12 @@ class HarnessSchema:
         self.org = org
 
         self.delivery_contract = str(raw.get("delivery_contract") or "").strip()
+        if self.delivery_contract != "sdd-delivery/v3":
+            raise SchemaError(
+                f"delivery_contract must be sdd-delivery/v3 (got {self.delivery_contract or 'nothing'!r})",
+                path=p,
+                hint="launchpad sets up sdd-delivery/v3 programmes only",
+            )
         roles_raw = raw.get("delivery_roles") or {}
         if not isinstance(roles_raw, dict):
             raise SchemaError("delivery_roles must be a mapping", path=p)

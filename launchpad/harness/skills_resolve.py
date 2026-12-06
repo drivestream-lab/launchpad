@@ -27,8 +27,7 @@ def load_delivery_contract(submodule_root: Path) -> dict:
     if not contract_path.is_file():
         raise HarnessResolveError(
             "pinned prayog-skills has no delivery-contract.yaml; "
-            "bump skills[].ref to a GitHub release that ships the contract, "
-            "or omit delivery_contract for a legacy pin"
+            "bump skills[].ref to a release that ships the contract"
         )
     if not workflow_path.is_file():
         raise HarnessResolveError(

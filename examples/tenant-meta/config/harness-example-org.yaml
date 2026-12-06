@@ -1,8 +1,11 @@
 apiVersion: launchpad/v1
 kind: HarnessConfig
-delivery_contract: sdd-delivery/v2
+delivery_contract: sdd-delivery/v3
 delivery_roles:
-  engineering-gate: pe-team
+  intent-decider: pe-team
+  design-decider: pe-team
+  release-decider: pe-team
+  housekeeping-decider: pe-team
 
 # ─── Harness: constitution + agent skills + governance templates per stack ──
 # Rename to harness-<org>.yaml (e.g. harness-apex-common.yaml).

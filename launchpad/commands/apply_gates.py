@@ -81,14 +81,6 @@ def run_apply_gates(
     except ClientRegistryError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
-    if not harness.delivery_contract:
-        print(
-            f"apply-gates  →  {governance.org}/{target}  [profile: {profile_name}]"
-        )
-        print("  [–] delivery_contract not declared  (legacy Prayog pin; gate apply skipped)")
-        target_flag = "--meta" if meta else f"--repo {target}"
-        print_next_box([f"launchpad status {target_flag}"])
-        return 0
 
     prayog_root = repo_path / PRAYOG_SKILLS_SUBMODULE_REL
     if not prayog_root.is_dir():

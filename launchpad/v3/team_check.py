@@ -48,8 +48,13 @@ def team_problems(client: Rest, org: str, repo: str, team: str) -> list[str]:
     return problems
 
 
-def check_reviewer_teams(client: Rest, org: str, repo: str, entries: list[Any]) -> list[str]:
-    """One line per problem with a blocking owner team, naming the path it blocks."""
+def check_reviewer_teams(client: Rest, org: str, repo: str, entries: list[Any],
+                         met_by: str = "code-owner-review") -> list[str]:
+    """One line per problem with a blocking owner team, naming the path it blocks.
+
+    `met_by` is the contract's github.reviewer_met_by for the programme's profile: under
+    `decider-attestation` (mandate) a line is met by the decider's signed attestation, so
+    the team must exist but need not have members or write access."""
     out: list[str] = []
     seen: dict[str, list[str]] = {}
     for e in entries:
@@ -61,7 +66,10 @@ def check_reviewer_teams(client: Rest, org: str, repo: str, entries: list[Any]) 
             continue
         o, team = owner.split("/", 1)
         if team not in seen:
-            seen[team] = team_problems(client, o or org, repo, team)
+            probs = team_problems(client, o or org, repo, team)
+            if met_by == "decider-attestation":
+                probs = [p for p in probs if "does not exist" in p]
+            seen[team] = probs
         out += [f"{e.path}: {p}" for p in seen[team]]
     return out
 

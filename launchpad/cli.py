@@ -370,7 +370,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "Also remove kit-seeded workflow files (ci, policy-branch-name, "
-            "and legacy board-seed-gate.yml if present)"
+            "and policy-merge-source)"
         ),
     )
     p.add_argument("--config-dir", default="", help="Override config/ dir (default: derived from clients.yaml)")

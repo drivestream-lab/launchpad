@@ -116,11 +116,7 @@ def run(*, verbose: bool = False) -> int:
                         "  Tip: run `launchpad status --meta` to verify the "
                         "pinned prayog-skills contract and GitHub freshness"
                     )
-                else:
-                    print(
-                        "delivery_contract: (not declared — legacy pin; "
-                        "apply-gates skips)"
-                    )
+
             except Exception as exc:
                 warnings.append(f"harness YAML invalid: {exc}")
 

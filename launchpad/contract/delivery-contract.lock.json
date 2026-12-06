@@ -423,7 +423,8 @@
     "blocks",
     "answer",
     "round",
-    "applies-to"
+    "applies-to",
+    "kind"
   ],
   "skills": {
     "build-wave": {
@@ -431,7 +432,11 @@
       "outcomes": {
         "pass": "review-code",
         "failed": "stop"
-      }
+      },
+      "produces": [
+        "code-change",
+        "tests"
+      ]
     },
     "check-stale": {
       "lane": "ops",
@@ -466,7 +471,12 @@
         "needs-input": "ground-prd",
         "findings": "write-prd",
         "failed": "stop"
-      }
+      },
+      "produces": [
+        "grounding-report",
+        "grounding-questions",
+        "grounding-prd"
+      ]
     },
     "open-pr": {
       "lane": "ops",
@@ -504,7 +514,11 @@
         "needs-input": "run-readiness",
         "reshape": "write-outline",
         "failed": "stop"
-      }
+      },
+      "produces": [
+        "readiness-report",
+        "question-log"
+      ]
     },
     "sign-gate": {
       "lane": "ops",
@@ -530,7 +544,10 @@
         "pass": "outline",
         "needs-input": "stop",
         "failed": "stop"
-      }
+      },
+      "produces": [
+        "outline"
+      ]
     },
     "write-prd": {
       "lane": "pm",
@@ -539,21 +556,35 @@
         "promoted": "prd-pr-action",
         "findings": "write-prd",
         "failed": "stop"
-      }
+      },
+      "produces": [
+        "prd-candidate",
+        "prd"
+      ]
     },
     "write-spec": {
       "lane": "spec",
       "outcomes": {
         "pass": "write-tests",
         "failed": "stop"
-      }
+      },
+      "produces": [
+        "spec",
+        "work-manifest",
+        "spec-questions",
+        "adr",
+        "migration-plan"
+      ]
     },
     "write-tests": {
       "lane": "spec",
       "outcomes": {
         "pass": "review-spec",
         "failed": "stop"
-      }
+      },
+      "produces": [
+        "test-cases"
+      ]
     }
   },
   "artifacts": {
@@ -889,6 +920,7 @@
         "needs-input": "stop",
         "failed": "stop"
       },
+      "handoff_from": "outline",
       "forge": {
         "commit_workspace": "required"
       }
@@ -912,6 +944,11 @@
         "findings": "write-prd",
         "failed": "stop"
       },
+      "handoff_from": {
+        "pass": "prd-candidate",
+        "findings": "prd-candidate",
+        "promoted": "prd"
+      },
       "forge": {
         "commit_workspace": "required"
       }
@@ -930,6 +967,7 @@
         "max-rounds": 5,
         "on-exhausted": "escalate"
       },
+      "handoff_from": "readiness-report",
       "forge": {
         "commit_workspace": "required"
       }
@@ -974,6 +1012,7 @@
         "findings": "write-prd",
         "failed": "stop"
       },
+      "handoff_from": "grounding-report",
       "forge": {
         "commit_workspace": "required"
       }
@@ -985,6 +1024,7 @@
         "pass": "write-tests",
         "failed": "stop"
       },
+      "handoff_from": "spec",
       "forge": {
         "commit_workspace": "required"
       }
@@ -996,6 +1036,7 @@
         "pass": "review-spec",
         "failed": "stop"
       },
+      "handoff_from": "test-cases",
       "forge": {
         "commit_workspace": "required"
       }
@@ -1013,6 +1054,7 @@
         "max-rounds": 5,
         "on-exhausted": "escalate"
       },
+      "handoff_from": "spec-review",
       "forge": {
         "commit_workspace": "optional"
       }
@@ -1620,6 +1662,33 @@
         "mandate/gate-decision"
       ]
     }
+  },
+  "reviewer_met_by": {
+    "github": "code-owner-review",
+    "mandate": "decider-attestation"
+  },
+  "decision_kinds_lanes": {
+    "shape": "pm",
+    "exposure": "pm",
+    "data-flow": "pm",
+    "adjacent-change": "pm",
+    "success": "pm",
+    "promote": "pm",
+    "red-team-skip": "pm",
+    "prd-escalation": "pm",
+    "spec-escalation": "spec",
+    "user-visible": "pm",
+    "scope": "pm",
+    "interface": "spec",
+    "data-model": "spec",
+    "module-boundary": "spec",
+    "adr": "spec",
+    "test-policy": "spec",
+    "wave-split": "spec",
+    "task-scope": "implement",
+    "acceptance-change": "implement",
+    "test-evidence": "implement",
+    "security-handling": "implement"
   },
   "forge_actions": [
     "commit_workspace",

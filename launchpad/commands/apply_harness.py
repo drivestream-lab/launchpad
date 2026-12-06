@@ -21,7 +21,6 @@ from pathlib import Path
 from typing import Any
 
 from launchpad.clients import ClientRegistryError, resolve_programme_workspace
-from launchpad.harness.codeowners_render import seed_codeowners
 from launchpad.harness.community_skills import community_skill_names, install_community_skills
 from launchpad.harness.paths import (
     HARNESS_PROFILE_REL,
@@ -69,7 +68,7 @@ def _resolve_kit_template(filename: str) -> Path | None:
 def _resolve_profile_skill_refs(
     profile: HarnessProfile,
 ) -> list[tuple[Any, str]]:
-    """Return (skill, concrete_ref) pairs; expands floating ``latest``."""
+    """Return (skill, ref) pairs as pinned; a floating ``latest`` is refused."""
     resolved: list[tuple[Any, str]] = []
     for skill in profile.skills:
         concrete = resolve_skills_ref(skill.org, skill.repo, skill.ref or "HEAD")
@@ -184,7 +183,7 @@ def _insert_harness_block(text: str, block: str) -> str:
 
 
 # Unmarked AGENTS.md: strip known factory prose before inserting the managed block
-# so legacy kit files do not keep duplicate Shared-rules / Delivery / Board sections.
+# so older kit files do not keep duplicate Shared-rules / Delivery / Board sections.
 _FACTORY_SECTION_RES: tuple[re.Pattern[str], ...] = (
     re.compile(
         r"^## Harness\b.*?(?=^## |\Z)",
@@ -416,23 +415,11 @@ def _seed_claude_md(repo_path: Path, *, apply: bool) -> None:
 
 
 _HARNESS_GITIGNORE_MARKER = "# launchpad harness — skill symlinks (apply-harness)"
-_LEGACY_AGENTS_GITIGNORE = ".agents/skills/*/"
-_LEGACY_CLAUDE_GITIGNORE = ".claude/skills/"
-
-
 def _harness_gitignore_block() -> str | None:
     tpl_path = _resolve_kit_template("gitignore.harness")
     if tpl_path is None:
         return None
     return tpl_path.read_text(encoding="utf-8").rstrip() + "\n"
-
-
-def _upgrade_harness_gitignore_patterns(text: str) -> str:
-    """Fix pre-v0.5.17 trailing-slash patterns that miss symlink entries."""
-    updated = text.replace(_LEGACY_AGENTS_GITIGNORE, ".agents/skills/*")
-    if ".claude/skills/*" not in updated:
-        updated = updated.replace(_LEGACY_CLAUDE_GITIGNORE, ".claude/skills/*")
-    return updated
 
 
 _DELIVERY_WORKFLOW_TEMPLATES: tuple[str, ...] = (
@@ -572,14 +559,15 @@ def _seed_v3_governed(
         print(f"{prefix}v3 {key}  →  {rel}")
 
 
-def _github_team_checker(org: str, repo: str):
+def _github_team_checker(org: str, repo: str, profile: str = ""):
     """Check blocking reviewer teams against GitHub (Mandate L1); no token is a problem, not a pass."""
     def check(entries) -> list[str]:
         if not (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")):
             return ["GITHUB_TOKEN is not set — launchpad cannot check the reviewer teams on GitHub"]
         from launchpad.github_client import GitHubClient
         with GitHubClient(dry_run=False) as client:
-            return check_reviewer_teams(client, org, repo, entries)
+            met_by = (load_lock().get("reviewer_met_by") or {}).get(profile, "code-owner-review")
+            return check_reviewer_teams(client, org, repo, entries, met_by)
     return check
 
 
@@ -601,14 +589,6 @@ def _seed_gitignore_harness(repo_path: Path, *, apply: bool) -> None:
     if dest.is_file():
         text = dest.read_text(encoding="utf-8")
         if _HARNESS_GITIGNORE_MARKER in text:
-            upgraded = _upgrade_harness_gitignore_patterns(text)
-            if upgraded != text:
-                dest.write_text(upgraded, encoding="utf-8")
-                print("  ✔  .gitignore  (upgraded harness symlink patterns)")
-            return
-        if ".harness/skills/" in text and _LEGACY_AGENTS_GITIGNORE in text:
-            dest.write_text(_upgrade_harness_gitignore_patterns(text), encoding="utf-8")
-            print("  ✔  .gitignore  (upgraded harness symlink patterns)")
             return
         prefix = "" if text.endswith("\n") else "\n"
         dest.write_text(text + prefix + "\n" + block, encoding="utf-8")
@@ -616,37 +596,6 @@ def _seed_gitignore_harness(repo_path: Path, *, apply: bool) -> None:
     else:
         dest.write_text(block, encoding="utf-8")
         print("  ✔  .gitignore  ← gitignore.harness")
-
-
-def _remove_legacy_cursor_skills(repo_path: Path, *, apply: bool) -> None:
-    legacy_rel = ".cursor/skills"
-    legacy = repo_path / ".cursor" / "skills"
-    gitmodules = repo_path / ".gitmodules"
-    in_gitmodules = gitmodules.is_file() and legacy_rel in gitmodules.read_text()
-
-    if not in_gitmodules and not legacy.is_dir():
-        return
-
-    if not apply:
-        print(f"    [dry-run] remove legacy {legacy_rel} submodule")
-        return
-
-    if in_gitmodules:
-        subprocess.run(
-            ["git", "submodule", "deinit", "-f", legacy_rel],
-            cwd=repo_path,
-            capture_output=True,
-            text=True,
-        )
-        subprocess.run(
-            ["git", "rm", "-rf", legacy_rel],
-            cwd=repo_path,
-            capture_output=True,
-            text=True,
-        )
-    if legacy.is_dir():
-        shutil.rmtree(legacy, ignore_errors=True)
-    print(f"  ✔  removed legacy {legacy_rel}")
 
 
 def _preview_or_resolve_skills(
@@ -716,11 +665,7 @@ def _apply_harness_to_repo(
         for skill, concrete_ref in skill_pins:
             skill_url = f"https://github.com/{skill.org}/{skill.repo}"
             declared = skill.ref or "HEAD"
-            suffix = (
-                f"  (latest → {concrete_ref})"
-                if declared.lower() == "latest"
-                else ""
-            )
+            suffix = ""
             print(
                 f"    [dry-run] skills submodule: {PRAYOG_SKILLS_SUBMODULE_REL} "
                 f"← {skill_url}@{concrete_ref}{suffix}"
@@ -768,19 +713,6 @@ def _apply_harness_to_repo(
             harness_profile_name=profile_name,
             apply=False,
         )
-        if delivery_contract != _V3_CONTRACT:  # v3: CODEOWNERS comes from the contract's reviewer rules
-            try:
-                seed_codeowners(
-                    repo_path,
-                    profile,
-                    profile_name,
-                    org,
-                    apply=False,
-                    meta_templates=meta_templates,
-                )
-            except SchemaError as exc:
-                print(f"ERROR: {exc}", file=sys.stderr)
-                return 1
         _seed_harness_pin(
             repo_path,
             profile,
@@ -847,7 +779,7 @@ def _apply_harness_to_repo(
                 delivery_roles=delivery_roles,
                 known_teams=known_teams,
                 pin_ref=agent_skills_ref or None,
-                team_checker=_github_team_checker(org, target),
+                team_checker=_github_team_checker(org, target, enforcement_profile),
             )
         except ReviewersError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
@@ -870,8 +802,6 @@ def _apply_harness_to_repo(
     else:
         print("  –  constitution: (none — meta/config repo, no rules submodule)")
 
-    _remove_legacy_cursor_skills(repo_path, apply=True)
-
     for skill, concrete_ref in skill_pins:
         skill_url = f"https://github.com/{skill.org}/{skill.repo}"
         declared = skill.ref or "HEAD"
@@ -884,12 +814,7 @@ def _apply_harness_to_repo(
         ):
             print(f"  ✗  skills pin failed: {skill_url}@{concrete_ref}", file=sys.stderr)
             return 1
-        if declared.lower() == "latest":
-            print(
-                f"  ✔  skills pinned: {skill.org}/{skill.repo}@latest → {concrete_ref}"
-            )
-        else:
-            print(f"  ✔  skills pinned: {skill.org}/{skill.repo}@{concrete_ref}")
+        print(f"  ✔  skills pinned: {skill.org}/{skill.repo}@{concrete_ref}")
 
     try:
         actual_contract = _verify_delivery_contract(
@@ -933,19 +858,6 @@ def _apply_harness_to_repo(
     community_names = install_community_skills(repo_path, profile, apply=True)
     all_skill_names = skill_names + community_names
 
-    if delivery_contract != _V3_CONTRACT:  # v3: CODEOWNERS comes from the contract's reviewer rules
-        try:
-            seed_codeowners(
-                repo_path,
-                profile,
-                profile_name,
-                org,
-                apply=True,
-                meta_templates=meta_templates,
-            )
-        except SchemaError as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            return 1
     _seed_harness_pin(
         repo_path,
         profile,
@@ -1004,7 +916,7 @@ def _apply_harness_to_repo(
             delivery_roles=delivery_roles,
             known_teams=known_teams,
             pin_ref=agent_skills_ref or None,
-            team_checker=_github_team_checker(org, target),
+            team_checker=_github_team_checker(org, target, enforcement_profile),
         )
     except (ReviewersError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

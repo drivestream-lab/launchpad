@@ -59,6 +59,7 @@ def _write_minimal_meta(config: Path, *, org: str = "example-org", meta: str = "
             [
                 "apiVersion: launchpad/v1",
                 "kind: HarnessConfig",
+                "delivery_contract: sdd-delivery/v3",
                 f"org: {org}",
                 "profiles:",
                 "  python-backend:",

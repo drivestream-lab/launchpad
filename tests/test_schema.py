@@ -144,10 +144,10 @@ class TestHarnessSchema:
         assert h.org == "apex-common"
         assert "meta-pm" in h.profiles
         assert list(h.profiles) == ["meta-pm"]
-        assert h.delivery_contract == "sdd-delivery/v2"
-        assert h.delivery_roles["engineering-gate"] == "pe-team"
+        assert h.delivery_contract == "sdd-delivery/v3"
+        assert h.delivery_roles["intent-decider"] == "pe-team"
         assert h.profiles["meta-pm"].skills[0].repo == "prayog-skills"
-        assert h.profiles["meta-pm"].skills[0].ref == "latest"
+        assert h.profiles["meta-pm"].skills[0].ref == "v3.0.0-rc.7"
 
     def test_template_fields_explicit(self):
         h = load_harness(FIXTURES / "harness-day1.yaml")
@@ -165,7 +165,7 @@ class TestHarnessSchema:
                 }
             },
         }
-        h = HarnessSchema(raw)
+        h = HarnessSchema({**raw, "delivery_contract": raw.get("delivery_contract", "sdd-delivery/v3")})
         prof = h.profiles["nextjs-frontend"]
         assert prof.codeowners_template == "CODEOWNERS.nextjs-frontend"
         assert prof.harness_pin_template == "harness-pin.nextjs-frontend.yaml"
@@ -186,12 +186,12 @@ class TestHarnessSchema:
             },
             "repos": {"special-repo": "python-backend"},
         }
-        h = HarnessSchema(raw)
+        h = HarnessSchema({**raw, "delivery_contract": raw.get("delivery_contract", "sdd-delivery/v3")})
         assert h.resolve_profile("special-repo", "nextjs-frontend") == "python-backend"
 
     def test_missing_org_raises(self):
         with pytest.raises(SchemaError, match="missing required field 'org'"):
-            HarnessSchema({"profiles": {}})
+            HarnessSchema({"profiles": {}, "delivery_contract": "sdd-delivery/v3"})
 
     def test_constitution_optional(self):
         """Profile without constitution key is valid — meta/config repos."""
@@ -201,7 +201,7 @@ class TestHarnessSchema:
                 "meta-pm": {"skills": []}
             },
         }
-        h = HarnessSchema(raw)
+        h = HarnessSchema({**raw, "delivery_contract": raw.get("delivery_contract", "sdd-delivery/v3")})
         assert h.profiles["meta-pm"].constitution is None
 
     def test_constitution_repo_accepts_org_prefixed_slug(self):
@@ -216,7 +216,7 @@ class TestHarnessSchema:
                 }
             },
         }
-        constitution = HarnessSchema(raw).profiles["python-backend"].constitution
+        constitution = HarnessSchema({**raw, "delivery_contract": raw.get("delivery_contract", "sdd-delivery/v3")}).profiles["python-backend"].constitution
         assert constitution.repo == "python-services-rules"
         assert constitution.org == "drivestream-lab"
         assert constitution.submodule_url == (
@@ -231,7 +231,7 @@ class TestHarnessSchema:
             },
         }
         with pytest.raises(SchemaError, match="missing required field 'ref'"):
-            HarnessSchema(raw)
+            HarnessSchema({**raw, "delivery_contract": raw.get("delivery_contract", "sdd-delivery/v3")})
 
     def test_community_skills_and_runtimes(self):
         raw = {
@@ -246,7 +246,7 @@ class TestHarnessSchema:
                 }
             },
         }
-        h = HarnessSchema(raw)
+        h = HarnessSchema({**raw, "delivery_contract": raw.get("delivery_contract", "sdd-delivery/v3")})
         prof = h.profiles["meta-pm"]
         assert prof.name == "meta-pm"
         assert len(prof.community_skills) == 1
@@ -265,7 +265,7 @@ class TestHarnessSchema:
             },
         }
         with pytest.raises(SchemaError, match="prayog_profile is not supported"):
-            HarnessSchema(raw)
+            HarnessSchema({**raw, "delivery_contract": raw.get("delivery_contract", "sdd-delivery/v3")})
 
     def test_community_skill_missing_ref_raises(self):
         raw = {
@@ -277,7 +277,7 @@ class TestHarnessSchema:
             },
         }
         with pytest.raises(SchemaError, match="missing required field 'ref'"):
-            HarnessSchema(raw)
+            HarnessSchema({**raw, "delivery_contract": raw.get("delivery_contract", "sdd-delivery/v3")})
 
     def test_repos_references_unknown_profile_raises(self):
         raw = {
@@ -286,7 +286,7 @@ class TestHarnessSchema:
             "repos": {"my-repo": "nonexistent-profile"},
         }
         with pytest.raises(SchemaError, match="unknown profile"):
-            HarnessSchema(raw)
+            HarnessSchema({**raw, "delivery_contract": raw.get("delivery_contract", "sdd-delivery/v3")})
 
 
 # ─── ScaffoldSchema ──────────────────────────────────────────────────────────
@@ -376,3 +376,11 @@ class TestCatalogSchema:
         with pytest.raises(SchemaError, match="invalid"):
             CatalogSchema({"org": "acme", "services": {"svc": {"stack": "meta-pm", "status": "unknown"}}})
 
+
+def test_harness_refuses_a_non_v3_contract():
+    import pytest as _pytest
+    from launchpad.schema import SchemaError as _SE
+    for contract in ("", "sdd-delivery/v2"):
+        with _pytest.raises(_SE, match="sdd-delivery/v3"):
+            HarnessSchema({"org": "acme", "profiles": {"meta-pm": {"skills": [{"repo": "prayog-skills", "ref": "v1"}]}},
+                           "delivery_contract": contract})
