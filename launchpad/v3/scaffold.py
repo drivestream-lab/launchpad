@@ -30,7 +30,7 @@ def seed_governed_repo(
     *,
     role: str,
     labels: list[dict[str, str]] | list[str],
-    enforcement_profile: str = "mandate",
+    enforcement_profile: str,
     stack_profile: str = "",
     apply: bool = True,
     org: str = "",
@@ -91,7 +91,7 @@ def seed_governed_repo(
         planned["mandate-verify"] = ".github/workflows/mandate-verify.yml"
         planned["deploy-stub"] = ".github/workflows/deploy-stub.yml"
     if not apply:
-        seed_artifact_folders(repo_path, role, apply=False, lock=lock)
+        planned["folders"] = ", ".join(seed_artifact_folders(repo_path, role, apply=False, lock=lock))
         return planned
 
     _write(repo_path / "REVIEWERS", reviewers_text, apply=True)

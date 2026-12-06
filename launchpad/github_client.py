@@ -92,6 +92,14 @@ class GitHubClient:
                 time.sleep(delay)
         raise GitHubError(f"{method} {path} failed after retries", body=str(last_exc)) from last_exc
 
+    def token_scopes(self) -> set[str] | None:
+        """Classic token scopes from X-OAuth-Scopes; None for a fine-grained token (no header)."""
+        r = self._request("GET", "/user")
+        header = r.headers.get("X-OAuth-Scopes")
+        if header is None:
+            return None
+        return {s.strip() for s in header.split(",") if s.strip()}
+
     def rest(
         self,
         method: str,

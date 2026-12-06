@@ -29,6 +29,7 @@ The CLI rejects it with a hint pointing at ``apply-scaffold --apply --force``.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -124,8 +125,8 @@ def _setup_local_repo(
     integration_branch: str,
     *,
     dry_run: bool,
-) -> None:
-    """Ensure repo_path is a local git clone of org/repo_name.
+) -> bool:
+    """Ensure repo_path is a local git clone of org/repo_name. False when it could not.
 
     Three cases:
       A) repo_path already has .git/  → nothing to do (idempotent)
@@ -136,14 +137,14 @@ def _setup_local_repo(
 
     if (repo_path / ".git").is_dir():
         print(f"  ✔  local repo already exists: {repo_path}")
-        return
+        return True
 
     if dry_run:
         if repo_path.is_dir():
             print(f"  [dry-run] git init + push config → {remote_url}")
         else:
             print(f"  [dry-run] git clone {remote_url} → {repo_path}")
-        return
+        return True
 
     def _run(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess:
         return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
@@ -164,10 +165,20 @@ def _setup_local_repo(
                 ["git", "commit", "-m", "chore: initial config from launchpad onboard interview"],
                 repo_path,
             )
+            # The repo was created with an initial commit: put the config on top of it.
+            _run(["git", "fetch", "origin", default_branch], repo_path)
+            if _run(["git", "rev-parse", "--verify", f"origin/{default_branch}"], repo_path).returncode == 0:
+                rb = _run(["git", "rebase", f"origin/{default_branch}"], repo_path)
+                if rb.returncode != 0:
+                    _run(["git", "rebase", "--abort"], repo_path)
+                    print(f"  ERROR: could not put the config on top of origin/{default_branch}: "
+                          f"{rb.stderr.strip()}", file=sys.stderr)
+                    return False
             result = _run(["git", "push", "-u", "origin", default_branch], repo_path)
             if result.returncode != 0:
-                print(f"  WARN: git push failed: {result.stderr.strip()}")
-                print(f"  Push manually: cd {repo_path} && git push -u origin {default_branch}")
+                print(f"  ERROR: git push failed: {result.stderr.strip()}", file=sys.stderr)
+                print(f"  Fix and re-run: cd {repo_path} && git push -u origin {default_branch}", file=sys.stderr)
+                return False
             else:
                 print(f"  ✔  committed config/ and pushed to {remote_url}")
                 if integration_branch != default_branch:
@@ -185,6 +196,7 @@ def _setup_local_repo(
                             print(f"  WARN: could not set up {integration_branch}: {co.stderr.strip()}")
         else:
             print(f"  ✔  git init done (nothing to commit yet)")
+        return True
     else:
         # Case C: directory does not exist — clone the (empty) repo from GitHub
         repo_path.parent.mkdir(parents=True, exist_ok=True)
@@ -195,8 +207,9 @@ def _setup_local_repo(
             text=True,
         )
         if result.returncode != 0:
-            print(f"  WARN: git clone failed: {result.stderr.strip()}")
-            print(f"  Clone manually: git clone {remote_url} {repo_path}")
+            print(f"  ERROR: git clone failed: {result.stderr.strip()}", file=sys.stderr)
+            print(f"  Clone manually: git clone {remote_url} {repo_path}", file=sys.stderr)
+            return False
         else:
             print(f"  ✔  cloned {remote_url} → {repo_path}")
             if integration_branch != default_branch:
@@ -210,6 +223,7 @@ def _setup_local_repo(
                         f"re-run init-client --apply to create it on GitHub",
                         file=sys.stderr,
                     )
+    return True
 
 
 INIT_CLIENT_FORCE_HINT = (
@@ -267,16 +281,29 @@ def run_init_client(
         targets = [repo_name]
 
     policy = gov.policy
-    required_approvals = int(policy.get("require_pr_reviews", 1))
-    dismiss_stale = bool(policy.get("dismiss_stale_reviews", True))
     default_branch = str(policy.get("default_branch", "main"))
     integration_branch = str(policy.get("integration_branch", "develop"))
+
+    # Preflight: token scopes and visibility vs the org's plan (fail before creating anything)
+    if os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"):
+        from launchpad.github_client import GitHubClient
+        from launchpad.preflight import token_scope_problems, visibility_problems
+        with GitHubClient(dry_run=False) as client:
+            problems = token_scope_problems(client) + visibility_problems(
+                client, org, {t: gov.repos[t].visibility for t in targets if t in gov.repos})
+        if problems:
+            for prob in problems:
+                print(f"ERROR: {prob}", file=sys.stderr)
+            return 1
+    elif not dr:
+        print("ERROR: GITHUB_TOKEN is not set", file=sys.stderr)
+        return 1
 
     with GitHubForgeProvider(dry_run=dr) as forge:
         # Ensure project board (for all targets, use a shared board)
         board_id = ""
         if gov.project_board.get("enabled"):
-            board_name = str(gov.project_board.get("name", f"{org} Board"))
+            board_name = str(gov.project_board.get("name") or prog.programme)
             if not dr:
                 print(f"  Ensuring project board: {board_name}")
             board_id = forge.ensure_project_board(org, board_name)
@@ -327,7 +354,13 @@ def run_init_client(
             for team_name in repo_cfg.teams:
                 forge.add_team_to_repo(org, target_repo, team_name)
 
-            # 4. Gitflow — default branch, integration branch, protection on both
+            # 4. Local clone / Day-0 config pushed onto the default branch first, so the
+            #    integration branch starts from it
+            local = (ws / prog.meta_repo) if meta else (ws / target_repo)
+            if not _setup_local_repo(local, org, target_repo, default_branch, integration_branch, dry_run=dr):
+                return 1
+
+            # 5. Gitflow — default branch, then the integration branch from it
             forge.ensure_default_branch(org, target_repo, default_branch)
             if integration_branch != default_branch:
                 forge.ensure_branch(
@@ -336,21 +369,8 @@ def run_init_client(
                     integration_branch,
                     from_branch=default_branch,
                 )
-            forge.ensure_branch_protection(
-                org,
-                target_repo,
-                default_branch,
-                required_approvals=required_approvals,
-                dismiss_stale=dismiss_stale,
-            )
-            if integration_branch != default_branch:
-                forge.ensure_branch_protection(
-                    org,
-                    target_repo,
-                    integration_branch,
-                    required_approvals=required_approvals,
-                    dismiss_stale=dismiss_stale,
-                )
+            # Branch rules come from the contract's rulesets (launchpad apply-rulesets),
+            # never from a classic protection policy here.
 
             # 5. Link to board
             if board_id:
@@ -365,26 +385,6 @@ def run_init_client(
         else:
             print(f"  ✔  ~/.config/launchpad/clients.yaml  (id={slug})")
 
-        # Step 8: local git clone / init
-        _setup_local_repo(
-            meta_path,
-            org,
-            prog.meta_repo,
-            default_branch,
-            integration_branch,
-            dry_run=dr,
-        )
-    else:
-        # For app repos: clone locally if the workspace directory doesn't exist
-        repo_path = ws / repo_name
-        _setup_local_repo(
-            repo_path,
-            org,
-            repo_name,
-            default_branch,
-            integration_branch,
-            dry_run=dr,
-        )
 
     # NEXT step
     if meta:

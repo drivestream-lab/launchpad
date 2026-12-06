@@ -144,7 +144,12 @@ def run(*, verbose: bool = False) -> int:
         try:
             with GitHubClient(dry_run=False) as client:
                 login = client.whoami()
+                from launchpad.preflight import token_scope_problems
+                scope_problems = token_scope_problems(client)
             print(f"github user: {login}")
+            errors.extend(scope_problems)
+            if not scope_problems:
+                print("token scopes: OK (repo, admin:org, workflow, project)")
         except GitHubError as exc:
             errors.append(f"GitHub API error: {exc}")
 

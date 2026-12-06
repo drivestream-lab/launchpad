@@ -13,6 +13,26 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Fixed — onboarding blockers from the hello_kallu gate (F01–F03, F08, F09, F12–F14, F16, F27, F28)
+
+- **Preflight** (`launchpad/preflight.py`): `doctor` and `init-client` check the
+  token's scopes (repo, admin:org, workflow, project) and refuse with the
+  `gh auth refresh` fix; `init-client` refuses private repos in an org on
+  GitHub Free (rulesets would not be enforced) — before creating anything.
+- **Interview** asks the enforcement profile (from the contract) and repo
+  visibility (default public), writes logins quoted (`0xbeefdead` stays a
+  login), names the board after the programme, and drops the classic
+  protection keys.
+- **init-client** pushes the Day-0 config on top of the repo's initial commit
+  *before* creating the integration branch, and fails (exit 1) when the push
+  or clone fails. It no longer applies classic branch protection: branch rules
+  are the contract's rulesets (`apply-rulesets`).
+- **No profile default in code**: apply-harness, scaffold, readiness and
+  apply-rulesets take the governance `profile`; missing is an error.
+- Dry runs list the folders apply creates; issue-form config has no empty or
+  dead contact links.
+
+
 ### Changed — issue forms, board columns and forge wording from the contract (rc.7 L7, L8, L10, L11)
 
 - **Issue forms**: one `.github/ISSUE_TEMPLATE/<kind>.yml` per contract kind,
