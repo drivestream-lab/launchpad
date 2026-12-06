@@ -29,6 +29,7 @@ mutate git or GitHub unless the user authorizes it.
 PM content skills only change the local workspace. Branch, commit, pull
 request, board and merge happen through the forge skills prayog-skills names
 (`prayog-skills/docs/guide.md`); every skill ends with its `Next:` line.
+Anyone can re-check a step or gate the agent says passed: guide § Checking a step.
 <!-- launchpad:harness-end -->
 
 ## Repository truth

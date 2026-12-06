@@ -28,6 +28,7 @@ The walk, the forge skills and what each gate drops are defined by
 prayog-skills (`prayog-skills/docs/guide.md`, `prayog-skills/workflow.yaml`):
 every skill ends with the `Next:` line its validator prints. Content skills
 never apply labels, commit or merge; forge skills do, when you authorize them.
+Anyone can re-check a step or gate the agent says passed: guide § Checking a step.
 
 **PRs:** use `.github/pull_request_template.md`.
 

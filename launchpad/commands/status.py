@@ -27,6 +27,7 @@ Usage:
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -163,22 +164,6 @@ def _latest_tag(org: str, repo: str) -> str | None:
     return None
 
 
-def _latest_release_tag(org: str, repo: str) -> str | None:
-    """Prefer GitHub ``releases/latest``; fall back to newest tag."""
-    try:
-        r = httpx.get(
-            f"https://api.github.com/repos/{org}/{repo}/releases/latest",
-            timeout=_API_TIMEOUT,
-            headers={"Accept": "application/vnd.github+json"},
-        )
-        if r.status_code == 200:
-            tag = str(r.json().get("tag_name") or "").lstrip("v")
-            if tag:
-                return tag
-    except Exception:
-        pass
-    return _latest_tag(org, repo)
-
 
 def _print_foundation_section(sca: Any) -> None:
     """Print foundation freshness for all scaffold entries that have template + ref set."""
@@ -242,45 +227,28 @@ def _print_governance_pins(h: Any) -> None:
 
 
 def _print_prayog_freshness(h: Any) -> None:
-    """Advisory: declared prayog-skills refs vs GitHub releases/latest."""
-    pins: dict[tuple[str, str], set[str]] = {}
-    for profile in h.profiles.values():
-        for skill in profile.skills:
-            repo_name = skill.repo.split("/")[-1] if skill.repo else ""
-            if repo_name != "prayog-skills":
-                continue
-            ref = (skill.ref or "").strip()
-            if not ref:
-                continue
-            pins.setdefault((skill.org, "prayog-skills"), set()).add(ref)
+    """Advisory: declared prayog-skills refs vs the pin this launchpad records (v3/pin.py)."""
+    from launchpad.v3.pin import load_pin_decision
 
-    if not pins:
+    refs = sorted({(skill.ref or "").strip() for profile in h.profiles.values() for skill in profile.skills
+                   if (skill.repo or "").split("/")[-1] == "prayog-skills" and (skill.ref or "").strip()})
+    if not refs:
         return
-
-    _section("Prayog skills freshness")
-    for (org, repo), refs in sorted(pins.items()):
-        latest = _latest_release_tag(org, repo)
-        for declared in sorted(refs):
-            declared_n = declared.lstrip("v")
-            if declared.lower() == "latest":
-                if latest is None:
-                    print(f"  [?] {org}/{repo}  @latest  (check unavailable)")
-                else:
-                    print(f"  [✔] {org}/{repo}  @latest → v{latest}  (floating)")
-                continue
-            if latest is None:
-                print(f"  [?] {org}/{repo}  @{declared}  (check unavailable)")
-            elif latest == declared_n:
-                print(f"  [✔] {org}/{repo}  @{declared}  (up to date)")
-            else:
-                print(
-                    f"  [!] {org}/{repo}  @{declared} declared — "
-                    f"v{latest} available on GitHub"
-                )
-                print(
-                    "      Bump skills[].ref in harness YAML when ready "
-                    "(or use ref: latest for floating pins)"
-                )
+    _section("Prayog skills pin")
+    try:
+        recorded = str(load_pin_decision().get("ref") or "").strip()
+    except FileNotFoundError:
+        recorded = ""
+    for declared in refs:
+        if not recorded:
+            print(f"  [?] prayog-skills @{declared}  (this launchpad records no pin)")
+        elif declared == recorded:
+            print(f"  [✔] prayog-skills @{declared}  (the pin this launchpad records)")
+        elif not re.match(r"^v\d", declared):
+            print(f"  [→] prayog-skills @{declared}  (a branch: pre-release use; launchpad records {recorded})")
+        else:
+            print(f"  [!] prayog-skills @{declared}  — this launchpad records {recorded}; "
+                  f"bump skills[].ref in the harness config when ready")
 
 
 # ── Submodule drift (Engineer view) ───────────────────────────────────────────
