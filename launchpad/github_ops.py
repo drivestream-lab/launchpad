@@ -12,14 +12,34 @@ from urllib.parse import quote
 from launchpad.github_client import GitHubClient, GitHubError
 from launchpad.v3.ruleset import merge_status_check_apps
 
-# Ticket-model derived state → GitHub issue state (rc.3 #102).
-_CLOSED_DERIVED = frozenset({"done", "stopped"})
-
-
 def github_issue_state(derived: str) -> str:
-    """Map sync-tickets derived state to GitHub `open` or `closed`."""
-    value = (derived or "").strip().lower()
-    return "closed" if value in _CLOSED_DERIVED else "open"
+    """A board ticket's derived state → GitHub `open` or `closed` (contract board.closed)."""
+    from launchpad.v3.contract import load_lock
+    closed = {s.lower() for s in load_lock()["board"]["closed"]}
+    return "closed" if (derived or "").strip().lower() in closed else "open"
+
+
+_STATUS_FIELD = """query($org:String!,$n:Int!){organization(login:$org){projectV2(number:$n){id
+  fields(first:50){nodes{... on ProjectV2SingleSelectField{id name options{name}}}}}}}"""
+_SET_OPTIONS = """mutation($f:ID!,$o:[ProjectV2SingleSelectFieldOptionInput!]!){
+  updateProjectV2Field(input:{fieldId:$f,singleSelectOptions:$o}){projectV2Field{... on ProjectV2SingleSelectField{id}}}}"""
+
+
+def ensure_board_columns(client: GitHubClient, org: str, number: int, states: list[str]) -> bool:
+    """Make the Project's Status options the contract's board states, in order. True when changed."""
+    data = client.graphql(_STATUS_FIELD, {"org": org, "n": number}) or {}
+    nodes = (((data.get("organization") or {}).get("projectV2") or {}).get("fields") or {}).get("nodes") or []
+    status = next((f for f in nodes if f and f.get("name") == "Status"), None)
+    if status is None:
+        raise GitHubError(f"project {org}#{number} has no Status field")
+    have = [o["name"] for o in status.get("options") or []]
+    if have == list(states):
+        print(f"  Board columns already match the contract: {', '.join(states)}")
+        return False
+    print(f"  Board columns {have} → {list(states)} (contract board.states)")
+    client.graphql(_SET_OPTIONS, {"f": status["id"], "o": [
+        {"name": s, "color": "GRAY", "description": ""} for s in states]})
+    return True
 
 
 # ── Existence probes ──────────────────────────────────────────────────────────

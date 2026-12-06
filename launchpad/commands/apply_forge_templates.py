@@ -74,6 +74,28 @@ def _apply_forge_templates_to_repo(
         verb = "overwrote" if existed else "wrote"
         print(f"  ✔  {verb}  {entry.dest_rel}  ← {entry.kit_name}")
 
+    from launchpad.v3.contract import ContractError, load_lock
+    from launchpad.v3.issue_forms import issue_forms
+    try:
+        lock = load_lock(repo_path / "prayog-skills")
+    except ContractError as exc:
+        print(f"  ERROR: {exc}", file=sys.stderr)
+        return 1
+    for rel, content in issue_forms(lock, is_meta=is_meta).items():
+        dest = repo_path / rel
+        existed = dest.is_file()
+        if existed and dest.read_text(encoding="utf-8") == content:
+            print(f"  –  unchanged  {rel}")
+            continue
+        if existed and not force:
+            print(f"  –  skip (exists)  {rel}  (use --force to overwrite)")
+            continue
+        if not apply:
+            print(f"    [dry-run] write  {rel}  ← contract kinds")
+            continue
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(content, encoding="utf-8")
+        print(f"  ✔  wrote  {rel}  ← contract kinds")
     return 1 if errors else 0
 
 

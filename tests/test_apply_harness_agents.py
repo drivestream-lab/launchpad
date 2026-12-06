@@ -87,7 +87,7 @@ def test_seed_agents_refreshes_only_harness_block(tmp_path) -> None:
     assert "/create-board-tickets" in text
     assert "Eng Board" in text
     assert "`/verify`" not in text
-    assert "tests/acceptance/" in text
+    assert "prayog-skills/docs/guide.md" in text  # the walk comes from prayog, not launchpad
 
 
 def test_seed_agents_legacy_kit_dedupes_factory_prose(tmp_path) -> None:

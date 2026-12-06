@@ -24,14 +24,10 @@ When asked “what next?”, read the pinned workflow and the current PR, then
 name the stage, blockers, and next skill. Do not mutate git or GitHub unless
 the user authorizes it.
 
-App walk: `/ground-prd` → `/write-spec` → `/write-tests` → `/review-spec` → `/sign-gate` →
-`/build-wave` → `/review-code` → `/close-wave` → `/sign-gate`.
-Last `/sign-gate` on this repo folds `{id}` tests into
-`tests/acceptance/{area}/` and drops walk-time papers. There is no `/purge`.
-
-Forge: `/commit-workspace`, `/open-draft-pr` (ready PR; that asks the gate). Board: `/sync-tickets`.
-Content skills must not apply labels, commit, or merge. Human `/sign-gate`
-writes the attestation on the Approve review body.
+The walk, the forge skills and what each gate drops are defined by
+prayog-skills (`prayog-skills/docs/guide.md`, `prayog-skills/workflow.yaml`):
+every skill ends with the `Next:` line its validator prints. Content skills
+never apply labels, commit or merge; forge skills do, when you authorize them.
 
 **PRs:** use `.github/pull_request_template.md`.
 
@@ -41,7 +37,8 @@ Engineering work is tracked on **[{{BOARD_NAME}}]({{BOARD_URL}})** (org Project)
 
 - SSOT: `{{META_REPO}}/config/governance-*.yaml` → `project_board`
 - Resolve binding: `launchpad board-bind --client <id>`
-- Project tickets with `/sync-tickets`. Last gate `done`/`stopped` closes the GitHub issue.
+- Tickets are a one-way projection of the validated artifacts; the prayog
+  workflow says when the board syncs.
 <!-- launchpad:harness-end -->
 
 ## Product (what to build)

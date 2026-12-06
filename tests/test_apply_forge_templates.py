@@ -79,12 +79,12 @@ def test_apply_forge_templates_meta_apply(forge_config_dir: Path, meta_repo_path
         workspace=meta_repo_path.parent,
     )
     assert rc == 0
-    feature = meta_repo_path / ".github/ISSUE_TEMPLATE/feature.yml"
-    assert feature.is_file()
-    text = feature.read_text(encoding="utf-8")
-    assert "example-api" in text
-    assert "example-meta" in text
-    assert "codebase" in text
+    from launchpad.v3.contract import load_lock
+    for kind in load_lock()["kinds"]:
+        assert (meta_repo_path / f".github/ISSUE_TEMPLATE/{kind}.yml").is_file()
+    text = (meta_repo_path / ".github/ISSUE_TEMPLATE/initiative.yml").read_text(encoding="utf-8")
+    assert "kind/initiative" in text and "Repos this touches" in text
+    assert not (meta_repo_path / ".github/ISSUE_TEMPLATE/feature.yml").is_file()
 
 
 def test_apply_forge_templates_app_apply(forge_config_dir: Path, meta_repo_path: Path) -> None:
@@ -99,9 +99,9 @@ def test_apply_forge_templates_app_apply(forge_config_dir: Path, meta_repo_path:
         workspace=meta_repo_path.parent,
     )
     assert rc == 0
-    feature = app_repo / ".github/ISSUE_TEMPLATE/feature.yml"
+    feature = app_repo / ".github/ISSUE_TEMPLATE/initiative.yml"
     assert feature.is_file()
-    assert "codebase" not in feature.read_text(encoding="utf-8")
+    assert "Repos this touches" not in feature.read_text(encoding="utf-8")
 
 
 def test_apply_forge_templates_skip_existing(forge_config_dir: Path, meta_repo_path: Path) -> None:
@@ -111,7 +111,7 @@ def test_apply_forge_templates_skip_existing(forge_config_dir: Path, meta_repo_p
         config_dir=forge_config_dir,
         workspace=meta_repo_path.parent,
     )
-    feature = meta_repo_path / ".github/ISSUE_TEMPLATE/feature.yml"
+    feature = meta_repo_path / ".github/ISSUE_TEMPLATE/initiative.yml"
     feature.write_text("# frozen\n", encoding="utf-8")
     rc = run_apply_forge_templates(
         meta=True,
@@ -130,7 +130,7 @@ def test_apply_forge_templates_force_overwrite(forge_config_dir: Path, meta_repo
         config_dir=forge_config_dir,
         workspace=meta_repo_path.parent,
     )
-    feature = meta_repo_path / ".github/ISSUE_TEMPLATE/feature.yml"
+    feature = meta_repo_path / ".github/ISSUE_TEMPLATE/initiative.yml"
     feature.write_text("# stale\n", encoding="utf-8")
     rc = run_apply_forge_templates(
         meta=True,
@@ -141,7 +141,7 @@ def test_apply_forge_templates_force_overwrite(forge_config_dir: Path, meta_repo
     )
     assert rc == 0
     assert "# stale" not in feature.read_text(encoding="utf-8")
-    assert "example-api" in feature.read_text(encoding="utf-8")
+    assert "kind/initiative" in feature.read_text(encoding="utf-8")
 
 
 def test_forge_templates_present_meta(forge_config_dir: Path, meta_repo_path: Path) -> None:
