@@ -78,7 +78,7 @@ def seed_governed_repo(
             )
         names = []
     labels_payload = {"labels": names}
-    ruleset = ruleset_payload(enforcement_profile)
+    ruleset = ruleset_payload(enforcement_profile, lock)
 
     planned = {
         "REVIEWERS": "REVIEWERS",

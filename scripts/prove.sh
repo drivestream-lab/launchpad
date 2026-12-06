@@ -58,6 +58,7 @@ check "v3 factory fixture and ruleset defaults" "$PYTHON" scripts/prove_factory.
 # rc.7 — launchpad reads the delivery model from the pinned contract
 check "shipped contract lock matches the recorded pin" "$PYTHON" scripts/sync_contract_lock.py --check
 check "reviewer teams are checked against GitHub" "$PYTHON" -m pytest -q tests/test_v3_team_check.py tests/test_v3_contract_lock.py
+check "branch policies and rulesets come from the contract" "$PYTHON" -m pytest -q tests/test_v3_policies.py
 
 # Slice 5 — mandate-sandbox recorded config + dry-run readiness
 check "scripts/prove_sandbox.py is executable" test -x scripts/prove_sandbox.py

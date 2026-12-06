@@ -1,44 +1,36 @@
-"""Ruleset payload from recorded defaults (#95)."""
+"""Branch rulesets from the pinned contract's github.rulesets (#95)."""
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
-import yaml
 
-RULESET_DEFAULTS = (
-    Path(__file__).resolve().parent.parent / "templates" / "github" / "ruleset-defaults.yaml"
-)
 V2_LABELS = {"impact-map-lgtm", "spec-lgtm", "wave-accepted"}
 
 
-def load_ruleset_defaults(path: Path | None = None) -> dict[str, Any]:
-    raw = yaml.safe_load((path or RULESET_DEFAULTS).read_text(encoding="utf-8")) or {}
-    if not isinstance(raw, dict):
-        raise ValueError("ruleset defaults must be a mapping")
-    return raw
-
-
-def ruleset_payload(profile: str, defaults: dict[str, Any] | None = None) -> dict[str, Any]:
-    data = defaults or load_ruleset_defaults()
-    if profile not in ("mandate", "github"):
-        raise ValueError(f"unknown enforcement profile {profile!r}")
-    checks = (data.get("required_status_checks") or {}).get(profile) or []
-    approvals = (data.get("required_approvals") or {}).get(profile)
+def ruleset_payload(profile: str, lock: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The branch ruleset for an enforcement profile, from the contract's github.rulesets."""
+    if lock is None:
+        from launchpad.v3.contract import load_lock
+        lock = load_lock()
+    rulesets = lock["rulesets"]
+    if profile not in lock["enforcement_profiles"] or profile not in rulesets:
+        raise ValueError(f"unknown enforcement profile {profile!r} (contract: {lock['enforcement_profiles']})")
+    common, prof = rulesets["common"], rulesets[profile]
+    methods = list(common.get("merge_methods") or [])
     return {
-        "merge_method": data.get("merge_method"),
-        "allowed_merge_methods": ["merge"],
-        "bypass": list(data.get("bypass") or []),
-        "required_pull_request": data.get("required_pull_request"),
-        "dismiss_stale_reviews": data.get("dismiss_stale_reviews"),
-        "block_force_push": data.get("block_force_push"),
-        "block_deletion": data.get("block_deletion"),
-        "require_up_to_date": data.get("require_up_to_date"),
-        "enforcement": data.get("enforcement"),
-        "required_approvals": approvals,
-        "required_status_checks": list(checks),
-        "require_code_owner_reviews": profile == "github",
+        "merge_method": "merge-commit-only" if methods == ["merge"] else "+".join(methods),
+        "allowed_merge_methods": methods,
+        "bypass": list(common.get("bypass") or []),
+        "required_pull_request": common.get("required_pull_request"),
+        "dismiss_stale_reviews": common.get("dismiss_stale_reviews"),
+        "block_force_push": common.get("block_force_push"),
+        "block_deletion": common.get("block_deletion"),
+        "require_up_to_date": common.get("require_up_to_date"),
+        "enforcement": common.get("enforcement"),
+        "required_approvals": prof.get("required_approvals"),
+        "required_status_checks": list(prof.get("required_status_checks") or []),
+        "require_code_owner_reviews": bool(prof.get("require_code_owner_reviews")),
         "profile": profile,
     }
 
@@ -114,7 +106,7 @@ def github_ruleset_body(
         "require_code_owner_review": bool(payload.get("require_code_owner_reviews")),
         "require_last_push_approval": False,
         "required_review_thread_resolution": False,
-        "allowed_merge_methods": ["merge"],
+        "allowed_merge_methods": list(payload.get("allowed_merge_methods") or ["merge"]),
     }
     rules: list[dict[str, Any]] = [
         {"type": "deletion"},
