@@ -111,6 +111,12 @@ def ensure_repo(
     print(f"  ✔  repo created: {org}/{name}")
 
 
+def ensure_team_member(client: GitHubClient, org: str, team_slug: str, login: str) -> None:
+    """Add a person to a team (idempotent: an existing membership is kept)."""
+    print(f"  Team member {login} → {org}/{team_slug}")
+    client.rest("PUT", f"/orgs/{org}/teams/{team_slug}/memberships/{login}", json_body={"role": "member"})
+
+
 def add_team_to_repo(
     client: GitHubClient,
     org: str,

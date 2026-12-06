@@ -32,6 +32,17 @@ class ForgeProvider(Protocol):
         """Create team if absent.  Idempotent."""
         ...
 
+    def ensure_team_members(
+        self,
+        org: str,
+        team: str,
+        members: list[str],
+        *,
+        dry_run: bool = True,
+    ) -> None:
+        """Add each login to the team.  Idempotent."""
+        ...
+
     # ── Repos ────────────────────────────────────────────────────────────────
 
     def ensure_repo(

@@ -2,13 +2,15 @@
 
 Flow:
   1. Programme name / slug / GitHub org / workspace
-  2. PM + PE team slugs (defaults: pm-team / pe-team) — written into YAML SSOT
+  2. The prayog-skills ref to pin (default: the recorded pin), then one team
+     per decider the pinned delivery contract names, and each team's members
   3. Creates <workspace>/<slug>-meta/config/ with all 5 YAML files
   4. Patches ~/.config/launchpad/clients.yaml with path + workspace
   5. Writes env.d/<slug>.env stub; prints NEXT
 
-Team names and skills ref are not kit hard locks: teams come from answers;
-prayog-skills uses floating ``ref: latest`` (resolved at apply-harness).
+prayog-skills decides the delivery: the deciders come from the contract lock
+shipped with launchpad, never from this file. The programme answers only who
+and where: team slugs, their members, the org, the workspace and the pin.
 """
 
 from __future__ import annotations
@@ -24,8 +26,7 @@ from launchpad.clients import CLIENTS_FILE, CONFIG_DIR, ENV_D_DIR
 from launchpad.ui import format_next_box, shorten_path
 
 _SLUG_RE = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
-_DEFAULT_PM_TEAM = "pm-team"
-_DEFAULT_PE_TEAM = "pe-team"
+_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 
 
 # ─── Prompt helpers ─────────────────────────────────────────────────────────
@@ -93,37 +94,41 @@ forge:
 """
 
 
-def _render_governance(org: str, meta_repo: str, *, pm_team: str, pe_team: str) -> str:
+def _team_desc(team: str, delivery_roles: dict[str, str]) -> str:
+    signs = sorted(d for d, t in delivery_roles.items() if t == team)
+    return "Signs: " + ", ".join(signs) if signs else ""
+
+
+def _render_governance(org: str, meta_repo: str, *, delivery_roles: dict[str, str],
+                       members: dict[str, list[str]]) -> str:
+    teams = list(dict.fromkeys(delivery_roles.values()))
+    team_block = "".join(
+        f"  - name: {t}\n    description: \"{_team_desc(t, delivery_roles)}\"\n    privacy: closed\n"
+        f"    members: [{', '.join(members.get(t) or [])}]\n" for t in teams)
     return f"""\
 apiVersion: launchpad/v1
 kind: GovernanceConfig
 
 # Day 1: meta repo only.
-# Add app repos incrementally (Day N) by uncommenting / adding repo blocks.
+# Add app repos incrementally (Day N) by adding repo blocks.
 org: {org}
 
 stack_profiles:
-  meta-pm: Programme management & ADR meta repo
+  meta-pm: Programme management meta repo
   # Add a stack for each technology profile you use; each needs a harness profile.
   # python-backend: Python / FastAPI microservice
   # nextjs-frontend: Next.js frontend or BFF
   # terraform-iac: Terraform infrastructure-as-code
-  # flink: Flink streaming monorepo (team: data-platform-devs)
-  # edge-agent: Edge agent services
-  # platform-tooling: Kit/SSOT brownfield
 
+# One team per decider of the pinned delivery contract (delivery_roles in the
+# harness config binds them); init-client creates each team, adds its members
+# and grants it write access on the repos that list it.
 teams:
-  - name: {pm_team}
-    description: Product — PRD and meta develop merges
-    privacy: closed
-  - name: {pe_team}
-    description: Platform engineering — delivery gates and technical review
-    privacy: closed
-
+{team_block}
 repos:
   {meta_repo}:
     stack: meta-pm
-    teams: [{pm_team}, {pe_team}]
+    teams: [{', '.join(teams)}]
     visibility: private
     description: Control-plane for {org}
 
@@ -139,113 +144,42 @@ project_board:
 """
 
 
-def _render_harness(org: str, *, pe_team: str) -> str:
+def _render_harness(org: str, *, contract: str, delivery_roles: dict[str, str], ref: str,
+                    meta_repo: str) -> str:
+    roles = "".join(f"  {d}: {t}\n" for d, t in delivery_roles.items())
     return f"""\
 apiVersion: launchpad/v1
 kind: HarnessConfig
 org: {org}
 
-# Day 1: meta is PRD-ready. App profiles below are Day N (uncomment when needed).
-# skills[].ref: latest  → apply-harness resolves GitHub releases/latest on each apply.
-# Or pin an explicit tag (e.g. v0.5.0-rc.2) to freeze.
-delivery_contract: sdd-delivery/v2
+# The delivery contract and its deciders come from prayog-skills at the pin;
+# each decider is bound to the team that signs for it.
+delivery_contract: {contract}
 delivery_roles:
-  engineering-gate: {pe_team}
-
+{roles}
 profiles:
   meta-pm:
-    # constitution: omitted — meta repos hold config/planning docs, not code.
     skills:
       - repo: prayog-skills
-        ref: latest
+        ref: {ref}
     skill_runtimes:
       - .agents/skills
       - .claude/skills
-    # owners defaults: team pm-team, layout meta
-    # PM authoring: /prd-think → /prd-quality from pinned prayog meta-pm profile
 
-  # ─── Day N — uncomment when you add this stack to governance ─────────────
+  # ─── Day N — add a profile when you add a repo of that stack ─────────────
   # python-backend:
-  #   constitution:
-  #     repo: python-services-rules
-  #     ref: v2.1.0
   #   skills:
   #     - repo: prayog-skills
-  #       ref: latest
-  #   # owners defaults: team backend-devs, layout app_src
-
+  #       ref: {ref}
+  #   skill_runtimes: [.agents/skills, .claude/skills]
   # nextjs-frontend:
-  #   constitution:
-  #     repo: nextjs-bff-rules
-  #     ref: v0.1.4
   #   skills:
   #     - repo: prayog-skills
-  #       ref: latest
-  #   # owners defaults: team frontend-devs, layout app_nextjs
+  #       ref: {ref}
+  #   skill_runtimes: [.agents/skills, .claude/skills]
 
-  # terraform-iac:
-  #   constitution:
-  #     repo: terraform-infra-rules
-  #     ref: v0.1.2
-  #   skills:
-  #     - repo: prayog-skills
-  #       ref: latest
-  #   # owners defaults: team platform-devs, layout iac
-
-  # flink:
-  #   constitution:
-  #     repo: data-platform-rules
-  #     ref: v0.3.1
-  #   skills:
-  #     - repo: prayog-skills
-  #       ref: latest
-  #   # owners defaults: team data-platform-devs, layout flink
-
-  # edge-agent:
-  #   constitution:
-  #     repo: edge-agent-rules
-  #     ref: v0.1.0
-  #   skills:
-  #     - repo: prayog-skills
-  #       ref: latest
-  #   # owners defaults: team edge-agent-devs, layout app_src
-
-  # edge-inference-engine:
-  #   constitution:
-  #     repo: edge-inference-engine-rules
-  #     ref: v0.1.0
-  #   skills:
-  #     - repo: prayog-skills
-  #       ref: latest
-  #   owners:
-  #     team: edge-agent-devs
-  #     layout: app_src
-  #     extra_paths:
-  #       - /model_checkpoints/
-
-  # android-kotlin:
-  #   constitution:
-  #     repo: android-kotlin-rules
-  #     ref: v0.1.0
-  #   skills:
-  #     - repo: prayog-skills
-  #       ref: latest
-  #   owners:
-  #     team: mobile-devs
-  #     layout: android_kotlin
-
-  # ios-swift:
-  #   constitution:
-  #     repo: ios-swift-rules
-  #     ref: v0.1.0
-  #   skills:
-  #     - repo: prayog-skills
-  #       ref: latest
-  #   owners:
-  #     team: mobile-devs
-  #     layout: ios_swift
-
-repos: {{}}
+repos:
+  {meta_repo}: meta-pm
 """
 
 
@@ -295,7 +229,7 @@ repos: {{}}
 """
 
 
-def _render_catalog(org: str, meta_repo: str, *, pm_team: str, pe_team: str) -> str:
+def _render_catalog(org: str, meta_repo: str, *, teams: list[str]) -> str:
     return f"""\
 apiVersion: launchpad/v1
 kind: ServiceCatalog
@@ -310,7 +244,7 @@ services:
     stack: meta-pm
     description: Control-plane for {org}
     status: live
-    teams: [{pm_team}, {pe_team}]
+    teams: [{', '.join(teams)}]
     links:
       repo: https://github.com/{org}/{meta_repo}
 
@@ -320,13 +254,13 @@ services:
   #   stack: python-backend
   #   description: Core platform microservice
   #   status: planned
-  #   teams: [{pe_team}]
+  #   teams: [<team>]
   #
   # <slug>-web:
   #   stack: nextjs-frontend
   #   description: Web UI
   #   status: planned
-  #   teams: [{pe_team}]
+  #   teams: [<team>]
 """
 
 
@@ -421,19 +355,32 @@ def run_interview(
     out.write("\n  Parent directory where your meta repo will live.\n")
     workspace = _ask("Workspace path", default_ws, input_fn=input_fn, out=out)
 
-    out.write("\n  Day-1 teams (created later by init-client from governance YAML).\n")
-    pm_team = _ask_slug(
-        "PM team slug  (product / PRD / meta)",
-        _DEFAULT_PM_TEAM,
-        input_fn=input_fn,
-        out=out,
-    )
-    pe_team = _ask_slug(
-        "PE team slug  (engineering gates)",
-        _DEFAULT_PE_TEAM,
-        input_fn=input_fn,
-        out=out,
-    )
+    from launchpad.v3.contract import contract_id, deciders, load_lock
+    from launchpad.v3.pin import load_pin_decision
+
+    lock = load_lock()
+    contract = contract_id(lock)
+    pinned = str(load_pin_decision().get("ref") or "").strip()
+    out.write(f"\n  prayog-skills defines the delivery ({contract}). Pin a tag for a real\n")
+    out.write("  programme; a branch (e.g. contract-v3) only to try a pre-release.\n")
+    ref = _ask("prayog-skills ref", pinned, input_fn=input_fn, out=out)
+
+    out.write("\n  One team signs each decider's gates (one team may sign several).\n")
+    delivery_roles: dict[str, str] = {}
+    for d in deciders(lock):
+        delivery_roles[d] = _ask_slug(f"Team for {d}", f"{slug}-{d.removesuffix('-decider')}",
+                                      input_fn=input_fn, out=out)
+    members: dict[str, list[str]] = {}
+    out.write("\n  Members — GitHub logins, comma-separated, at least one per team.\n")
+    for team in dict.fromkeys(delivery_roles.values()):
+        while True:
+            raw = _ask(f"Members of {team}", input_fn=input_fn, out=out)
+            logins = [x.strip().lstrip("@") for x in raw.split(",") if x.strip()]
+            bad = [x for x in logins if not _LOGIN_RE.match(x)]
+            if logins and not bad:
+                members[team] = logins
+                break
+            out.write(f"    Not GitHub logins: {bad or raw!r}\n")
 
     meta_repo = f"{slug}-meta"
     workspace_path = Path(workspace).expanduser().resolve()
@@ -446,9 +393,10 @@ def run_interview(
     out.write(f"  slug:            {slug}\n")
     out.write(f"  org:             {org}\n")
     out.write(f"  meta repo:       {meta_repo}\n")
-    out.write(f"  pm team:         {pm_team}\n")
-    out.write(f"  pe team:         {pe_team}\n")
-    out.write("  prayog skills:   ref: latest  (resolved on apply-harness)\n")
+    out.write(f"  contract:        {contract}\n")
+    for d, t in delivery_roles.items():
+        out.write(f"  {d + ':':<23}{t}  ({', '.join(members[t])})\n")
+    out.write(f"  prayog skills:   ref: {ref}\n")
     out.write(f"  workspace:       {workspace_path}\n")
     out.write(f"  local path:      {meta_path}\n")
     out.write("─" * 50 + "\n\n")
@@ -458,12 +406,14 @@ def run_interview(
     files: dict[str, str] = {
         "programme.yaml": _render_programme(slug, programme, org, meta_repo),
         f"governance-{org}.yaml": _render_governance(
-            org, meta_repo, pm_team=pm_team, pe_team=pe_team
+            org, meta_repo, delivery_roles=delivery_roles, members=members
         ),
-        f"harness-{org}.yaml": _render_harness(org, pe_team=pe_team),
+        f"harness-{org}.yaml": _render_harness(
+            org, contract=contract, delivery_roles=delivery_roles, ref=ref, meta_repo=meta_repo
+        ),
         f"scaffold-{org}.yaml": _render_scaffold(org),
         f"service-catalog-{org}.yaml": _render_catalog(
-            org, meta_repo, pm_team=pm_team, pe_team=pe_team
+            org, meta_repo, teams=list(dict.fromkeys(delivery_roles.values()))
         ),
     }
 

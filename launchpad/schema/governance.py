@@ -57,6 +57,10 @@ class TeamEntry:
                 hint=f"Use one of: {sorted(_VALID_PRIVACY)}",
             )
         self.privacy = privacy
+        members = raw.get("members") or []
+        if not isinstance(members, list) or not all(isinstance(m, str) and m.strip() for m in members):
+            raise SchemaError(f"teams[{idx}] ({name!r}) members must be a list of GitHub logins", path=path)
+        self.members: list[str] = [m.strip() for m in members]
 
 
 class RepoEntry:

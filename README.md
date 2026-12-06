@@ -16,7 +16,7 @@ Came from v2: [docs/v2-to-v3.md](docs/v2-to-v3.md).
 ## Core commands
 
 ```
-launchpad onboard interview          # Day 0  — 4 questions → 5 YAML files + registry
+launchpad onboard interview          # Day 0  — org, workspace, pin, a team + members per decider → 5 YAML files
 launchpad init-client --meta         # Day 1  — meta repo on GitHub (teams, gitflow, board)
 launchpad apply-scaffold --meta      # Day 1  — scaffold from YAML (optional)
 launchpad apply-harness  --meta      # Day 1  — pin constitution + seed skills (Cursor + Claude Code)
