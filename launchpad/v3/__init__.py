@@ -1,6 +1,6 @@
 """Walking-skeleton factory for delivery contract v3 governed repos."""
 
-from launchpad.v3.folders import artifact_layout, role_from_profile
+from launchpad.v3.folders import artifact_layout
 from launchpad.v3.pin import PIN_REF, load_pin_decision
 from launchpad.v3.readiness import check_governed_readiness
 from launchpad.v3.reviewers import ReviewersError, generate_codeowners, parse_reviewers
@@ -14,6 +14,5 @@ __all__ = [
     "generate_codeowners",
     "load_pin_decision",
     "parse_reviewers",
-    "role_from_profile",
     "seed_governed_repo",
 ]

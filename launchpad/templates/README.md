@@ -121,7 +121,6 @@ Manual-only workflows (not auto-seeded):
 | `AGENTS.md` | App repo agent router (customize per repo) |
 | `AGENTS.meta.md` | Meta repo agent router |
 | `pull_request_template.md` | `.github/pull_request_template.md` |
-| `INIT-PRD-outline.md` | PM PRD starter doc |
 
 ---
 

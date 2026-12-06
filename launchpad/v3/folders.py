@@ -6,17 +6,6 @@ from pathlib import Path
 
 from launchpad.harness.paths import PM_HARNESS_PROFILE
 
-PROFILE_ROLE = {
-    PM_HARNESS_PROFILE: "meta",
-    "nextjs-frontend": "frontend",
-    "terraform-iac": "infra",
-}
-
-
-def role_from_profile(profile_name: str) -> str:
-    return PROFILE_ROLE.get(profile_name, "service")
-
-
 def artifact_layout(lock: dict, role: str) -> tuple[list[str], list[str]]:
     """(folders, files) for a repo role from the contract's repo_layout."""
     lay = (lock.get("repo_layout") or {}).get(role) or {}

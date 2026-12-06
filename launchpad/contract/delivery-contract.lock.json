@@ -772,10 +772,7 @@
       "fixtures_dir": "tests/fixtures",
       "debug_tests_dir": "tests/debug"
     },
-    "meta-pm": {
-      "prd_root": "prd/",
-      "reports_dir": "prd/reports/"
-    },
+    "meta-pm": {},
     "nextjs-frontend": {
       "constitution": "AGENTS.md",
       "rules_glob": ".cursor/rules/*.mdc",
@@ -870,7 +867,8 @@
       "outcomes": {
         "pass": "stop",
         "skipped": "stop"
-      }
+      },
+      "blocking": false
     },
     "rollout": {
       "type": "gate",
@@ -880,7 +878,8 @@
       "outcomes": {
         "pass": "stop",
         "failed": "stop"
-      }
+      },
+      "blocking": true
     },
     "write-outline": {
       "type": "skill",
@@ -901,7 +900,8 @@
       "outcomes": {
         "pass": "write-prd",
         "skipped": "write-prd"
-      }
+      },
+      "blocking": false
     },
     "write-prd": {
       "type": "skill",
@@ -959,6 +959,7 @@
         "pass": "ground-prd",
         "failed": "stop"
       },
+      "blocking": true,
       "forge": {
         "sync_board": "required"
       }
@@ -1041,6 +1042,7 @@
         "pass": "build-wave",
         "failed": "stop"
       },
+      "blocking": true,
       "forge": {
         "sync_board": "required"
       }
@@ -1108,6 +1110,7 @@
         "findings": "build-wave",
         "failed": "stop"
       },
+      "blocking": true,
       "forge": {
         "sync_board": "required"
       }
@@ -1120,7 +1123,8 @@
       "outcomes": {
         "pass": "closure",
         "failed": "stop"
-      }
+      },
+      "blocking": true
     },
     "closure": {
       "type": "gate",
@@ -1131,6 +1135,7 @@
         "pass": "stop",
         "failed": "stop"
       },
+      "blocking": true,
       "forge": {
         "sync_board": "required"
       }
@@ -1593,7 +1598,15 @@
       "block_deletion": true,
       "require_up_to_date": false,
       "enforcement": "active",
-      "bypass": []
+      "bypass": [],
+      "role_checks": {
+        "integration": [
+          "policy-branch-name"
+        ],
+        "release": [
+          "policy-merge-source"
+        ]
+      }
     },
     "github": {
       "required_approvals": 1,

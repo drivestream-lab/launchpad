@@ -131,6 +131,7 @@ teams:
 repos:
   {meta_repo}:
     stack: meta-pm
+    role: meta
     teams: [{', '.join(teams)}]
     visibility: {visibility}
     description: "Meta repo of {programme}"

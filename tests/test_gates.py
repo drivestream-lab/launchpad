@@ -13,7 +13,7 @@ class FakeClient:
         self.responses = responses
         self.calls: list[tuple[str, str, dict | None]] = []
 
-    def rest(self, method: str, path: str, *, json_body: dict | None = None):
+    def rest(self, method: str, path: str, *, json_body: dict | None = None, headers: dict | None = None):
         self.calls.append((method, path, json_body))
         response = self.responses.pop(0)
         if isinstance(response, Exception):
@@ -90,9 +90,6 @@ def test_ensure_ruleset_fails_when_get_existing_fails() -> None:
 
 def test_team_repo_permission_reports_access() -> None:
     client = FakeClient([{"permission": "pull"}])
-    assert (
-        team_repo_permission(  # type: ignore[arg-type]
-            client, "org", "repo", "pe-team"
-        )
-        == "pull"
-    )
+    assert team_repo_permission(client, "org", "repo", "pe-team") == "pull"  # type: ignore[arg-type]
+    client = FakeClient([{"role_name": "write", "permissions": {"push": True, "pull": True}}])
+    assert team_repo_permission(client, "org", "repo", "pe-team") == "write"  # type: ignore[arg-type]
