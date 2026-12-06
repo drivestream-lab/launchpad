@@ -13,7 +13,7 @@ omit it.  apply-harness skips the submodule step when constitution is absent.
 Fields
 ------
 org             Must match programme.yaml org.
-delivery_contract Optional expected Prayog delivery contract (e.g. sdd-delivery/v2).
+delivery_contract Optional expected Prayog delivery contract (sdd-delivery/v3).
 delivery_roles Optional portable delivery role → tenant team slug mapping.
 profiles        Map of stack name → HarnessProfile.
   constitution  Optional. Omit for repos that need no .cursor/rules submodule.

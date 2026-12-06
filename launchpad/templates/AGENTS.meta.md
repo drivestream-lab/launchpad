@@ -26,10 +26,9 @@ Re-sync after clone: `launchpad apply-harness --meta --apply`
 When asked “what next?”, read the pinned workflow and the current PR. Do not
 mutate git or GitHub unless the user authorizes it.
 
-PM content skills only change the local workspace. Branch / commit / PR /
-issue / merge happen via `/commit-workspace`, `/open-draft-pr` (ready PR), `/sync-tickets`.
-PRD leaves `develop` at **initiative closure**. Last `/sign-gate` on a touched
-repo drops walk-time papers. There is no `/purge`.
+PM content skills only change the local workspace. Branch, commit, pull
+request, board and merge happen through the forge skills prayog-skills names
+(`prayog-skills/docs/guide.md`); every skill ends with its `Next:` line.
 <!-- launchpad:harness-end -->
 
 ## Repository truth

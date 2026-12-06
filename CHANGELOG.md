@@ -13,6 +13,22 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Changed — issue forms, board columns and forge wording from the contract (rc.7 L7, L8, L10, L11)
+
+- **Issue forms**: one `.github/ISSUE_TEMPLATE/<kind>.yml` per contract kind,
+  labelled `kind/<kind>`, with the contract's attributes (meta forms also ask
+  which repos the item touches). The v2 feature / bug / chore forms are gone.
+- **Board**: `board-bind --apply` makes the Project's Status options the
+  contract's ticket states (`planned`, `in-progress`, `done`, `stopped`);
+  `done` / `stopped` close an issue (`board.closed`).
+- **Forge wording**: AGENTS blocks no longer name the walk or the forge
+  skills — they point at prayog-skills' guide and workflow (`/sync-board` and
+  `/open-pr` replace `/sync-tickets`, `/create-board-tickets`, `/open-draft-pr`
+  in every message).
+- **v2 leftovers**: v3 repos no longer get the per-stack v2 CODEOWNERS before
+  the contract-generated one; `INIT-spec-PR.md` is removed.
+
+
 ### Changed — branch policies and rulesets from the contract (rc.7 L4, L5, L6)
 
 - `policy-branch-name` and `policy-merge-source` are generated from the

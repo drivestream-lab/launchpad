@@ -769,18 +769,19 @@ def _apply_harness_to_repo(
             harness_profile_name=profile_name,
             apply=False,
         )
-        try:
-            seed_codeowners(
-                repo_path,
-                profile,
-                profile_name,
-                org,
-                apply=False,
-                meta_templates=meta_templates,
-            )
-        except SchemaError as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            return 1
+        if delivery_contract != _V3_CONTRACT:  # v3: CODEOWNERS comes from the contract's reviewer rules
+            try:
+                seed_codeowners(
+                    repo_path,
+                    profile,
+                    profile_name,
+                    org,
+                    apply=False,
+                    meta_templates=meta_templates,
+                )
+            except SchemaError as exc:
+                print(f"ERROR: {exc}", file=sys.stderr)
+                return 1
         _seed_harness_pin(
             repo_path,
             profile,
@@ -933,18 +934,19 @@ def _apply_harness_to_repo(
     community_names = install_community_skills(repo_path, profile, apply=True)
     all_skill_names = skill_names + community_names
 
-    try:
-        seed_codeowners(
-            repo_path,
-            profile,
-            profile_name,
-            org,
-            apply=True,
-            meta_templates=meta_templates,
-        )
-    except SchemaError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 1
+    if delivery_contract != _V3_CONTRACT:  # v3: CODEOWNERS comes from the contract's reviewer rules
+        try:
+            seed_codeowners(
+                repo_path,
+                profile,
+                profile_name,
+                org,
+                apply=True,
+                meta_templates=meta_templates,
+            )
+        except SchemaError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
     _seed_harness_pin(
         repo_path,
         profile,

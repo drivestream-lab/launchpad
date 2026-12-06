@@ -166,7 +166,7 @@ def resolve_skill_names(
         raise HarnessResolveError(
             f"profiles/{profile_file}.yaml has no {FORGE_SKILLS_KEY} list at the pinned "
             f"prayog ref. Add a non-empty {FORGE_SKILLS_KEY} block "
-            f"(e.g. commit-workspace, open-draft-pr)."
+            f"(e.g. commit-workspace, open-pr, sync-board)."
         )
 
     seen: set[str] = set()
