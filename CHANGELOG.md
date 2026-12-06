@@ -13,6 +13,18 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Fixed — status compares the prayog pin with the recorded pin; AGENTS points to step checks
+
+- `status` compared a pin with GitHub's newest non-pre-release tag (`v0.5.5`,
+  a v2 release — every rc is a pre-release) and said "v0.5.5 available". It now
+  compares with the pin this launchpad records: equal, a branch (pre-release
+  use), or an older tag to bump. The unused latest-release lookup is removed.
+  Found by the hello_aloo gate walk.
+- The AGENTS blocks tell people they can re-check any step or gate an agent
+  says passed (prayog-skills guide § Checking a step). The shipped lock is
+  synced to prayog `contract-v3` @ 3d6e61f (validators, handoff_from, produces).
+
+
 ### Changed — launchpad is v3-only; records removed; reviewer teams under the mandate profile (#111)
 
 - **v3-only**: the harness config must declare `delivery_contract:

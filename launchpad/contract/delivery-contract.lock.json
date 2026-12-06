@@ -921,6 +921,7 @@
         "failed": "stop"
       },
       "handoff_from": "outline",
+      "validator": "outline_lint.py",
       "forge": {
         "commit_workspace": "required"
       }
@@ -949,6 +950,7 @@
         "findings": "prd-candidate",
         "promoted": "prd"
       },
+      "validator": "prd_lint.py",
       "forge": {
         "commit_workspace": "required"
       }
@@ -968,6 +970,7 @@
         "on-exhausted": "escalate"
       },
       "handoff_from": "readiness-report",
+      "validator": "readiness_lint.py",
       "forge": {
         "commit_workspace": "required"
       }
@@ -998,6 +1001,7 @@
         "failed": "stop"
       },
       "blocking": true,
+      "validator": "prd_gate.py",
       "forge": {
         "sync_board": "required"
       }
@@ -1013,6 +1017,7 @@
         "failed": "stop"
       },
       "handoff_from": "grounding-report",
+      "validator": "ground_lint.py",
       "forge": {
         "commit_workspace": "required"
       }
@@ -1025,6 +1030,7 @@
         "failed": "stop"
       },
       "handoff_from": "spec",
+      "validator": "spec_lint.py",
       "forge": {
         "commit_workspace": "required"
       }
@@ -1037,6 +1043,7 @@
         "failed": "stop"
       },
       "handoff_from": "test-cases",
+      "validator": "tests_lint.py",
       "forge": {
         "commit_workspace": "required"
       }
@@ -1055,6 +1062,7 @@
         "on-exhausted": "escalate"
       },
       "handoff_from": "spec-review",
+      "validator": "review_lint.py",
       "forge": {
         "commit_workspace": "optional"
       }
@@ -1085,6 +1093,7 @@
         "failed": "stop"
       },
       "blocking": true,
+      "validator": "spec_gate.py",
       "forge": {
         "sync_board": "required"
       }
