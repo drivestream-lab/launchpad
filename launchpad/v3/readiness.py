@@ -7,7 +7,8 @@ from typing import Any
 
 import yaml
 
-from launchpad.v3.folders import FILES_BY_ROLE, FOLDERS_BY_ROLE
+from launchpad.v3.contract import load_lock
+from launchpad.v3.folders import artifact_layout
 from launchpad.v3.pin import PIN_CONTRACT, recorded_pin_ref
 from launchpad.v3.reviewers import ReviewersError, generate_codeowners, parse_reviewers
 from launchpad.v3.ruleset import MANDATE_GATE_CHECK, V2_LABELS, ruleset_payload
@@ -73,10 +74,11 @@ def check_governed_readiness(
         if ".github/workflows/" not in got:
             _missing(".github/workflows/ CODEOWNERS entry", errors)
 
-    for rel in FOLDERS_BY_ROLE.get(role) or ():
+    folders, files = artifact_layout(load_lock(repo_path / "prayog-skills"), role)
+    for rel in folders:
         if not (repo_path / rel).is_dir():
             _missing(rel, errors)
-    for rel in FILES_BY_ROLE.get(role) or ():
+    for rel in files:
         if not (repo_path / rel).is_file():
             _missing(rel, errors)
 

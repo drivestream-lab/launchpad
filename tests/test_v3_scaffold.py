@@ -9,14 +9,15 @@ import yaml
 
 from launchpad.harness.skills_resolve import resolve_gate_resources
 from launchpad.schema.governance import GovernanceSchema, SchemaError
-from launchpad.v3.folders import FOLDERS_BY_ROLE, seed_artifact_folders
+from launchpad.v3.contract import load_lock
+from launchpad.v3.folders import artifact_layout, seed_artifact_folders
 from launchpad.v3.pin import PIN_CONTRACT, PIN_REF, load_pin_decision
 from launchpad.v3.readiness import check_governed_readiness
 from launchpad.v3.reviewers import (
     ReviewersError,
-    bind_reviewers,
     generate_codeowners,
     parse_reviewers,
+    render_reviewers,
 )
 from launchpad.v3.ruleset import (
     github_ruleset_body,
@@ -128,33 +129,6 @@ def test_ruleset_payload_mandate_and_github():
     assert not any(item["type"] == "required_status_checks" for item in body["rules"])
 
 
-def test_bind_reviewers_uses_delivery_roles():
-    text = (
-        "docs/outline/ @product-manager blocking\n"
-        ".github/workflows/ @platform-engineer blocking\n"
-        "* @product-manager advisory\n"
-    )
-    bound = bind_reviewers(
-        text,
-        org="drivestream-lab",
-        delivery_roles={
-            "intent-decider": "v3live-owners",
-            "release-decider": "v3live-owners",
-        },
-        known_teams={"v3live-owners"},
-    )
-    assert "@drivestream-lab/v3live-owners" in bound
-    assert "@product-manager" not in bound
-    assert "@platform-engineer" not in bound
-
-
-def test_bind_reviewers_requires_delivery_roles():
-    with pytest.raises(ReviewersError, match="delivery_roles is required"):
-        bind_reviewers(
-            "docs/prd/ @product-manager blocking\n",
-            org="drivestream-lab",
-            delivery_roles={},
-        )
 
 
 def test_github_ruleset_body_binds_optional_app():
@@ -190,15 +164,6 @@ def test_merge_status_check_apps_keeps_existing_integration_id():
         {"context": "mandate/gate-decision", "integration_id": 99}
     ]
 
-
-def test_bind_reviewers_rejects_unknown_team():
-    with pytest.raises(ReviewersError, match="not declared"):
-        bind_reviewers(
-            "docs/prd/ @product-manager blocking\n",
-            org="drivestream-lab",
-            delivery_roles={"intent-decider": "missing-team"},
-            known_teams={"v3live-owners"},
-        )
 
 
 def test_profile_scoped_labels_are_not_the_full_vocabulary():
@@ -238,7 +203,7 @@ def test_seeded_github_service_repo_is_ready(tmp_path: Path):
         stack_profile="python-backend",
     )
     assert errors == []
-    for rel in FOLDERS_BY_ROLE["service"]:
+    for rel in artifact_layout(load_lock(), "service")[0]:
         assert (repo / rel).is_dir()
     assert (repo / "tests/quarantine.yaml").is_file()
     verify = (repo / ".github/workflows/mandate-verify.yml").read_text(encoding="utf-8")
@@ -499,3 +464,33 @@ def test_governance_rejects_star_role():
                 "repos": {"r": {"stack": "meta-pm", "role": "everything", "teams": ["t"]}},
             }
         )
+
+
+ROLES = {d: "v3live-owners" for d in ("intent-decider", "design-decider", "release-decider", "housekeeping-decider")}
+
+
+def test_reviewers_come_from_the_contract_for_each_repo_role():
+    lock = load_lock()
+    meta = render_reviewers(lock, "meta", org="drivestream-lab", delivery_roles=ROLES, known_teams={"v3live-owners"})
+    svc = render_reviewers(lock, "service", org="drivestream-lab", delivery_roles=ROLES, known_teams={"v3live-owners"})
+    assert "docs/prd/ @drivestream-lab/v3live-owners blocking" in meta
+    assert "docs/spec/" not in meta  # a meta repo never holds a spec
+    assert "docs/spec/ @drivestream-lab/v3live-owners blocking" in svc
+    assert "docs/prd/" not in svc
+    for text in (meta, svc):
+        assert "* @drivestream-lab/v3live-owners advisory" in text
+        parse_reviewers(text)  # never a blocking catch-all
+
+
+def test_reviewers_need_a_team_for_every_decider_and_a_declared_team():
+    lock = load_lock()
+    with pytest.raises(ReviewersError, match="delivery_roles has no team for intent-decider"):
+        render_reviewers(lock, "meta", org="drivestream-lab", delivery_roles={})
+    with pytest.raises(ReviewersError, match="not declared"):
+        render_reviewers(lock, "meta", org="drivestream-lab", delivery_roles=ROLES, known_teams={"other"})
+
+
+def test_folders_come_from_the_contract():
+    lock = load_lock()
+    assert artifact_layout(lock, "meta")[0] == lock["repo_layout"]["meta"]["folders"]
+    assert "tests/quarantine.yaml" in artifact_layout(lock, "service")[1]

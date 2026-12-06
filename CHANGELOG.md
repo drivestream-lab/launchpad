@@ -13,6 +13,19 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Changed — REVIEWERS and artifact folders from the contract (rc.7 L2, L9)
+
+- REVIEWERS / CODEOWNERS are generated from the pinned contract's
+  `github.reviewers` for the repo's role (path → decider → blocking/advisory),
+  each decider bound to the programme's team through `delivery_roles`. A meta
+  repo no longer gets `docs/spec/`, a service repo no longer `docs/prd/`.
+  Removed: `templates/github/REVIEWERS` and the hardcoded
+  `PORTABLE_OWNER_TO_ROLE` / `bind_reviewers`.
+- Artifact folders and seed files come from the contract's `repo_layout`
+  (service repos now also get `docs/grounding/`). Removed: `FOLDERS_BY_ROLE`,
+  `FILES_BY_ROLE`. Readiness checks the same layout.
+
+
 ### Added — launchpad reads the delivery model from the pinned contract (rc.7 L0)
 
 - `launchpad/contract/delivery-contract.lock.json`: the prayog-skills lock,
