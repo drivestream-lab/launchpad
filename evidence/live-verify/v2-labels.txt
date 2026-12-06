@@ -1,3 +1,0 @@
-=== v2 labels present? ===
--- v3live-meta --
--- v3live-svc --

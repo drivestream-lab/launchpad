@@ -13,6 +13,24 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Changed — launchpad is v3-only; records removed; reviewer teams under the mandate profile (#111)
+
+- **v3-only**: the harness config must declare `delivery_contract:
+  sdd-delivery/v3`; a floating `ref: latest` is refused. Removed: per-stack v2
+  CODEOWNERS (`harness/codeowners_render.py`, `schema/owners.py`,
+  `templates/codeowners/`), the legacy-pin branches in doctor / apply-gates /
+  skills_resolve, the `.cursor/skills` and gitignore migrations, the
+  `board-seed-gate` purge entry and their tests. The example config is v3.
+- **#111** Under the `mandate` profile (contract `reviewer_met_by:
+  decider-attestation`) a blocking reviewer team must exist but need not have
+  members or write access — the decider's signed attestation meets the line;
+  REVIEWERS keeps teams (an App cannot be a CODEOWNER). Re-applying regenerates
+  REVIEWERS from the contract.
+- **Records removed**: `playbook/`, `reports/`, `evidence/`, `PLAN.md` and the
+  historical decisions (the live prayog pin decision stays). The shipped lock
+  is synced to prayog `contract-v3` @ efaafe9.
+
+
 ### Fixed — status, per-role rulesets and the last hardcoded facts (F04–F07, F10, F11, F21)
 
 - **Rulesets per branch role** (`sdd-governed-integration`, `sdd-governed-release`)

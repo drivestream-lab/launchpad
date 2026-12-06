@@ -45,10 +45,6 @@ check() {
 }
 
 # Slice 0 — bootstrap
-check "PLAN.md exists" test -f PLAN.md
-check "PLAN.md names contract-v3" grep -q "contract-v3" PLAN.md
-check "PLAN.md lists slice 0" grep -q "scripts/prove.sh" PLAN.md
-check "reports/ exists" test -d reports
 check "scripts/prove.sh is executable" test -x scripts/prove.sh
 
 # Slice 4 — v3 factory: pin, labels, REVIEWERS/CODEOWNERS, folders, verify, deploy, readiness

@@ -629,7 +629,9 @@ def _print_reviewer_teams_check(repo_path: Path, org: str, repo: str, policy: di
         return True
     from launchpad.github_client import GitHubClient
     with GitHubClient(dry_run=False) as client:
-        problems = check_reviewer_teams(client, org, repo, entries)
+        from launchpad.v3.contract import load_lock
+        met_by = (load_lock(repo_path / "prayog-skills").get("reviewer_met_by") or {}).get(policy.get("_profile", ""), "code-owner-review")
+        problems = check_reviewer_teams(client, org, repo, entries, met_by)
         problems += codeowners_errors(client, org, repo, str(policy.get("integration_branch") or "develop"))
     if not problems:
         print("  [✔] every blocking team exists, has members and can write; CODEOWNERS has no errors")
@@ -931,7 +933,7 @@ def _run_status(
                 drift_detected = True
                 gate_drift = True
     if clone_ok and (repo_path / "REVIEWERS").is_file():
-        if _print_reviewer_teams_check(repo_path, org, target, (gov.policy if gov else {}) or {}):
+        if _print_reviewer_teams_check(repo_path, org, target, {**((gov.policy if gov else {}) or {}), "_profile": gov.profile if gov else ""}):
             drift_detected = True
     if clone_ok and h and h.delivery_contract and gov:
         if _print_github_governance_check(repo_path, org, target, gov, h):

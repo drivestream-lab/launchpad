@@ -97,24 +97,7 @@ def test_resolve_skills_ref_passthrough() -> None:
     assert resolve_skills_ref("drivestream-lab", "prayog-skills", "v0.4.3") == "v0.4.3"
 
 
-def test_resolve_skills_ref_latest(monkeypatch) -> None:
-    mock_response = MagicMock()
-    mock_response.status_code = 200
-    mock_response.json.return_value = {"tag_name": "v9.9.9"}
-
-    def fake_get(url, headers=None, timeout=None):
-        assert "releases/latest" in url
-        return mock_response
-
-    monkeypatch.setattr(httpx, "get", fake_get)
-    assert resolve_skills_ref("drivestream-lab", "prayog-skills", "latest") == "v9.9.9"
-    assert resolve_skills_ref("drivestream-lab", "prayog-skills", "LATEST") == "v9.9.9"
-
-
-def test_resolve_skills_ref_latest_http_error(monkeypatch) -> None:
-    mock_response = MagicMock()
-    mock_response.status_code = 404
-
-    monkeypatch.setattr(httpx, "get", lambda *a, **k: mock_response)
-    with pytest.raises(SkillsRefResolveError, match="HTTP 404"):
-        resolve_skills_ref("drivestream-lab", "prayog-skills", "latest")
+def test_resolve_skills_ref_refuses_latest() -> None:
+    for token in ("latest", "LATEST"):
+        with pytest.raises(SkillsRefResolveError, match="floating pin"):
+            resolve_skills_ref("drivestream-lab", "prayog-skills", token)

@@ -30,9 +30,9 @@ def test_reset_harness_clears_default_surfaces(tmp_path: Path) -> None:
         "## Product\n\nStay.\n",
         encoding="utf-8",
     )
-    legacy = tmp_path / ".github" / "workflows" / "board-seed-gate.yml"
+    legacy = tmp_path / ".github" / "workflows" / "policy-merge-source.yml"
     legacy.parent.mkdir(parents=True)
-    legacy.write_text("name: board-seed-gate\n", encoding="utf-8")
+    legacy.write_text("name: policy-merge-source\n", encoding="utf-8")
     ci = tmp_path / ".github" / "workflows" / "ci.yml"
     ci.write_text("name: ci\n", encoding="utf-8")
 
@@ -55,9 +55,9 @@ def test_reset_harness_clears_default_surfaces(tmp_path: Path) -> None:
 
 
 def test_reset_harness_include_seeded_workflows(tmp_path: Path) -> None:
-    legacy = tmp_path / ".github" / "workflows" / "board-seed-gate.yml"
+    legacy = tmp_path / ".github" / "workflows" / "policy-merge-source.yml"
     legacy.parent.mkdir(parents=True)
-    legacy.write_text("name: board-seed-gate\n", encoding="utf-8")
+    legacy.write_text("name: policy-merge-source\n", encoding="utf-8")
     ci = tmp_path / ".github" / "workflows" / "ci.yml"
     ci.write_text("name: ci\n", encoding="utf-8")
     other = tmp_path / ".github" / "workflows" / "custom.yml"
@@ -132,6 +132,7 @@ def test_run_reset_harness_uses_client_workspace_not_cwd(
             [
                 "apiVersion: launchpad/v1",
                 "kind: HarnessConfig",
+                "delivery_contract: sdd-delivery/v3",
                 "org: example-org",
                 "profiles:",
                 "  python-backend:",

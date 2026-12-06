@@ -2,7 +2,7 @@
 
 Default clears skill hub + runtime mirrors, ``.harness-pin.yaml``, and the
 managed AGENTS harness block. Opt-in ``--include-seeded-workflows`` removes
-allowlisted kit-seeded workflow files (including legacy board-seed-gate.yml).
+allowlisted kit-seeded workflow files (ci, policy-branch-name, policy-merge-source).
 
 Does not delete product code, the full ``.github`` tree, or submodule gitlinks.
 """
@@ -33,11 +33,11 @@ _HARNESS_BLOCK_RE = re.compile(
     re.DOTALL,
 )
 
-# Kit-seeded delivery workflows (+ legacy name for purge after retire).
+# Workflows launchpad seeds or generates.
 _SEEDED_WORKFLOW_NAMES: tuple[str, ...] = (
     "ci.yml",
     "policy-branch-name.yml",
-    "board-seed-gate.yml",
+    "policy-merge-source.yml",
 )
 
 
@@ -188,7 +188,7 @@ def run_reset_harness(
     mode = "apply" if apply else "dry-run"
     print(f"reset-harness  →  {h.org}/{target}  [profile: {profile_name}]  ({mode})")
     if include_seeded_workflows:
-        print("  include: seeded workflows allowlist (ci, policy-branch-name, legacy board-seed-gate)")
+        print("  include: seeded workflows allowlist (ci, policy-branch-name, policy-merge-source)")
     if not repo_path.is_dir():
         print(f"ERROR: local clone not found at {repo_path}", file=sys.stderr)
         return 1
