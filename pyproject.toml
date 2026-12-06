@@ -35,4 +35,5 @@ launchpad = [
   "templates/*",
   "templates/**/*",
   "decisions/*.yaml",
+  "contract/*.json",
 ]

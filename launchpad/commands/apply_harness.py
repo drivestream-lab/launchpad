@@ -47,8 +47,9 @@ from launchpad.schema.harness import HarnessProfile, load_harness
 from launchpad.schema.governance import load_governance
 from launchpad.ui import print_next_box
 from launchpad.v3.folders import role_from_profile
-from launchpad.v3.reviewers import ReviewersError
-from launchpad.v3.scaffold import seed_governed_repo
+from launchpad.v3.reviewers import ReviewersError, bind_reviewers, parse_reviewers
+from launchpad.v3.scaffold import REVIEWERS_TEMPLATE, seed_governed_repo
+from launchpad.v3.team_check import check_reviewer_teams
 
 
 def _find_config(config_dir: Path, pattern: str) -> Path | None:
@@ -518,9 +519,21 @@ def _seed_v3_governed(
     delivery_roles: dict[str, str] | None = None,
     known_teams: set[str] | None = None,
     pin_ref: str | None = None,
+    team_checker=None,
 ) -> None:
     if delivery_contract != _V3_CONTRACT:
         return
+    if team_checker is not None:
+        entries = parse_reviewers(bind_reviewers(
+            REVIEWERS_TEMPLATE.read_text(encoding="utf-8"), org=org,
+            delivery_roles=delivery_roles or {}, known_teams=known_teams))
+        problems = team_checker(entries)
+        if problems:
+            lines = "\n".join(f"    {p}" for p in problems)
+            if apply:
+                raise ReviewersError(
+                    "reviewer teams are not ready on GitHub — REVIEWERS / CODEOWNERS not written:\n" + lines)
+            print("  WARN: reviewer teams are not ready on GitHub (apply will refuse):\n" + lines)
     planned = seed_governed_repo(
         repo_path,
         role=role,
@@ -536,6 +549,17 @@ def _seed_v3_governed(
     for key, rel in planned.items():
         prefix = "    [dry-run] " if not apply else "  ✔  "
         print(f"{prefix}v3 {key}  →  {rel}")
+
+
+def _github_team_checker(org: str, repo: str):
+    """Check blocking reviewer teams against GitHub (Mandate L1); no token is a problem, not a pass."""
+    def check(entries) -> list[str]:
+        if not (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")):
+            return ["GITHUB_TOKEN is not set — launchpad cannot check the reviewer teams on GitHub"]
+        from launchpad.github_client import GitHubClient
+        with GitHubClient(dry_run=False) as client:
+            return check_reviewer_teams(client, org, repo, entries)
+    return check
 
 
 def _seed_gitignore_harness(repo_path: Path, *, apply: bool) -> None:
@@ -794,6 +818,7 @@ def _apply_harness_to_repo(
                 delivery_roles=delivery_roles,
                 known_teams=known_teams,
                 pin_ref=agent_skills_ref or None,
+                team_checker=_github_team_checker(org, target),
             )
         except ReviewersError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
@@ -943,6 +968,7 @@ def _apply_harness_to_repo(
             delivery_roles=delivery_roles,
             known_teams=known_teams,
             pin_ref=agent_skills_ref or None,
+            team_checker=_github_team_checker(org, target),
         )
     except (ReviewersError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

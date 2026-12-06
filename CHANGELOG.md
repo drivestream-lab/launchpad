@@ -13,6 +13,26 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Added — launchpad reads the delivery model from the pinned contract (rc.7 L0)
+
+- `launchpad/contract/delivery-contract.lock.json`: the prayog-skills lock,
+  shipped inside launchpad for steps that run before any repo carries the
+  submodule (onboarding interview, init-client). `scripts/sync_contract_lock.py
+  REF` copies it at a pin bump and records `lock_ref`, `lock_commit`,
+  `lock_sha256` in the pin decision; prove checks the shipped lock against it.
+- `launchpad/v3/contract.py`: one loader — the pinned submodule's lock when a
+  repo has it, the shipped lock otherwise; refuses an older lock by name.
+
+### Fixed — reviewer teams fail loudly (rc.7 L1, Mandate request)
+
+- `apply-harness` checks every blocking reviewer team on GitHub before it
+  writes REVIEWERS / CODEOWNERS: the team exists, has members and can write to
+  the repo. Dry run warns; `--apply` refuses and names each path and fix. No
+  token is a problem, not a pass.
+- `status` re-checks the teams and GitHub's CODEOWNERS errors on the
+  integration branch (new "Reviewer teams" section).
+
+
 _(empty)_
 
 ## [0.5.40-rc.6] — 2026-12-04

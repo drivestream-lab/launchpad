@@ -77,11 +77,12 @@ class GitHubClient:
             return "dry-run"
         return self.rest("GET", "/user")["login"]
 
-    def _request(self, method: str, path: str, *, json_body: dict | None = None, params: dict | None = None) -> httpx.Response:
+    def _request(self, method: str, path: str, *, json_body: dict | None = None, params: dict | None = None,
+                 headers: dict | None = None) -> httpx.Response:
         last_exc: Exception | None = None
         for attempt in range(_api_retries()):
             try:
-                return self._rest.request(method, path, json=json_body, params=params)
+                return self._rest.request(method, path, json=json_body, params=params, headers=headers)
             except _TRANSIENT_EXC as exc:
                 last_exc = exc
                 if attempt + 1 >= _api_retries():
@@ -98,6 +99,7 @@ class GitHubClient:
         *,
         json_body: dict | None = None,
         params: dict | None = None,
+        headers: dict | None = None,
     ) -> Any:
         path = path if path.startswith("/") else f"/{path}"
         if self.dry_run and method != "GET":
@@ -105,7 +107,7 @@ class GitHubClient:
             return {}
         last_error: GitHubError | None = None
         for attempt in range(_api_retries()):
-            r = self._request(method, path, json_body=json_body, params=params)
+            r = self._request(method, path, json_body=json_body, params=params, headers=headers)
             if r.status_code == 204:
                 return {}
             if r.status_code in _TRANSIENT_HTTP and attempt + 1 < _api_retries():

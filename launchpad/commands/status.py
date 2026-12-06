@@ -613,6 +613,32 @@ def run_status(
         )
 
 
+def _print_reviewer_teams_check(repo_path: Path, org: str, repo: str, policy: dict) -> bool:
+    """Blocking reviewer teams exist, have members and write access; CODEOWNERS has no errors on GitHub."""
+    from launchpad.v3.reviewers import ReviewersError, parse_reviewers
+    from launchpad.v3.team_check import check_reviewer_teams, codeowners_errors
+
+    _section("Reviewer teams")
+    if not (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")):
+        print("  [!] not checked  (GITHUB_TOKEN not set)")
+        return True
+    try:
+        entries = parse_reviewers((repo_path / "REVIEWERS").read_text(encoding="utf-8"))
+    except ReviewersError as exc:
+        print(f"  [✗] REVIEWERS  ({exc})")
+        return True
+    from launchpad.github_client import GitHubClient
+    with GitHubClient(dry_run=False) as client:
+        problems = check_reviewer_teams(client, org, repo, entries)
+        problems += codeowners_errors(client, org, repo, str(policy.get("integration_branch") or "develop"))
+    if not problems:
+        print("  [✔] every blocking team exists, has members and can write; CODEOWNERS has no errors")
+        return False
+    for p in problems:
+        print(f"  [✗] {p}")
+    return True
+
+
 def _run_status(
     report: CommandReport,
     *,
@@ -854,6 +880,9 @@ def _run_status(
             ):
                 drift_detected = True
                 gate_drift = True
+    if clone_ok and (repo_path / "REVIEWERS").is_file():
+        if _print_reviewer_teams_check(repo_path, org, target, (gov.policy if gov else {}) or {}):
+            drift_detected = True
     if meta:
         if h:
             _print_governance_pins(h)
