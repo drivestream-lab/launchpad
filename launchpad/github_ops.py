@@ -164,13 +164,17 @@ def team_repo_permission(
         data = client.rest(
             "GET",
             f"/orgs/{org}/teams/{team_slug}/repos/{org}/{repo}",
+            headers={"Accept": "application/vnd.github.v3.repo+json"},
         )
     except GitHubError as exc:
         if exc.status == 404:
             return None
         raise
-    permission = data.get("permission")
-    return str(permission) if permission else "pull"
+    role = data.get("role_name") or data.get("permission")
+    if role:
+        return str(role)
+    perms = data.get("permissions") or {}
+    return next((k for k in ("admin", "maintain", "push", "triage", "pull") if perms.get(k)), "pull")
 
 
 # ── Delivery labels ───────────────────────────────────────────────────────────
@@ -559,6 +563,17 @@ def ensure_merge_commit_only(client: GitHubClient, org: str, repo: str) -> None:
         },
     )
     print(f"  ✔  merge-commit-only: {org}/{repo}")
+
+
+def delete_ruleset_named(client: GitHubClient, org: str, repo: str, name: str) -> bool:
+    """Delete the repo ruleset with this name, if any. True when one was deleted."""
+    listed = client.rest("GET", f"/repos/{org}/{repo}/rulesets")
+    for item in listed if isinstance(listed, list) else []:
+        if isinstance(item, dict) and str(item.get("name") or "") == name:
+            client.rest("DELETE", f"/repos/{org}/{repo}/rulesets/{item.get('id')}")
+            print(f"  ✔  removed ruleset {name!r} (replaced by one ruleset per branch role)")
+            return True
+    return False
 
 
 def ensure_ruleset(

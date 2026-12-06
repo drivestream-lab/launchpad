@@ -36,8 +36,14 @@ KIND = "GovernanceConfig"
 
 _VALID_PRIVACY = {"closed", "secret"}
 _VALID_VISIBILITY = {"private", "public", "internal"}
-_VALID_ROLES = {"meta", "service", "frontend", "infra"}
-_VALID_PROFILES = {"mandate", "github"}
+def _contract_vocab(key: str) -> set[str]:
+    """Repo roles / enforcement profiles from the pinned contract lock shipped with launchpad."""
+    from launchpad.v3.contract import load_lock
+    return set(load_lock()[key])
+
+
+_VALID_ROLES = _contract_vocab("repo_roles")
+_VALID_PROFILES = _contract_vocab("enforcement_profiles")
 
 
 class TeamEntry:

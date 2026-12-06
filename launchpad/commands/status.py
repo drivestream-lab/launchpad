@@ -639,6 +639,56 @@ def _print_reviewer_teams_check(repo_path: Path, org: str, repo: str, policy: di
     return True
 
 
+def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h) -> bool:
+    """What the contract needs on GitHub and locally: rulesets per branch role, Issues,
+    every decider bound to a declared team that exists, nothing uncommitted or unpushed."""
+    import subprocess
+    from launchpad.v3.contract import load_lock
+    from launchpad.v3.policies import branch_names
+    from launchpad.v3.ruleset import RULESET_NAME
+    from launchpad.v3.team_check import team_problems
+
+    _section("GitHub governance")
+    problems: list[str] = []
+    lock = load_lock(repo_path / "prayog-skills")
+    declared = set(gov.team_names)
+    for decider in lock["deciders"]:
+        team = (h.delivery_roles or {}).get(decider, "")
+        if not team:
+            problems.append(f"delivery_roles has no team for {decider}")
+        elif team not in declared:
+            problems.append(f"{decider} → {team}: not declared in governance teams")
+    if os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"):
+        from launchpad.github_client import GitHubClient, GitHubError
+        with GitHubClient(dry_run=False) as client:
+            for team in sorted({t for t in (h.delivery_roles or {}).values() if t in declared}):
+                problems += [p for p in team_problems(client, org, repo, team) if "does not exist" in p]
+            info = client.rest("GET", f"/repos/{org}/{repo}") or {}
+            if not info.get("has_issues", True):
+                problems.append("Issues are disabled — the board's tickets need them (repo settings → Issues)")
+            try:
+                have = {r.get("name") for r in client.rest("GET", f"/repos/{org}/{repo}/rulesets") or []}
+                for role, branch in branch_names(lock, gov.policy).items():
+                    if f"{RULESET_NAME}-{role}" not in have:
+                        problems.append(f"no ruleset for the {role} branch ({branch}) — launchpad apply-rulesets --apply")
+            except GitHubError as exc:
+                problems.append(f"rulesets unavailable ({exc.status}) — GitHub Free enforces rulesets only on public repos")
+    else:
+        problems.append("not checked on GitHub (GITHUB_TOKEN not set)")
+    dirty = subprocess.run(["git", "status", "--porcelain"], cwd=repo_path, capture_output=True, text=True).stdout
+    if dirty.strip():
+        problems.append(f"uncommitted changes in the clone ({len(dirty.splitlines())} paths) — commit and push them")
+    ahead = subprocess.run(["git", "rev-list", "--count", "@{u}..HEAD"], cwd=repo_path, capture_output=True, text=True)
+    if ahead.returncode == 0 and ahead.stdout.strip() not in ("", "0"):
+        problems.append(f"{ahead.stdout.strip()} local commit(s) not pushed")
+    if not problems:
+        print("  [✔] deciders bound to existing teams, a ruleset per branch role, Issues on, clone clean")
+        return False
+    for prob in problems:
+        print(f"  [✗] {prob}")
+    return True
+
+
 def _run_status(
     report: CommandReport,
     *,
@@ -882,6 +932,9 @@ def _run_status(
                 gate_drift = True
     if clone_ok and (repo_path / "REVIEWERS").is_file():
         if _print_reviewer_teams_check(repo_path, org, target, (gov.policy if gov else {}) or {}):
+            drift_detected = True
+    if clone_ok and h and h.delivery_contract and gov:
+        if _print_github_governance_check(repo_path, org, target, gov, h):
             drift_detected = True
     if meta:
         if h:

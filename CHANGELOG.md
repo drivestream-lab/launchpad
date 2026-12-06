@@ -13,6 +13,25 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Fixed — status, per-role rulesets and the last hardcoded facts (F04–F07, F10, F11, F21)
+
+- **Rulesets per branch role** (`sdd-governed-integration`, `sdd-governed-release`)
+  on the programme's branch names from governance, each requiring its role's
+  policy check (contract `role_checks`) plus the profile's checks;
+  `apply-rulesets` replaces the old combined `sdd-governed` ruleset. Renaming
+  the integration branch moves the ruleset with it.
+- **status** gains a "GitHub governance" section: every decider bound to a
+  declared, existing team; a ruleset per branch role (or the plan's 403);
+  Issues enabled; nothing uncommitted or unpushed in the clone.
+- **PR template** carries no delivery facts (it pointed at v2 merges and board
+  fields); the body comes from the artifact through `/open-pr`.
+- Team permission is read with the repo media type (`write`, not `pull`).
+- **Repo roles and enforcement profiles** come from the contract lock; a repo's
+  role is its governance `role` (required) — the hardcoded stack→role map is
+  gone. The interview writes `role: meta`.
+- Dead code removed: `v3/labels.py`, `templates/INIT-PRD-outline.md`.
+
+
 ### Fixed — onboarding blockers from the hello_kallu gate (F01–F03, F08, F09, F12–F14, F16, F27, F28)
 
 - **Preflight** (`launchpad/preflight.py`): `doctor` and `init-client` check the

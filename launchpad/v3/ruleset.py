@@ -98,8 +98,11 @@ def github_ruleset_body(
     *,
     name: str = RULESET_NAME,
     check_apps: dict[str, int] | None = None,
+    refs: list[str] | None = None,
+    extra_checks: list[str] | None = None,
+    lock: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    payload = ruleset_payload(profile)
+    payload = ruleset_payload(profile, lock)
     pull_request: dict[str, Any] = {
         "required_approving_review_count": int(payload.get("required_approvals") or 0),
         "dismiss_stale_reviews_on_push": bool(payload.get("dismiss_stale_reviews")),
@@ -113,7 +116,8 @@ def github_ruleset_body(
         {"type": "non_fast_forward"},
         {"type": "pull_request", "parameters": pull_request},
     ]
-    checks = [str(item) for item in (payload.get("required_status_checks") or []) if str(item)]
+    checks = [str(item) for item in list(extra_checks or []) + list(payload.get("required_status_checks") or [])
+              if str(item)]
     apps = check_apps or {}
     if checks:
         required: list[dict[str, Any]] = []
@@ -139,9 +143,27 @@ def github_ruleset_body(
         "bypass_actors": [],
         "conditions": {
             "ref_name": {
-                "include": ["refs/heads/main", "refs/heads/develop"],
+                "include": [f"refs/heads/{r}" for r in (refs or ["main", "develop"])],
                 "exclude": [],
             }
         },
         "rules": rules,
     }
+
+
+def github_rulesets(
+    profile: str,
+    branch_names: dict[str, str],
+    *,
+    check_apps: dict[str, int] | None = None,
+    lock: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """One ruleset per contract branch role, on the programme's branch for it, with the
+    role's required checks (contract role_checks) on top of the profile's."""
+    if lock is None:
+        from launchpad.v3.contract import load_lock
+        lock = load_lock()
+    role_checks = (lock["rulesets"].get("common") or {}).get("role_checks") or {}
+    return [github_ruleset_body(profile, name=f"{RULESET_NAME}-{role}", check_apps=check_apps,
+                                refs=[branch], extra_checks=list(role_checks.get(role) or []), lock=lock)
+            for role, branch in branch_names.items()]

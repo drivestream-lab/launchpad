@@ -46,7 +46,6 @@ from launchpad.schema import SchemaError
 from launchpad.schema.harness import HarnessProfile, load_harness
 from launchpad.schema.governance import load_governance
 from launchpad.ui import print_next_box
-from launchpad.v3.folders import role_from_profile
 from launchpad.v3.contract import load_lock
 from launchpad.v3.reviewers import ReviewersError, parse_reviewers, render_reviewers
 from launchpad.v3.scaffold import seed_governed_repo
@@ -840,7 +839,7 @@ def _apply_harness_to_repo(
                 repo_path,
                 delivery_contract=delivery_contract,
                 profile_name=profile_name,
-                role=repo_role or role_from_profile(profile_name),
+                role=repo_role,
                 labels=v3_labels,
                 enforcement_profile=enforcement_profile,
                 apply=False,
@@ -997,7 +996,7 @@ def _apply_harness_to_repo(
             repo_path,
             delivery_contract=delivery_contract,
             profile_name=profile_name,
-            role=repo_role or role_from_profile(profile_name),
+            role=repo_role,
             labels=v3_labels,
             enforcement_profile=enforcement_profile,
             apply=True,
@@ -1137,7 +1136,9 @@ def _run_apply_harness(
             return done(1, f"local clone not found at {repo_path}")
 
     entry = gov.repos.get(target)
-    repo_role = (entry.role if entry and entry.role else role_from_profile(profile_name))
+    repo_role = entry.role if entry else ""
+    if h.delivery_contract and not repo_role:
+        return done(1, f"governance repos.{target} has no role — set role: <one of the contract's repo_roles>")
     result = _apply_harness_to_repo(
         repo_path,
         profile,

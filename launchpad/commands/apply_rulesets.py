@@ -12,7 +12,9 @@ from launchpad.schema import SchemaError
 from launchpad.schema.governance import load_governance
 from launchpad.schema.programme import load_programme
 from launchpad.ui import print_next_box
-from launchpad.v3.ruleset import github_ruleset_body, require_mandate_check_app
+from launchpad.v3.contract import load_lock
+from launchpad.v3.policies import branch_names
+from launchpad.v3.ruleset import RULESET_NAME, github_rulesets, require_mandate_check_app
 
 
 def _find_config(config_dir: Path, pattern: str) -> Path | None:
@@ -65,13 +67,15 @@ def run_apply_rulesets(
     except ValueError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
-    body = github_ruleset_body(profile, check_apps=governance.status_check_apps)
+    lock = load_lock()
+    names = branch_names(lock, governance.policy)
+    bodies = github_rulesets(profile, names, check_apps=governance.status_check_apps, lock=lock)
     print(f"apply-rulesets  →  {governance.org}/{target}  [profile: {profile}]")
-    merge_methods = ["merge"]
-    for rule in body.get("rules") or []:
-        if rule.get("type") == "pull_request":
-            merge_methods = list((rule.get("parameters") or {}).get("allowed_merge_methods") or [])
-    print(f"  merge methods: {merge_methods}")
+    for body in bodies:
+        refs = body["conditions"]["ref_name"]["include"]
+        checks = [c["context"] for r in body["rules"] if r["type"] == "required_status_checks"
+                  for c in r["parameters"]["required_status_checks"]]
+        print(f"  {body['name']}: {', '.join(refs)}  checks: {', '.join(checks) or 'none'}")
 
     try:
         resolve_programme_workspace(
@@ -86,7 +90,9 @@ def run_apply_rulesets(
     try:
         with GitHubForgeProvider(dry_run=not apply) as forge:
             forge.ensure_merge_commit_only(governance.org, target)
-            forge.ensure_ruleset(governance.org, target, body)
+            forge.delete_ruleset_named(governance.org, target, RULESET_NAME)
+            for body in bodies:
+                forge.ensure_ruleset(governance.org, target, body)
     except GitHubError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
