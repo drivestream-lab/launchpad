@@ -504,16 +504,17 @@ def _print_delivery_gates_check(
     delivery_roles: dict[str, str],
     org: str,
     repo: str,
+    gov: Any = None,
 ) -> bool:
-    """Print contract label and review-role readiness. Returns drift."""
+    """Print contract label and gate-decider team readiness. Returns drift."""
     submodule_root = repo_path / PRAYOG_SKILLS_SUBMODULE_REL
     try:
-        labels, review_roles = resolve_gate_resources(submodule_root, profile_name)
+        labels, gate_deciders = resolve_gate_resources(submodule_root, profile_name, gov)
     except HarnessResolveError as exc:
         _section("Delivery gates")
         print(f"  [✗] {exc}")
         return True
-    if not labels and not review_roles:
+    if not labels and not gate_deciders:
         return False
 
     _section("Delivery gates")
@@ -532,10 +533,11 @@ def _print_delivery_gates_check(
                 print(f"  [{'✔' if ok else '✗'}] label: {expected['name']}")
                 drift = drift or not ok
 
-            for gate, role in review_roles.items():
+            for gate, role in ((g, d) for g, ds in gate_deciders.items() for d in ds):
                 team = delivery_roles.get(role, "")
                 if not team:
-                    print(f"  [✗] {gate}: no team mapped for role {role!r}")
+                    print(f"  [✗] {gate}: decider {role!r} has no team — map it under delivery_roles "
+                          f"in harness-{org}.yaml")
                     drift = True
                     continue
                 permission = github_ops.team_repo_permission(client, org, repo, team)
@@ -1056,6 +1058,7 @@ def _run_status(
                 h.delivery_roles,
                 org,
                 target,
+                gov,
             ):
                 drift_detected = True
                 gate_drift = True

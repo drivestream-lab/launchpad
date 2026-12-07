@@ -204,22 +204,3 @@ github:
         Wave tip human-approved at wave-acceptance (smoke or P15 N/A);
         not a merge signal
       profiles: [app]
-  review_roles:
-    prd-impact-acceptance:
-      role: engineering-gate
-      profiles: [meta-pm]
-    coding-readiness:
-      role: engineering-gate
-      profiles: [app]
-    wave-acceptance:
-      role: engineering-gate
-      profiles: [app]
-    wave-signoff:
-      role: engineering-gate
-      profiles: [app]
-    initiative-closure-signoff-app:
-      role: engineering-gate
-      profiles: [app]
-    initiative-closure-signoff-meta:
-      role: engineering-gate
-      profiles: [meta-pm]

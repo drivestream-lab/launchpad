@@ -6,7 +6,7 @@ Public commands:
   apply-scaffold      Cookiecutter scaffold from scaffold-<org>.yaml
   apply-harness       Pin constitution + seed agent skills from harness-<org>.yaml
   reset-harness       Clear local harness materialization before remount
-  apply-gates         Provision delivery labels + validate review-role bindings
+  apply-gates         Create the contract labels + check each gate decider team
   apply-rulesets      Apply the recorded github/mandate ruleset (merge-commit-only)
   board-bind          Resolve programme engineering board from governance config
   apply-forge-templates  Seed issue forms + PR template from kit + governance
@@ -394,7 +394,7 @@ def build_parser() -> argparse.ArgumentParser:
     # ── apply-gates ──────────────────────────────────────────────────────────
     p = sub.add_parser(
         "apply-gates",
-        help="Provision delivery labels and validate review-role bindings",
+        help="Create the contract labels and check each gate decider team on the repo",
     )
     _add_scope_flags(p)
     _add_apply_flags(p)

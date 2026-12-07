@@ -92,7 +92,7 @@ All apply commands default to **`--dry-run`**. Pass **`--apply`** to execute.
 | `init-client` | Teams, repo, gitflow, project board | `--meta` or `--repo <name>` |
 | `apply-scaffold` | Cookiecutter from scaffold YAML | `--meta` or `--repo <name>` |
 | `apply-harness` | Pin rules + prayog submodules, AGENTS.md, CLAUDE.md, symlinks | `--meta` or `--repo <name>` |
-| `apply-gates` | v3 labels + REVIEWERS | `--meta` or `--repo <name>` |
+| `apply-gates` | Contract labels (from the lock) + a check that each gate decider (`gates.<g>.decider`) maps to a team with access | `--meta` or `--repo <name>` |
 | `apply-rulesets` | Upsert `sdd-governed-<role>` rulesets from the contract + governance required_checks | `--meta` or `--repo <name>` |
 | `reset-harness` | Clear local harness materialization (hubs, pin, AGENTS block) | `--meta` or `--repo <name>` |
 | `apply-forge-templates` | Issue forms + PR template | `--meta` or `--repo <name>` |
