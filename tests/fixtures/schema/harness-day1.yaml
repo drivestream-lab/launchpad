@@ -2,6 +2,7 @@ apiVersion: launchpad/v1
 kind: HarnessConfig
 org: apex-common
 delivery_contract: sdd-delivery/v3
+channel: pre-release
 delivery_roles:
   intent-decider: pe-team
   design-decider: pe-team

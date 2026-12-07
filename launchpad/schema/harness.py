@@ -14,6 +14,9 @@ Fields
 ------
 org             Must match programme.yaml org.
 delivery_contract Required: sdd-delivery/v3.
+channel         Optional: stable (default) | pre-release. A stable programme pins
+                release tags only (vX.Y.Z); pre-release opts into rc tags and
+                branches. launchpad refuses an rc pin on the stable channel.
 delivery_roles Optional portable delivery role → tenant team slug mapping.
 profiles        Map of stack name → HarnessProfile.
   constitution  Optional. Omit for repos that need no .cursor/rules submodule.
@@ -227,6 +230,7 @@ class HarnessSchema:
         self._path = path
         self.org: str = ""
         self.delivery_contract: str = ""
+        self.channel: str = ""
         self.delivery_roles: dict[str, str] = {}
         self.profiles: dict[str, HarnessProfile] = {}
         self.repos: dict[str, str] = {}
@@ -251,6 +255,15 @@ class HarnessSchema:
                 path=p,
                 hint="set delivery_contract: sdd-delivery/v3 in this file; a v2 programme stays on launchpad v0.5.38",
             )
+        from launchpad.v3.pin import CHANNELS, DEFAULT_CHANNEL
+        channel = str(raw.get("channel") or DEFAULT_CHANNEL).strip()
+        if channel not in CHANNELS:
+            raise SchemaError(
+                f"channel must be one of {', '.join(CHANNELS)} (got {channel!r})",
+                path=p,
+                hint="set channel: stable (release tags only) or channel: pre-release (rc tags and branches)",
+            )
+        self.channel = channel
         roles_raw = raw.get("delivery_roles") or {}
         if not isinstance(roles_raw, dict):
             raise SchemaError("delivery_roles must be a mapping", path=p)

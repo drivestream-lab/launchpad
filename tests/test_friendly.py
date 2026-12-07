@@ -218,11 +218,26 @@ def test_a_pin_is_a_tag_or_a_branch(monkeypatch) -> None:
     from launchpad.v3 import pin
 
     monkeypatch.setattr(pin, "supported_pin", lambda: "v9.9.9")
-    for bad in ("latest", "f6e912657b56c2e7da8d8581f0710ab5a52ebdc9", "f6e9126"):
-        msg = pin_ref_problem("o", "prayog-skills", bad)
-        assert msg and "v9.9.9" in msg, bad
-    for ok in ("v3.0.0-rc.7", "some-branch"):
-        assert pin_ref_problem("o", "prayog-skills", ok) == ""
+    for channel in pin.CHANNELS:
+        for bad in ("latest", "f6e912657b56c2e7da8d8581f0710ab5a52ebdc9", "f6e9126"):
+            msg = pin_ref_problem("o", "prayog-skills", bad, channel=channel)
+            assert msg and "v9.9.9" in msg and _has_fix(msg), bad
+    for ok in ("v3.0.0-rc.7", "some-branch", "v3.0.0"):
+        assert pin_ref_problem("o", "prayog-skills", ok, channel="pre-release") == ""
+
+
+@pytest.mark.parametrize("carried", ["v9.9.9", "v9.9.9-rc.2"])
+def test_a_stable_programme_refuses_an_rc_and_names_the_fix(monkeypatch, carried) -> None:
+    """#131: ref v3.0.0-rc.8 with channel: stable is refused; the refusal says how to fix it."""
+    from launchpad.harness.skills_ref import pin_ref_problem
+    from launchpad.v3 import pin
+
+    monkeypatch.setattr(pin, "supported_pin", lambda: carried)
+    for rc in ("v3.0.0-rc.8", "some-branch"):
+        msg = pin_ref_problem("o", "prayog-skills", rc, channel="stable")
+        assert "channel is stable" in msg and "channel: pre-release" in msg and _has_fix(msg), msg
+        assert (f"stable release {carried}" in msg) == (carried == "v9.9.9"), msg
+    assert pin_ref_problem("o", "prayog-skills", "v3.0.0", channel="stable") == ""
 
 
 def test_launchpad_code_names_no_prayog_branch() -> None:

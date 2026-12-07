@@ -38,8 +38,9 @@ def test_hex_like_logins_stay_strings() -> None:
 
 def test_render_harness_is_v3_and_pinned() -> None:
     raw = yaml.safe_load(_render_harness("acme", contract="sdd-delivery/v3", delivery_roles=ROLES,
-                                         ref="v3.0.0-rc.7", meta_repo="acme-meta"))
+                                         ref="v3.0.0-rc.7", meta_repo="acme-meta", channel="pre-release"))
     assert raw["delivery_contract"] == "sdd-delivery/v3"
+    assert raw["channel"] == "pre-release"
     assert raw["delivery_roles"] == ROLES
     assert raw["profiles"]["meta-pm"]["skills"][0]["ref"] == "v3.0.0-rc.7"
     assert raw["repos"] == {"acme-meta": "meta-pm"}
@@ -60,7 +61,8 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
             "",  # slug: accept the derived demo-prog
             "demo-org",  # org
             str(tmp_path / "ws"),  # workspace
-            "contract-v3",  # prayog ref
+            "beta", "pre-release",  # channel (a bad answer first)
+            "a-branch",  # prayog ref: a branch, allowed on the pre-release channel
             "", "", "", "",  # one team per decider: accept the defaults
             "gitlab", "github",  # enforcement profile (a bad answer first)
             "",  # visibility: accept public
@@ -82,7 +84,8 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
     assert harness["delivery_contract"] == "sdd-delivery/v3"
     assert set(harness["delivery_roles"]) == set(deciders(load_lock()))
     assert harness["delivery_roles"]["intent-decider"] == "demo-prog-intent"
-    assert harness["profiles"]["meta-pm"]["skills"][0]["ref"] == "contract-v3"
+    assert harness["profiles"]["meta-pm"]["skills"][0]["ref"] == "a-branch"
+    assert harness["channel"] == "pre-release"
     members = {t["name"]: t["members"] for t in gov["teams"]}
     assert members["demo-prog-intent"] == ["ana"] and members["demo-prog-design"] == ["raj", "lee"]
     assert "Not GitHub logins" in out.getvalue()
@@ -94,10 +97,28 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
 
 
 def test_resolve_skills_ref_passthrough() -> None:
-    assert resolve_skills_ref("drivestream-lab", "prayog-skills", "v0.4.3") == "v0.4.3"
+    assert resolve_skills_ref("drivestream-lab", "prayog-skills", "v0.4.3", channel="stable") == "v0.4.3"
 
 
 def test_resolve_skills_ref_refuses_latest() -> None:
     for token in ("latest", "LATEST"):
         with pytest.raises(SkillsRefResolveError, match="floating pin"):
-            resolve_skills_ref("drivestream-lab", "prayog-skills", token)
+            resolve_skills_ref("drivestream-lab", "prayog-skills", token, channel="pre-release")
+
+
+def test_a_stable_interview_refuses_an_rc_and_names_the_fix(tmp_path, monkeypatch) -> None:
+    from launchpad.v3 import pin
+
+    monkeypatch.setattr(pin, "supported_pin", lambda: "v9.9.9")
+    answers = iter(["demo", "", "demo-org", str(tmp_path / "ws"),
+                    "",  # channel: accept stable (this build carries a stable release)
+                    "v9.9.9-rc.1", "",  # an rc is refused; then accept the stable default
+                    "", "", "", "", "github", "", "ana", "raj", "raj", "raj"])
+    out = StringIO()
+    monkeypatch.setattr("launchpad.onboarding.interview.CLIENTS_FILE", tmp_path / "clients.yaml")
+    monkeypatch.setattr("launchpad.onboarding.interview.CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("launchpad.onboarding.interview.ENV_D_DIR", tmp_path / "env.d")
+    run_interview(input_fn=lambda prompt: next(answers), out=out)
+    harness = yaml.safe_load((tmp_path / "ws" / "demo-meta" / "config" / "harness-demo-org.yaml").read_text())
+    assert harness["channel"] == "stable" and harness["profiles"]["meta-pm"]["skills"][0]["ref"] == "v9.9.9"
+    assert "channel is stable — set skills[].ref to the stable release v9.9.9" in out.getvalue()

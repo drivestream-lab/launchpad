@@ -67,11 +67,13 @@ def _resolve_kit_template(filename: str) -> Path | None:
 
 def _resolve_profile_skill_refs(
     profile: HarnessProfile,
+    *,
+    channel: str,
 ) -> list[tuple[Any, str]]:
-    """Return (skill, ref) pairs as pinned; a floating ``latest`` is refused."""
+    """Return (skill, ref) pairs as pinned; a ref that is not a valid pin on the channel is refused."""
     resolved: list[tuple[Any, str]] = []
     for skill in profile.skills:
-        concrete = resolve_skills_ref(skill.org, skill.repo, skill.ref or "HEAD")
+        concrete = resolve_skills_ref(skill.org, skill.repo, skill.ref or "HEAD", channel=channel)
         resolved.append((skill, concrete))
     return resolved
 
@@ -675,6 +677,7 @@ def _apply_harness_to_repo(
     delivery_roles: dict[str, str] | None = None,
     known_teams: set[str] | None = None,
     branch_policy: dict | None = None,
+    channel: str,
 ) -> int:
     prayog_submodule = repo_path / PRAYOG_SKILLS_SUBMODULE_REL
     skill_names: list[str] = []
@@ -682,9 +685,12 @@ def _apply_harness_to_repo(
     lane_key = lane_key_for_profile(profile_name)
 
     try:
-        skill_pins = _resolve_profile_skill_refs(profile)
+        skill_pins = _resolve_profile_skill_refs(profile, channel=channel)
     except SkillsRefResolveError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
+        print(f"ERROR: {exc} — nothing was changed.", file=sys.stderr)
+        flag = "--meta" if target == meta_repo else f"--repo {target}"
+        print_next_box([f"fix the prayog-skills ref or channel in config/harness-{org}.yaml as above, then: "
+                        f"launchpad apply-harness {flag}"])
         return 1
     agent_skills_ref = skill_pins[0][1] if skill_pins else ""
 
@@ -1134,6 +1140,7 @@ def _run_apply_harness(
             delivery_roles=h.delivery_roles,
             known_teams=set(gov.team_names),
             branch_policy=gov.policy,
+            channel=h.channel,
         )
     finally:
         _v3c._OVERRIDE = None

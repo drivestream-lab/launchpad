@@ -4,6 +4,7 @@ org: drivestream-lab
 
 # Recorded pin (#96). Tag cut is KD after this wave.
 delivery_contract: sdd-delivery/v3
+channel: pre-release
 delivery_roles:
   intent-decider: platform-engineer
   design-decider: platform-engineer

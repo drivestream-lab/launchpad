@@ -18,6 +18,12 @@ _REPO_DECISION = (
 )
 PIN_DECISION = _PACKAGE_DECISION
 _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+_RELEASE_RE = re.compile(r"^v\d+\.\d+\.\d+$")
+
+# The programme's channel (harness-<org>.yaml `channel:`): stable programmes pin release tags only;
+# pre-release programmes opt into rc tags and branches (work in progress).
+CHANNELS = ("stable", "pre-release")
+DEFAULT_CHANNEL = "stable"
 
 
 def load_pin_decision(path: Path | None = None) -> dict[str, Any]:
@@ -80,3 +86,17 @@ def supported_pin() -> str:
     except FileNotFoundError:
         return ""
     return str(d.get("lock_ref") or d.get("ref") or "").strip()
+
+
+def is_release(ref: str) -> bool:
+    """True for a stable release tag (vX.Y.Z); an rc tag or a branch is pre-release work."""
+    return bool(_RELEASE_RE.fullmatch((ref or "").strip()))
+
+
+def channel_pin(channel: str) -> str:
+    """The ref this launchpad build recommends on a channel ("" when it pairs with none on it).
+
+    From the pin decision: a pre-release programme may take any recorded pin; a stable one only a
+    release tag."""
+    use = supported_pin()
+    return use if channel == "pre-release" or is_release(use) else ""
