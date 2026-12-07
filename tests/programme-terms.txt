@@ -8,3 +8,6 @@ hello_aloo
 hello-aloo
 hello_kallu
 hello-kallu
+ramu-kaka
+ramu_kaka
+lemon
