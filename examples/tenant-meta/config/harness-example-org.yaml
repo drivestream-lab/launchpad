@@ -1,133 +1,52 @@
 apiVersion: launchpad/v1
 kind: HarnessConfig
+
+# ─── Harness: contract pin, decider teams, constitution + skills per stack ──
+# Rename to harness-<org>.yaml. Every key: docs/SCHEMA.md (HarnessConfig).
+#   launchpad apply-harness --meta            preview
+#   launchpad apply-harness --meta --apply    execute, then land its pull request
+#
+# skills[].ref is the programme's choice: a release tag (channel: stable) or an
+# rc tag (channel: pre-release). constitution.ref is a pinned tag, never a branch.
+# Stack key == harness profile == prayog-skills profiles/<stack>.yaml.
+
+org: example-org
 delivery_contract: sdd-delivery/v3
+channel: pre-release            # this example pins an rc tag
 delivery_roles:
-  intent-decider: pe-team
+  intent-decider: pm-team
   design-decider: pe-team
   release-decider: pe-team
   housekeeping-decider: pe-team
 
-# ─── Harness: constitution + agent skills + governance templates per stack ──
-# Rename to harness-<org>.yaml (e.g. harness-apex-common.yaml).
-# Run:  launchpad apply-harness --meta --dry-run   to preview.
-#       launchpad apply-harness --meta --apply      to execute.
-# Run:  launchpad status --meta                     to verify.
-#
-# constitution.ref — must be a pinned tag (never a branch).
-# To upgrade rules: bump the ref here, then re-run apply-harness.
-#
-# skills[].ref — tenant-owned. Current kit tracks tip d3bd94e
-# (wave-acceptance; required forge_skills; no /verify). Retag when published.
-# Stack key == harness profile == prayog profiles/{stack_key}.yaml.
-#
-# owners.layout + owners.team — CODEOWNERS family (optional for known stacks;
-#   migration defaults apply). layout: none skips CODEOWNERS.
-# codeowners_template — optional file under meta config/templates/, or legacy
-#   CODEOWNERS.<stack> name (shim + deprecation WARN). Prefer owners: instead.
-# harness_pin_template — deprecated; pin is always generated (WARN if set).
-
-org: example-org
-
 profiles:
-  # ─── Meta repo profile ───────────────────────────────────────────────────
   meta-pm:
     skills:
       - repo: prayog-skills
-        ref: v0.5.4
+        ref: v3.0.0-rc.8
     skill_runtimes:
       - .agents/skills
       - .claude/skills
-    # owners defaults: team pm-team, layout meta
-    # PM authoring: /prd-think → /prd-quality (prayog profile @ ref above)
 
-  # ─── Python microservice profile ─────────────────────────────────────────
   python-backend:
     constitution:
       repo: python-services-rules
       ref: v2.1.0
     skills:
       - repo: prayog-skills
-        ref: d3bd94e
-    # owners defaults: team backend-devs, layout app_src
+        ref: v3.0.0-rc.8
 
-  # ─── Next.js frontend / BFF profile ──────────────────────────────────────
-  # nextjs-frontend:
-  #   constitution:
-  #     repo: nextjs-bff-rules
-  #     ref: v0.1.4
-  #   skills:
-  #     - repo: prayog-skills
-  #       ref: d3bd94e
-  #   # owners defaults: team frontend-devs, layout app_nextjs
-
-  # ─── Flink streaming (domain team: data-platform-devs) ───────────────────
-  # flink:
-  #   constitution:
-  #     repo: data-platform-rules   # Flink constitution repo
-  #     ref: v0.3.1
-  #   skills:
-  #     - repo: prayog-skills
-  #       ref: d3bd94e
-  #   # owners defaults: team data-platform-devs, layout flink
-
-  # ─── Edge agent ──────────────────────────────────────────────────────────
-  # edge-agent:
-  #   constitution:
-  #     repo: edge-agent-rules
-  #     ref: v0.1.0
-  #   skills:
-  #     - repo: prayog-skills
-  #       ref: d3bd94e
-  #   # owners defaults: team edge-agent-devs, layout app_src
-
-  # ─── Edge inference engine (config-only; declare owners) ─────────────────
-  # edge-inference-engine:
-  #   constitution:
-  #     repo: edge-inference-engine-rules
-  #     ref: v0.1.0
-  #   skills:
-  #     - repo: prayog-skills
-  #       ref: d3bd94e
-  #   owners:
-  #     team: edge-agent-devs
-  #     layout: app_src
-  #     extra_paths:
-  #       - /model_checkpoints/
-
-  # ─── Android / Kotlin (mobile-devs) ──────────────────────────────────────
-  # android-kotlin:
-  #   constitution:
-  #     repo: android-kotlin-rules
-  #     ref: v0.1.0
-  #   skills:
-  #     - repo: prayog-skills
-  #       ref: d3bd94e
-  #   owners:
-  #     team: mobile-devs
-  #     layout: android_kotlin
-
-  # ─── iOS / Swift (mobile-devs) ───────────────────────────────────────────
-  # ios-swift:
-  #   constitution:
-  #     repo: ios-swift-rules
-  #     ref: v0.1.0
-  #   skills:
-  #     - repo: prayog-skills
-  #       ref: d3bd94e
-  #   owners:
-  #     team: mobile-devs
-  #     layout: ios_swift
-
-  # ─── Terraform IaC profile ────────────────────────────────────────────────
   terraform-iac:
     constitution:
       repo: terraform-infra-rules
       ref: v0.1.2
     skills:
       - repo: prayog-skills
-        ref: d3bd94e
-    # owners defaults: team platform-devs, layout iac
+        ref: v3.0.0-rc.8
 
-# Per-repo harness_profile overrides (optional).
-# If absent, a repo's harness_profile defaults to its stack from governance.yaml.
+  # More stacks follow the same shape (constitution + skills), e.g.
+  # nextjs-frontend (nextjs-bff-rules), flink (data-platform-rules),
+  # edge-agent (edge-agent-rules), android-kotlin, ios-swift.
+
+# Per-repo profile overrides (optional); default is the repo's stack.
 repos: {}

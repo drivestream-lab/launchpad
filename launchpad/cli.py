@@ -1,13 +1,13 @@
 """CLI entry point for launchpad.
 
 Public commands:
-  onboard interview   4-question setup → writes 5 config YAMLs locally
+  onboard interview   Day-0 interview → writes 5 config YAMLs locally
   init-client         Day-1 / Day-N GitHub setup (teams, repos, gitflow, board)
   apply-scaffold      Cookiecutter scaffold from scaffold-<org>.yaml
-  apply-harness       Pin constitution + seed agent skills from harness-<org>.yaml
+  apply-harness       Pin contract, constitution + skills; REVIEWERS, generated policy checks
   reset-harness       Clear local harness materialization before remount
   apply-gates         Create the contract labels + check each gate decider team
-  apply-rulesets      Apply the recorded github/mandate ruleset (merge-commit-only)
+  apply-rulesets      Rulesets per branch role, declared bypass, Actions event policies
   board-bind          Resolve programme engineering board from governance config
   apply-forge-templates  Seed issue forms + PR template from kit + governance
   status              Readiness checklist + kit version + constitution drift check

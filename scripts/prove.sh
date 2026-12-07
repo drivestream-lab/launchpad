@@ -61,8 +61,8 @@ check "issue forms and board columns come from the contract" "$PYTHON" -m pytest
 check "scripts/prove_v3human.py is executable" test -x scripts/prove_v3human.py
 check "v3human config" "$PYTHON" scripts/prove_v3human.py
 check "github_ops maps done to closed" grep -q "github_issue_state" launchpad/github_ops.py
-check "docs/contract-v3.md exists" test -f docs/contract-v3.md
-check "docs/v2-to-v3.md exists" test -f docs/v2-to-v3.md
+check "docs/bootstrap.md and docs/join.md exist" test -f docs/bootstrap.md -a -f docs/join.md
+check "no v2 migration doc (greenfield v3)" test ! -e docs/v2-to-v3.md
 PIN=$("$PYTHON" -c 'from launchpad.v3.pin import PIN_REF; print(PIN_REF)')
 check "README names the pin $PIN" grep -q "$PIN" README.md
 
