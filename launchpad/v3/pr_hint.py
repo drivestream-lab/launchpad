@@ -86,5 +86,6 @@ def pr_command(repo_path: Path, paths: list[str], *, lock: dict[str, Any], integ
     item = item or f"SYNC-{_dt.date.today():%Y%m%d}"
     branch = work_branch(lock, launchpad_kind(lock), item)
     shown = " ".join(paths)
-    return (f'cd {repo_path} && git switch -c {branch} && git add {shown} && git commit -m "{message}" '
+    from launchpad.ui import shorten_path
+    return (f'cd {shorten_path(repo_path)} && git switch -c {branch} && git add {shown} && git commit -m "{message}" '
             f"&& git push -u origin {branch} && gh pr create --base {integration} --fill")

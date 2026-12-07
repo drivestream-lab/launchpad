@@ -28,22 +28,12 @@ launchpad --help      # every command and flag
 
 ## The sequence
 
-```text
-Day 0   launchpad onboard interview                    # 5 YAML files, clients.yaml, PAT stub
-        launchpad --client <id> doctor
-Day 1   launchpad --client <id> init-client    --meta --apply
-        launchpad --client <id> apply-harness  --meta --apply   # then land its pull request
-        launchpad --client <id> apply-gates    --meta --apply
-        launchpad --client <id> apply-rulesets --meta --apply
-        launchpad --client <id> apply-forge-templates --meta --apply
-        launchpad --client <id> status         --meta
-Day N   the same commands with --repo <name> (apply-scaffold first, if you scaffold)
-```
-
-Every apply command is a dry run until you pass `--apply`, takes `--meta` or
+Day 0 `launchpad onboard interview`, then `doctor`. Day 1 the meta repo, Day N
+each app repo: the commands and their order are in
+[docs/bootstrap.md](docs/bootstrap.md#3-day-1--the-meta-repo). Every apply
+command is a dry run until you pass `--apply`, takes `--meta` or
 `--repo <name>`, and ends with a NEXT box naming the next command. YAML is the
-single source of truth: no CLI argument overrides it. Why the order matters:
-[docs/bootstrap.md](docs/bootstrap.md).
+single source of truth: no CLI argument overrides it.
 
 ---
 

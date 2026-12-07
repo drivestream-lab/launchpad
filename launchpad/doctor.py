@@ -32,6 +32,16 @@ from launchpad.github_client import GitHubClient, GitHubError
 _TOKEN_PLACEHOLDER = "github_pat_REPLACE_ME"
 
 
+def same_version(pin: str, installed: str) -> bool:
+    """A .launchpad-version pin names the installed launchpad as the tag (v0.5.40-rc.8) or as the package
+    version (0.5.40rc8)."""
+    from packaging.version import InvalidVersion, Version
+    try:
+        return Version(pin.lstrip("v").replace("-rc.", "rc")) == Version(installed)
+    except InvalidVersion:
+        return pin == installed
+
+
 def pair_problems(harness, version: str) -> list[str]:
     """The launchpad build and the declared prayog-skills refs match, on the programme's channel.
 
@@ -136,13 +146,13 @@ def run(*, verbose: bool = False) -> int:
         if pin_path.is_file():
             pin = pin_path.read_text().strip()
             print(f"pinned:  {pin}")
-            if pin != __version__:
+            if not same_version(pin, __version__):
                 warnings.append(
                     f"installed v{__version__} != .launchpad-version pin '{pin}'\n"
                     f"  Update the pin or reinstall the matching version."
                 )
         elif verbose:
-            print(".launchpad-version: not pinned  (optional — add it to lock kit version)")
+            print(".launchpad-version: not pinned  (apply-harness --meta --apply writes it)")
 
         harness_matches = list((meta_path / "config").glob("harness-*.yaml"))
         if harness_matches:

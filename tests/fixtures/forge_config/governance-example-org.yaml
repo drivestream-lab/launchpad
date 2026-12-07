@@ -25,7 +25,7 @@ repos:
     description: API service
 
 policy:
-  default_branch: main
+  release_branch: main
   integration_branch: develop
 
 project_board:

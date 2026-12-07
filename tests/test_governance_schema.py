@@ -177,6 +177,17 @@ def test_status_rows_show_the_task_gate_and_flow_per_repo() -> None:
     assert warn and " — add the agent identities" in warn[0]
 
 
+def test_status_autonomy_row_shows_per_gate_overrides() -> None:
+    gov = _gov({"autonomy": {"sign": {"*": {"*": "human"}, "spec": {"*": "agent"}, "integrate": {"bug": "agent"}}}})
+    row = next(t for _, t in governance_rows(gov, "shop-api", LOCK) if t.startswith("autonomy:"))
+    assert row.startswith("autonomy: sign human (spec agent; integrate bug agent), review agent")
+
+
+def test_policy_names_integration_and_release_branches_only() -> None:
+    assert _gov(extra={"policy": {"integration_branch": "develop", "release_branch": "main"}}).policy["release_branch"] == "main"
+    _refused("policy.default_branch is not a policy key", extra={"policy": {"default_branch": "main"}})
+
+
 class _GH:
     def __init__(self, data: dict[str, object]) -> None:
         self.data = data

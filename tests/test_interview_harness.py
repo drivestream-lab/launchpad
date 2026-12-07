@@ -73,7 +73,7 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
             "label",  # wave sign-off
             "", "pytest, bandit", "",  # required checks into integration, feature, release
             "shop-agent[bot]:robot:m1", "shop-agent[bot]:app:model-x",  # agents (a bad type first)
-            "", "", "agent", "",  # autonomy: sign, review, verify (agent), accept
+            "", "", "", "agent", "",  # autonomy: same signer for every gate, sign, review, verify (agent), accept
             "",  # verifiers: none
             "",  # verify independent: true
             "",  # keep the contract's kind flows
@@ -107,6 +107,7 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
                                "verify": {"*": "agent"}, "accept": {"*": "human"}}
     assert gov["agents"] == [{"login": "shop-agent[bot]", "type": "app", "model": "model-x"}]
     assert gov["verify_independent"] is True and gov["verifiers"] == "none"
+    assert gov["decider_source"] == {"type": "generated"}  # written even when it is the default
     assert gov["bypass"] == [{"type": "org-admin"}]
     meta = gov["repos"]["demo-prog-meta"]
     assert meta["required_checks"] == {"feature": ["pytest", "bandit"]}
@@ -139,7 +140,7 @@ def test_a_stable_interview_refuses_an_rc_and_names_the_fix(tmp_path, monkeypatc
     answers = iter(["demo", "", "demo-org", str(tmp_path / "ws"),
                     "",  # channel: accept stable (this build carries a stable release)
                     "v9.9.9-rc.1", "",  # an rc is refused; then accept the stable default
-                    "", "", "", "", "", "ana", "raj", "raj", "raj", *[""] * 16])
+                    "", "", "", "", "", "ana", "raj", "raj", "raj", *[""] * 17])
     out = StringIO()
     monkeypatch.setattr("launchpad.onboarding.interview.CLIENTS_FILE", tmp_path / "clients.yaml")
     monkeypatch.setattr("launchpad.onboarding.interview.CONFIG_DIR", tmp_path)
@@ -148,3 +149,34 @@ def test_a_stable_interview_refuses_an_rc_and_names_the_fix(tmp_path, monkeypatc
     harness = yaml.safe_load((tmp_path / "ws" / "demo-meta" / "config" / "harness-demo-org.yaml").read_text())
     assert harness["channel"] == "stable" and harness["profiles"]["meta-pm"]["skills"][0]["ref"] == "v9.9.9"
     assert "channel is stable — set skills[].ref to the stable release v9.9.9" in out.getvalue()
+
+
+def test_the_interview_asks_sign_per_gate(tmp_path, monkeypatch) -> None:
+    from launchpad.schema import load_governance
+    from launchpad.schema.governance import signed_gates
+    from launchpad.v3.contract import load_lock
+
+    gates = signed_gates(load_lock())
+    per_gate = ["agent" if g == "spec" else "human" for g in gates]
+    answers = iter(["demo", "", "demo-org", str(tmp_path / "ws"), "pre-release", "a-branch",
+                    "", "", "", "", "", "ana", "raj", "raj", "raj",
+                    "", "", "", "", "", "",  # task gate, wave sign-off, required checks (3)
+                    "bot:machine-user:m1",  # agents
+                    "no", *per_gate, "", "", "",  # sign per gate, then review, verify, accept
+                    *[""] * 6])
+    out = StringIO()
+    monkeypatch.setattr("launchpad.onboarding.interview.CLIENTS_FILE", tmp_path / "clients.yaml")
+    monkeypatch.setattr("launchpad.onboarding.interview.CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("launchpad.onboarding.interview.ENV_D_DIR", tmp_path / "env.d")
+    run_interview(input_fn=lambda prompt: next(answers), out=out)
+    cfg = tmp_path / "ws" / "demo-meta" / "config"
+    gov = load_governance(cfg / "governance-demo-org.yaml")
+    assert gov.autonomy_for("sign", "initiative", "spec") == "agent"
+    assert gov.autonomy_for("sign", "initiative", "prd") == "human"
+    assert gov.autonomy_for("sign", "bug", "integrate") == "human"
+
+
+def test_a_day_n_example_of_scalars_is_valid_yaml_once_uncommented() -> None:
+    text = _render_governance("acme", "acme-meta", delivery_roles=ROLES, members=MEMBERS,
+                              app_settings={"task_gate": "reviewed", "wave_signoff": "none"})
+    assert "  #   task_gate: reviewed\n  #   wave_signoff: none" in text

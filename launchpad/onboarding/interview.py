@@ -106,7 +106,10 @@ def _team_desc(team: str, delivery_roles: dict[str, str]) -> str:
 
 
 def _yaml_block(data: dict[str, Any]) -> str:
-    return yaml.safe_dump(data, sort_keys=False, default_flow_style=None, width=100).rstrip("\n")
+    """Block style at the top level (a mapping of scalars would otherwise dump as one `{a: b}` line with no
+    key); nested collections of scalars stay on one line."""
+    flat = all(not isinstance(v, (dict, list)) for v in data.values())
+    return yaml.safe_dump(data, sort_keys=False, default_flow_style=False if flat else None, width=100).rstrip("\n")
 
 
 def _render_governance(org: str, meta_repo: str, *, delivery_roles: dict[str, str],
@@ -162,11 +165,12 @@ repos:
 # Governance the delivery contract declares (docs/SCHEMA.md lists each key,
 # its options and its default). The interview asked each one.
 {programme_block}
-# Branch names for the contract's branch roles (integration, release). Branch
+# Branch names for the contract's branch roles. The integration branch is the
+# GitHub default branch (GitHub loads the policy workflows from it). Branch
 # rules come from the contract's rulesets (launchpad apply-rulesets).
 policy:
-  default_branch: main
   integration_branch: develop
+  release_branch: main
 
 project_board:
   enabled: true
@@ -199,12 +203,19 @@ profiles:
       - .claude/skills
 
   # ─── Day N — add a profile when you add a repo of that stack ─────────────
+  # (stack → constitution repo: docs/SCHEMA.md, Stacks; the ref is a tag)
   # python-backend:
+  #   constitution:
+  #     repo: python-services-rules
+  #     ref: <tag>
   #   skills:
   #     - repo: prayog-skills
   #       ref: {ref}
   #   skill_runtimes: [.agents/skills, .claude/skills]
   # nextjs-frontend:
+  #   constitution:
+  #     repo: nextjs-bff-rules
+  #     ref: <tag>
   #   skills:
   #     - repo: prayog-skills
   #       ref: {ref}
@@ -334,7 +345,7 @@ def ask_governance(lock: dict[str, Any], *, teams: list[str], org: str, input_fn
     Returns (programme keys, meta repo keys, app repo keys). Nothing is applied silently: each answer
     is asked, and written to the governance file even when it equals the contract default."""
     from launchpad.schema.governance import (DECIDER_SOURCES, contract_default, contract_keys, gate_keyed,
-                                             unknown_contract_keys)
+                                             signed_gates, unknown_contract_keys)
     gone = unknown_contract_keys(lock)
     if gone:
         raise SystemExit(f"the pinned contract declares governance keys this launchpad does not know "
@@ -395,7 +406,8 @@ def ask_governance(lock: dict[str, Any], *, teams: list[str], org: str, input_fn
                   "  agent may also act). The contract default is sign: human, review: agent, verify: human,\n"
                   "  accept: human. With verify: human and task gate reviewed, EVERY task pull request waits for\n"
                   "  a person to add the verified label; an agent-only programme sets verify: agent.\n"
-                  "  Per gate and per kind rules go in governance autonomy: later.\n")
+                  "  sign is asked per gate unless one signer type signs every gate. Per kind rules go in\n"
+                  "  governance autonomy: later.\n")
         if not programme.get("agents"):
             out.write("  No agents are listed, so 'agent' lets nobody extra act. Recommended: human for every act.\n")
         else:
@@ -405,7 +417,14 @@ def ask_governance(lock: dict[str, Any], *, teams: list[str], org: str, input_fn
             rule = default.get(act) or {}
             if gate_keyed(lock, act):
                 rec = str((rule.get("*") or {}).get("*") or values[0])
-                answers[act] = {"*": {"*": _ask_choice(f"{act} (every gate)", values, rec, input_fn=input_fn, out=out)}}
+                if _ask_choice(f"Same {act}er type for every gate", ["yes", "no"], "yes", input_fn=input_fn,
+                               out=out) == "yes":
+                    answers[act] = {"*": {"*": _ask_choice(f"{act} (every gate)", values, rec, input_fn=input_fn,
+                                                           out=out)}}
+                else:
+                    answers[act] = {g: {"*": _ask_choice(f"{act} {g}", values, str((rule.get(g) or {}).get("*") or rec),
+                                                         input_fn=input_fn, out=out)}
+                                    for g in signed_gates(lock)}
             else:
                 rec = str(rule.get("*") or values[0])
                 answers[act] = {"*": _ask_choice(act, values, rec, input_fn=input_fn, out=out)}
@@ -468,13 +487,14 @@ def ask_governance(lock: dict[str, Any], *, teams: list[str], org: str, input_fn
               "  against the teams) or app-token (the checks read the teams with a GitHub App token kept in a\n"
               "  repo secret). Recommended: generated.\n")
     source = _ask_choice("Decider source", list(DECIDER_SOURCES), DECIDER_SOURCES[0], input_fn=input_fn, out=out)
+    programme["decider_source"] = {"type": source}
     if source != DECIDER_SOURCES[0]:
         while True:
             secret = _ask("App token secret name", "POLICY_APP_TOKEN", input_fn=input_fn, out=out)
             if re.fullmatch(r"[A-Z_][A-Z0-9_]*", secret):
                 break
             out.write("    An Actions secret name: A-Z, 0-9, _\n")
-        programme["decider_source"] = {"type": source, "secret": secret}
+        programme["decider_source"]["secret"] = secret
 
     out.write("\n  Extra REVIEWERS lines (reviewers_extra) for the meta repo — owners the contract does not name, written after the\n"
               "  contract's lines (the contract wins on the same path): 'path @owner blocking|advisory',\n"
@@ -529,9 +549,8 @@ def _write_env_stub(slug: str, org: str, meta_path: Path) -> Path:
     path.write_text(
         f"# {slug} factory secrets\n"
         f"# ─────────────────────────────────────────────────────────────────\n"
-        f"# 1. Create a GitHub PAT with these scopes:\n"
-        f"#      repo, admin:org, workflow, project\n"
-        f"#    (GitHub → Settings → Developer settings → Personal access tokens → Fine-grained)\n"
+        f"# 1. Create a fine-grained PAT, resource owner {org}, with the permissions in\n"
+        f"#    launchpad docs/bootstrap.md §1 (classic PAT fallback: repo, admin:org, workflow, project)\n"
         f"# 2. Paste the token below (replace github_pat_REPLACE_ME)\n"
         f"# 3. Save, then run:  chmod 600 {path}\n"
         f"# ─────────────────────────────────────────────────────────────────\n"
@@ -654,8 +673,9 @@ def run_interview(
         if key in app_settings:
             out.write(f"  {key.replace('_', ' ') + ':':<17}{app_settings[key]}  (app repos)\n")
     for act, rule in (governance.get("autonomy") or {}).items():
-        who = rule.get("*")
-        out.write(f"  {act + ':':<17}{who.get('*') if isinstance(who, dict) else who}\n")
+        shown = ", ".join(f"{g if g != '*' else 'every gate'} {w.get('*')}" if isinstance(w, dict) else str(w)
+                          for g, w in rule.items())
+        out.write(f"  {act + ':':<17}{shown}\n")
     out.write(f"  agents:          {', '.join(a['login'] for a in governance.get('agents') or []) or 'none'}\n")
     out.write(f"  visibility:      {visibility}\n")
     out.write(f"  workspace:       {workspace_path}\n")
@@ -700,13 +720,10 @@ def run_interview(
     out.write(
         format_next_box([
             f"1. Open: {env_display}",
-            "Replace github_pat_REPLACE_ME with your GitHub PAT",
-            "Scopes: repo, admin:org, workflow, project",
+            "Replace github_pat_REPLACE_ME with your fine-grained PAT (permissions: docs/bootstrap.md §1)",
             f"2. chmod 600 {env_display}",
             f"3. launchpad --client {slug} doctor",
-            f"4. launchpad --client {slug} init-client --meta --apply",
-            f"5. launchpad --client {slug} apply-harness --meta --apply",
-            f"6. launchpad --client {slug} apply-gates --meta --apply",
+            "Each command's NEXT names the next one (the whole sequence: docs/bootstrap.md §3)",
         ])
     )
     out.write("\n")

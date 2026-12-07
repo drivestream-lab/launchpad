@@ -91,7 +91,8 @@ class _Forge:
         return list(self.labels)
 
 
-def _apply_gates(tmp_path: Path, monkeypatch, access: dict[str, str], harness_roles: str | None = None):
+def _apply_gates(tmp_path: Path, monkeypatch, access: dict[str, str], harness_roles: str | None = None,
+                 apply: bool = False):
     import shutil
 
     from launchpad.commands import apply_gates
@@ -113,7 +114,7 @@ def _apply_gates(tmp_path: Path, monkeypatch, access: dict[str, str], harness_ro
         return forges[-1]
 
     monkeypatch.setattr(apply_gates, "GitHubForgeProvider", make)
-    rc = apply_gates.run_apply_gates(meta=True, apply=False, config_dir=cfg, workspace=ws)
+    rc = apply_gates.run_apply_gates(meta=True, apply=apply, config_dir=cfg, workspace=ws)
     return rc, forges[0]
 
 
@@ -139,3 +140,19 @@ def test_apply_gates_names_the_access_fix(tmp_path, monkeypatch, capsys):
     rc, _ = _apply_gates(tmp_path, monkeypatch, {})
     assert rc == 1
     assert "-f permission=push" in capsys.readouterr().err
+
+
+def test_gate_deciders_by_repo_role_match_policy_json() -> None:
+    _, by_profile = resolve_gate_resources(V3, "meta-pm")
+    _, by_role = resolve_gate_resources(V3, "meta-pm", None, "meta")
+    assert "release" in by_role and "release" not in by_profile  # meta's policy.json has a release gate
+    assert "spec" not in by_role
+
+
+def test_apply_gates_next_is_apply_rulesets_while_the_repo_has_none(tmp_path, monkeypatch, capsys):
+    """F13: the bootstrap goes gates → rulesets → forge templates; NEXT never skips the rulesets."""
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    rc, _ = _apply_gates(tmp_path, monkeypatch, {"pe-team": "push"}, apply=True)
+    box = " ".join(capsys.readouterr().out.split("NEXT:", 1)[1].replace("║", " ").split())
+    assert rc == 0 and "apply-rulesets --meta --apply" in box

@@ -245,14 +245,9 @@ class GitHubForgeProvider:
         dry_run: bool | None = None,
     ) -> None:
         dr = self._effective_dry_run(dry_run)
-        name = str(body.get("name") or "sdd-governed")
+        name = str(body.get("name") or "")
         if dr:
             print(f"  [dry-run] ensure ruleset: {org}/{repo} {name!r}")
             return
         gh.ensure_ruleset(self.client, org, repo, body)
 
-    def delete_ruleset_named(self, org: str, repo: str, name: str, *, dry_run: bool | None = None) -> None:
-        if self._effective_dry_run(dry_run):
-            print(f"  [dry-run] remove ruleset {name!r} if present: {org}/{repo}")
-            return
-        gh.delete_ruleset_named(self.client, org, repo, name)

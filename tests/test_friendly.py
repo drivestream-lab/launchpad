@@ -200,6 +200,8 @@ def test_the_next_box_never_splits_a_word() -> None:
     words = " ".join(rows[1:]).split()
     for w in ("chore/SYNC-20261207", "notes.txt", "git", "switch"):
         assert w in words
+    lines = box.splitlines()
+    assert len({len(r) for r in lines}) == 1, "a long path widens the box; no row runs past its border"
 
 
 def test_an_unsupported_pin_is_refused_before_anything_changes(monkeypatch) -> None:
@@ -468,3 +470,108 @@ def test_a_community_pin_failure_exits_1_with_a_next(tmp_path, monkeypatch) -> N
     src = (ROOT / "launchpad" / "commands" / "apply_harness.py").read_text(encoding="utf-8")
     handler = src.split("except CommunityPinError as exc:", 1)[1].split("return 1", 1)[0]
     assert "print_next_box" in handler and "apply-harness" in handler
+
+
+def test_a_launchpad_version_pin_may_be_the_tag_or_the_package_version() -> None:
+    from launchpad.doctor import same_version
+
+    assert same_version("v0.5.40-rc.8", "0.5.40rc8") and same_version("0.5.40rc8", "0.5.40rc8")
+    assert not same_version("v0.5.40-rc.7", "0.5.40rc8")
+
+
+class _Repo:
+    """Canned GitHub REST: GET by path (missing → error), every write recorded (a write to a path in
+    `refuse` fails)."""
+
+    def __init__(self, data: dict, refuse: tuple[str, ...] = ()) -> None:
+        self.data, self.refuse, self.calls = data, refuse, []
+
+    def rest(self, method, path, **kw):
+        self.calls.append((method, path, kw.get("json_body")))
+        if method != "GET":
+            if path in self.refuse:
+                raise RuntimeError("403 Resource not accessible")
+            return {}
+        if path not in self.data:
+            raise RuntimeError("404 Not Found")
+        return self.data[path]
+
+
+def test_the_integration_branch_becomes_the_default_branch_or_the_refusal_names_the_fix() -> None:
+    """B1: GitHub loads the policy workflows from the default branch, so it must be the integration branch."""
+    from launchpad.v3.policies import DefaultBranchError, ensure_integration_default
+
+    repo = "/repos/acme/shop-api"
+    ok = _Repo({repo: {"default_branch": "develop"}})
+    assert ensure_integration_default(ok, "acme", "shop-api", "develop", apply=True).startswith("default branch develop")
+    assert not [c for c in ok.calls if c[0] != "GET"]
+    flip = _Repo({repo: {"default_branch": "main"}, f"{repo}/branches/develop": {}})
+    assert "main → develop" in ensure_integration_default(flip, "acme", "shop-api", "develop", apply=True)
+    assert ("PATCH", repo, {"default_branch": "develop"}) in flip.calls
+    dry = _Repo({repo: {"default_branch": "main"}, f"{repo}/branches/develop": {}})
+    assert ensure_integration_default(dry, "acme", "shop-api", "develop", apply=False).startswith("[dry-run]")
+    assert not [c for c in dry.calls if c[0] != "GET"]
+    for gh, want in ((_Repo({repo: {"default_branch": "main"}}), "launchpad init-client --repo shop-api --apply"),
+                     (_Repo({repo: {"default_branch": "main"}, f"{repo}/branches/develop": {}}, refuse=(repo,)),
+                      "gh api -X PATCH repos/acme/shop-api -f default_branch=develop")):
+        with pytest.raises(DefaultBranchError) as exc:
+            ensure_integration_default(gh, "acme", "shop-api", "develop", apply=True)
+        assert _has_fix(str(exc.value)) and want in str(exc.value)
+
+
+def test_status_flags_a_default_branch_without_the_policy_checks_and_open_audit_findings() -> None:
+    from launchpad.v3.policies import default_branch_problems, open_audit_findings
+
+    repo = "/repos/acme/shop-api"
+    wf = ".github/workflows/policy.yml"
+    fix = "launchpad apply-rulesets --repo shop-api --apply"
+    rows = default_branch_problems(_Repo({repo: {"default_branch": "main"}}), "acme", "shop-api", "develop", wf, fix)
+    assert rows and rows[0][1] == fix and _has_fix(rows[0][0])
+    rows = default_branch_problems(_Repo({repo: {"default_branch": "develop"}}), "acme", "shop-api", "develop", wf, fix)
+    assert rows and "policy.yml is not on the default branch develop" in rows[0][0] and "apply-harness" in rows[0][1]
+    assert default_branch_problems(_Repo({repo: {"default_branch": "develop"}, f"{repo}/contents/{wf}": {}}),
+                                   "acme", "shop-api", "develop", wf, fix) == []
+    issues = [{"number": 2, "title": "policy-audit: ungated change on develop (333a92e)"},
+              {"number": 3, "title": "something else"},
+              {"number": 4, "title": "policy-audit: ungated change on develop (abc)", "pull_request": {}}]
+    assert [i["number"] for i in open_audit_findings(_Repo({f"{repo}/issues": issues}), "acme", "shop-api")] == [2]
+
+
+def test_init_client_leaves_the_clone_on_the_integration_branch(tmp_path) -> None:
+    """F22: a fresh clone starts on the integration branch, where the next pull requests start."""
+    import subprocess
+
+    from launchpad.commands.init_client import _checkout
+
+    def git(*args, cwd=tmp_path):
+        subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "main", "origin")
+    origin = tmp_path / "origin"
+    git("-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "init", cwd=origin)
+    git("branch", "develop", cwd=origin)
+    git("clone", "-q", str(origin), "clone")
+    clone = tmp_path / "clone"
+    _checkout(clone, "develop")
+    got = subprocess.run(["git", "branch", "--show-current"], cwd=clone, capture_output=True, text=True).stdout
+    assert got.strip() == "develop"
+
+
+def test_the_interview_next_points_at_doctor_and_the_one_sequence(tmp_path, monkeypatch) -> None:
+    from io import StringIO
+
+    from launchpad.onboarding.interview import run_interview
+
+    answers = iter(["demo", "", "demo-org", str(tmp_path / "ws"), "pre-release", "a-branch",
+                    "", "", "", "", "", "ana", "raj", "raj", "raj", *[""] * 17])
+    out = StringIO()
+    monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
+    monkeypatch.setattr("launchpad.onboarding.interview.CLIENTS_FILE", tmp_path / "clients.yaml")
+    monkeypatch.setattr("launchpad.onboarding.interview.CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("launchpad.onboarding.interview.ENV_D_DIR", tmp_path / "env.d")
+    run_interview(input_fn=lambda prompt: next(answers), out=out)
+    box = " ".join(out.getvalue().split("NEXT:", 1)[1].replace("║", " ").split())
+    assert "launchpad --client demo doctor" in box and "docs/bootstrap.md §3" in box
+    assert "apply-gates" not in box  # the commands after doctor come from each NEXT, not a partial list
+    stub = (tmp_path / "env.d" / "demo.env").read_text(encoding="utf-8")
+    assert "fine-grained" in stub and "docs/bootstrap.md §1" in stub and "repo, admin:org, workflow, project" in stub

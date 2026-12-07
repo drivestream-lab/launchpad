@@ -1,10 +1,4 @@
-"""CLI handlers for launchpad onboard.
-
-Public surface: onboard interview (only)
-
-Legacy subcommands (apply, plan, show) are kept as internal library code
-but removed from the public help.  They will be fully deleted in v0.6.0.
-"""
+"""CLI handlers for launchpad onboard: `onboard interview`."""
 
 from __future__ import annotations
 

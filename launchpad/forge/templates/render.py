@@ -47,7 +47,7 @@ def build_render_context(
 
     policy = gov.policy or {}
     integration_branch = str(
-        policy.get("integration_branch") or policy.get("default_branch") or "develop"
+        policy.get("integration_branch") or "develop"
     ).strip()
 
     playbook_url = (

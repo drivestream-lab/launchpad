@@ -1186,13 +1186,29 @@ def _run_apply_harness(
         return done(result, "apply-harness failed")
 
     report.add_check("apply", True, f"profile: {profile_name}")
+    target_flag = "--meta" if meta else f"--repo {target}"
+    if apply and meta and not (repo_path / ".launchpad-version").is_file():
+        from launchpad import __version__
+        (repo_path / ".launchpad-version").write_text(__version__ + "\n", encoding="utf-8")
+        print(f"  ✔  .launchpad-version {__version__} (the installed launchpad; doctor compares it)")
+    if os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"):
+        from launchpad.github_client import GitHubClient
+        from launchpad.v3.policies import DefaultBranchError, branch_names, ensure_integration_default
+        integration = branch_names(load_lock(), gov.policy)["integration"]
+        try:
+            with GitHubClient(dry_run=False) as client:
+                print(f"  {'✔  ' if apply else ''}" + ensure_integration_default(
+                    client, org, target, integration, apply=apply, flag=target_flag))
+        except DefaultBranchError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            print_next_box([f"{str(exc).split(' — ', 1)[-1]}, then: launchpad apply-harness {target_flag}"
+                            + (" --apply" if apply else "")])
+            return done(1, str(exc))
     if not apply:
-        target_flag = "--meta" if meta else f"--repo {target}"
         print_next_box([f"launchpad apply-harness {target_flag} --apply"])
     else:
         client_id = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
         client_prefix = f"--client {client_id} " if client_id else ""
-        target_flag = "--meta" if meta else f"--repo {target}"
         next_steps = [f"launchpad {client_prefix}status {target_flag}".strip()]
         from launchpad.v3.pr_hint import dirty_paths
         changed = dirty_paths(repo_path)
@@ -1217,6 +1233,11 @@ def _run_apply_harness(
                 if dropped:
                     next_steps.insert(0, f"git -C {repo_path} diff REVIEWERS .github/CODEOWNERS   (check the "
                                          f"{len(dropped)} removed reviewer line(s) before you land the pull request)")
+            policy_json = load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL)["policy_json"]["path"]
+            first = subprocess.run(["git", "cat-file", "-e", f"HEAD:{policy_json}"], cwd=repo_path,
+                                   capture_output=True).returncode != 0
+            if first:  # the bootstrap: the gates, rulesets and forms come after this pull request lands
+                next_steps[-1] = f"once it has merged: launchpad {client_prefix}apply-gates {target_flag} --apply"
         print_next_box(next_steps)
 
     return done(0)

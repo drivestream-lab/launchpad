@@ -579,6 +579,10 @@ class GovernanceSchema:
         self.decider_source = _validate_decider_source(raw.get("decider_source"), path=p)
 
         self.policy = dict(raw.get("policy") or {})
+        unknown = sorted(set(self.policy) - {"integration_branch", "release_branch"})
+        if unknown:
+            raise SchemaError(f"policy.{unknown[0]} is not a policy key", path=p,
+                              hint="policy takes integration_branch (also the GitHub default branch) and release_branch")
         tracker_raw = raw.get("tracker") or {}
         if tracker_raw and not isinstance(tracker_raw, dict):
             raise SchemaError("'tracker' must be a mapping", path=p)

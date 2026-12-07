@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import yaml
 
-from launchpad.github_ops import ensure_board_columns, github_issue_state
+from launchpad.github_ops import board_columns, ensure_board_columns, github_issue_state
 from launchpad.v3.contract import load_lock
 from launchpad.v3.issue_forms import issue_forms
 
@@ -35,8 +35,9 @@ class FakeProjects:
 
 def test_board_columns_follow_the_contract_and_are_idempotent() -> None:
     gh = FakeProjects(["Todo", "In Progress", "Done"])
+    assert board_columns(gh, "org", 1) == ["Todo", "In Progress", "Done"]  # what status compares
     assert ensure_board_columns(gh, "org", 1, LOCK["board"]["states"]) is True
-    assert gh.options == LOCK["board"]["states"]
+    assert gh.options == LOCK["board"]["states"] == board_columns(gh, "org", 1)
     assert ensure_board_columns(gh, "org", 1, LOCK["board"]["states"]) is False
 
 

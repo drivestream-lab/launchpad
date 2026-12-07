@@ -72,9 +72,7 @@ def governance_rows(gov: Any, repo: str, lock: dict[str, Any]) -> list[tuple[str
                                             if checks else "contract policy checks only")))
     rows.append(("✔", "flow: " + "; ".join(f"{flow} ({', '.join(kinds)})"
                                           for flow, kinds in flow_groups(gov, lock).items())))
-    summary = gov.autonomy_summary()
-    rows.append(("✔", "autonomy: " + ", ".join(f"{act} {who}" for act, who in summary.items())
-                 + "  (per gate and kind in governance autonomy:)"))
+    rows.append(("✔", "autonomy: " + ", ".join(autonomy_overview(gov, lock))))
     agents = gov.agents
     rows.append(("✔", "agents: " + (", ".join(f"{a['login']} ({a['type']}, {a['model']})" for a in agents)
                                      or "none (every identity counts as a person)")))
@@ -88,6 +86,27 @@ def governance_rows(gov: Any, repo: str, lock: dict[str, Any]) -> list[tuple[str
     rows.append(("✔", "decider source: " + (f"app token (secret {src['secret']})" if src["type"] == "app-token"
                                             else "generated list")))
     return rows
+
+
+def autonomy_overview(gov: Any, lock: dict[str, Any]) -> list[str]:
+    """One entry per act: its programme-wide answer, then every gate or kind that differs from it
+    (e.g. `sign human (spec agent; integrate bug agent)`)."""
+    from launchpad.schema.governance import gate_keyed
+    kinds = list(lock.get("kinds") or [])
+    out = []
+    for act, who in gov.autonomy_summary().items():
+        diff: list[str] = []
+        if gate_keyed(lock, act):
+            for gate in lock.get("gates") or {}:
+                g_who = gov.autonomy_for(act, "*", gate)
+                if g_who != who:
+                    diff.append(f"{gate} {g_who}")
+                diff += [f"{gate} {k} {gov.autonomy_for(act, k, gate)}" for k in kinds
+                         if gov.autonomy_for(act, k, gate) != g_who]
+        else:
+            diff += [f"{k} {gov.autonomy_for(act, k)}" for k in kinds if gov.autonomy_for(act, k) != who]
+        out.append(f"{act} {who}" + (f" ({'; '.join(diff)})" if diff else ""))
+    return out
 
 
 def _all_values(gov: Any, lock: dict[str, Any]) -> set[str]:

@@ -28,7 +28,7 @@ command and flag: `launchpad --help`. Every YAML key: [SCHEMA.md](SCHEMA.md).
   | Projects | Read and write | Pull requests | Read and write |
   | | | Workflows | Read and write |
 
-  Classic PAT fallback: `repo`, `admin:org`, `project`, `read:org`.
+  Classic PAT fallback: `repo`, `admin:org`, `workflow`, `project`.
 
 ## 2. Day 0 — local config
 
@@ -38,8 +38,8 @@ launchpad onboard interview
 
 The interview asks for the programme, org, workspace and prayog pin, binds a
 team (and its members) to each decider, and asks every governance key the
-contract declares, with options and a recommendation. It makes no GitHub call
-and writes:
+contract declares, with options and a recommendation (who signs: one answer
+for every gate, or one per gate). It makes no GitHub call and writes:
 
 ```text
 <workspace>/<slug>-meta/config/      # the five YAML files
@@ -60,33 +60,51 @@ rename `*-example-org.yaml` to `*-<org>.yaml`, edit, and add the programme to
 
 ## 3. Day 1 — the meta repo
 
-Run each command without `--apply` first to see the plan. Every command ends
-with a NEXT box naming the next one.
+This is the one sequence (the README links here). Run each command without
+`--apply` first to see the plan. Every command ends with a NEXT box naming the
+next one.
 
 ```bash
-launchpad --client <id> init-client    --meta --apply   # teams, repo, main + develop, board
+launchpad --client <id> init-client    --meta --apply   # teams + members, repo, main + develop (default), board
 launchpad --client <id> apply-scaffold --meta --apply   # only if scaffold meta.enabled: true
 launchpad --client <id> apply-harness  --meta --apply   # pin, skills, AGENTS.md, policy checks
 #   land the apply-harness pull request (its NEXT gives the branch and gh command)
 launchpad --client <id> apply-gates    --meta --apply   # contract labels; decider teams checked
 launchpad --client <id> apply-rulesets --meta --apply   # rulesets, bypass, Actions event policies
 launchpad --client <id> apply-forge-templates --meta --apply   # issue forms, PR template
+#   land the apply-forge-templates pull request
 launchpad --client <id> status         --meta
 ```
 
 **Order matters: apply-harness, land its pull request, then apply-rulesets.**
-`apply-harness` writes the generated policy checks into the clone
-(`.github/workflows/policy*.yml`, `.github/prayog/policy.json` and the
-evaluator) next to the pin. `policy.yml` runs on `pull_request_target`, which
-GitHub loads from the **base branch**, so the checks post nothing until that
-pull request has merged into the integration branch. Rulesets that require them
-before then block every pull request, including the one that would add them.
+GitHub loads `pull_request_target`, `issue_comment` and `workflow_run`
+workflows from the **default branch**, whatever the pull request's base.
+`policy.yml` (which posts `policy-gate`, `policy-review` and `policy-audit`)
+runs on those events, so launchpad makes the integration branch (`develop`)
+the default branch of every governed repo: `init-client` sets it, and
+`apply-harness` and `apply-rulesets` set it again on a repo where it differs.
+The release branch (`main`) stays protected by its ruleset. The checks post
+nothing until the apply-harness pull request has merged into `develop`, and
+rulesets that require them before then would block every pull request,
+including the one that adds them.
 
-`init-client` creates teams but not their members: add people in the GitHub UI.
-Commit the pin file, `AGENTS.md`, `CLAUDE.md` and the submodule gitlinks through
-that pull request. The skill symlinks are gitignored: every machine runs
-`apply-harness` after cloning. Set `.launchpad-version` in the meta root to the
-installed version.
+**The bootstrap pull request** (the first one, which adds `.github/prayog/`)
+cannot be gated by checks that are not on its base yet: `policy-branch-name`
+and `policy-merge-source` pass with the notice "policy files not yet on the
+base branch: bootstrap PR". Have a member of the housekeeping decider team
+approve its head, and a member of the release decider team too (it changes
+`.github/`): the push audit then accepts the merge. Without those approvals it
+opens a `policy-audit` issue whose NEXT names the repair.
+
+**Who opens launchpad's pull requests.** With `verify_independent: true` the
+signer may not open the pull request or commit to it. So an agent identity or
+a second person opens it, and a decider signs. Put at least two people in each
+decider team so a person can always sign.
+
+Commit the pin file, `AGENTS.md`, `CLAUDE.md`, the submodule gitlinks and
+`.launchpad-version` (apply-harness writes the installed version, e.g.
+`0.5.40rc8`, when the meta root has none) through that pull request. The skill
+symlinks are gitignored: every machine runs `apply-harness` after cloning.
 
 ## 4. What enforces the gates
 
@@ -116,7 +134,9 @@ event policy allows it. `apply-rulesets` creates two, by name:
 pull request and each gate pull request need in this repo, with team names. It
 flags drift in the generated files and in `policy.json`'s decider lists,
 missing or unpinned checks, bypass actors (declared or not) and bypassed
-pushes, and missing event policies. With a token it also lists each open pull
+pushes, missing event policies, a default branch other than the integration
+branch or without `policy.yml`, and open `policy-audit` findings. The board
+row checks its Status options against the contract's states. With a token it also lists each open pull
 request's policy statuses. Each status names who satisfied it and whether that
 identity is human or agent, for example `integrate: signed by rel (human,
 approval)`. It warns about any bot account that reviewed, attested, set
@@ -126,8 +146,11 @@ approval)`. It warns about any bot account that reviewed, attested, set
 ## 5. Day N — an app repo
 
 1. Add the repo under `repos:` in `governance-<org>.yaml` (stack, role, teams,
-   visibility, `task_gate`, `wave_signoff`, `required_checks`), and a block in
-   `scaffold-<org>.yaml` if you scaffold it.
+   visibility, `task_gate`, `wave_signoff`, `required_checks`), its stack's
+   profile in `harness-<org>.yaml` (constitution and skills), and a block in
+   `scaffold-<org>.yaml` if you scaffold it. `develop` takes pull requests
+   only: commit `config/` on a `harness/<ID>` branch (e.g. `harness/CONFIG-API`)
+   and open a pull request into `develop`; the housekeeping decider team signs.
 2. Run the Day 1 sequence with `--repo <name>` instead of `--meta`, with the
    same order: `init-client`, `apply-scaffold` (optional), `apply-harness`,
    land its pull request, `apply-gates`, `apply-rulesets`,
@@ -143,8 +166,8 @@ Template per stack: [SCHEMA.md](SCHEMA.md#scaffoldconfig).
 ## 6. Exit checklist
 
 - [ ] `launchpad --client <id> doctor` green
-- [ ] Meta: `status --meta` green; the apply-harness pull request merged before `apply-rulesets`
-- [ ] Each decider team has its members; the board is live
+- [ ] Meta: `status --meta` green; the apply-harness pull request merged before `apply-rulesets`; `develop` is the default branch
+- [ ] Each decider team has at least two people; the board is live with the contract's states as its Status options
 - [ ] First app repo: `status --repo <name>` green, policy checks posting on a pull request
 - [ ] `.launchpad-version` matches the installed version
 
