@@ -558,16 +558,22 @@ def _seed_v3_governed(
         print(f"{prefix}v3 {key}  →  {rel}")
 
 
-def _refusal_next(message: str, meta: bool, target: str) -> str:
+def _refusal_next(message: str, meta: bool, target: str, org: str = "<org>") -> str:
     """The command that clears a team refusal: the first fix the message names, then apply-harness again."""
     client = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
     lp = f"launchpad {'--client ' + client + ' ' if client else ''}"
     flag = "--meta" if meta else f"--repo {target}"
+    import re
+    missing = re.search(r"team [\w.-]+/([\w.-]+) does not exist", message)
+    if missing:
+        return (f"declare {missing.group(1)} under teams: in governance-{org}.yaml (or map the decider to an "
+                f"existing team in harness-{org}.yaml), then: {lp}init-client --meta --apply, "
+                f"then: {lp}apply-harness {flag} --apply")
     if "run: gh api" in message:
         first = message.split("run: ", 1)[1].splitlines()[0].strip()
         return f"{first}   then: {lp}apply-harness {flag} --apply"
     if "delivery_roles" in message and "init-client" not in message:
-        return f"fix delivery_roles in harness-<org>.yaml as above, then: {lp}apply-harness {flag} --apply"
+        return f"fix delivery_roles in harness-{org}.yaml as above, then: {lp}apply-harness {flag} --apply"
     return f"{lp}init-client --meta --apply   then: {lp}apply-harness {flag} --apply"
 
 
@@ -808,7 +814,7 @@ def _apply_harness_to_repo(
             )
         except ReviewersError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
-            print_next_box([_refusal_next(str(exc), target == meta_repo, target)])
+            print_next_box([_refusal_next(str(exc), target == meta_repo, target, org)])
             return 1
         return 0
 
@@ -946,7 +952,7 @@ def _apply_harness_to_repo(
         )
     except (ReviewersError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
-        print_next_box([_refusal_next(str(exc), target == meta_repo, target)])
+        print_next_box([_refusal_next(str(exc), target == meta_repo, target, org)])
         return 1
     return 0
 

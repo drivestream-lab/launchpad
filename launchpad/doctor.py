@@ -162,5 +162,8 @@ def run(*, verbose: bool = False) -> int:
         return 1
 
     print("doctor: OK")
-    print_next_box([f"launchpad {prefix}init-client --meta   (dry run first; then --apply)"])
+    if meta_path and (meta_path / ".git").exists():
+        print_next_box([f"launchpad {prefix}status --meta"])
+    else:
+        print_next_box([f"launchpad {prefix}init-client --meta   (dry run first; then --apply)"])
     return 0

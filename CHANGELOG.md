@@ -13,6 +13,24 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Fixed — forge gate re-check findings
+
+- **Every NEXT targets the programme in use** (GR-02): the NEXT box adds
+  `--client <id>` to each launchpad command, so a pasted command never acts on
+  the default client's programme on a machine with several.
+- **A refusal's NEXT matches its cause** (GR-03): a decider mapped to a team
+  nobody declared says to declare it (or re-map the decider), not just
+  `init-client`.
+- **A missing team is named as missing** (GR-04) in the gate rows too, never
+  given a `gh api` grant that cannot work.
+- **A dirty clone goes through a pull request** (GR-05): the fix names the
+  changed paths and uses a work branch (develop takes pull requests only); a
+  prayog-skills checkout that differs from the pin goes to `apply-harness`,
+  never a hand commit.
+- **Concrete names** (GR-06): fixes name `governance-<your org>.yaml` and
+  `harness-<your org>.yaml`; `clients` / `whoami` fill in the client in use;
+  `doctor` on a set-up programme points at `status`, not Day 1.
+
 ### Fixed — forge gate re-run findings
 
 - **A refusal always ends with NEXT** (R03): a refusing `apply-harness` names

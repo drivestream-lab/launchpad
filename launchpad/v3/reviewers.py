@@ -90,10 +90,10 @@ def render_reviewers(
         team = str((delivery_roles or {}).get(decider) or "").strip()
         if not team:
             raise ReviewersError(f"delivery_roles has no team for {decider} (reviews {rule['path']}) — add "
-                                 f"'{decider}: <team>' under delivery_roles in harness-<org>.yaml")
+                                 f"'{decider}: <team>' under delivery_roles in harness-{org_slug}.yaml")
         if known_teams is not None and team not in known_teams:
             raise ReviewersError(f"REVIEWERS team {team!r} is not declared in governance.teams — add it under teams: in "
-                                 f"governance-<org>.yaml (init-client --meta --apply creates it), or map {decider} "
+                                 f"governance-{org_slug}.yaml (init-client --meta --apply creates it), or map {decider} "
                                  f"to a declared team")
         lines.append(f"{rule['path']} @{org_slug}/{team} {rule['mode']}")
     return "\n".join(lines) + "\n"
