@@ -128,6 +128,20 @@ def team_members(gov: Any, client: Any = None) -> Callable[[str], list[str]]:
     return members
 
 
+def autonomy_table(lock: dict[str, Any], gov: Any) -> dict[str, Any]:
+    """Who may do each act, resolved from governance: sign per gate then kind ('*' included), the other acts
+    per kind (human | agent)."""
+    from launchpad.schema.governance import gate_keyed
+    kinds = ["*", *lock["kinds"]]
+    out: dict[str, Any] = {}
+    for act in (lock.get("autonomy") or {}).get("acts") or []:
+        if gate_keyed(lock, act):
+            out[act] = {g: {k: gov.autonomy_for(act, k, g) for k in kinds} for g in ["*", *lock["gates"]]}
+        else:
+            out[act] = {k: gov.autonomy_for(act, k) for k in kinds}
+    return out
+
+
 def policy_config(
     lock: dict[str, Any],
     gov: Any,
@@ -197,16 +211,16 @@ def policy_config(
         "verified_label": lock["policy_json"]["shape"]["verified_label"],
         "remove_on_push": list(lock["generated_workflows"]["policy"].get("removes_on_synchronize") or []),
         "agents": agents,
-        "autonomy": {act: {k: gov.autonomy_for(act, k) for k in ["*", *kinds]} for act in ("review", "verify")},
-        "verifiers_team": verifiers_team,
-        "verifiers": sorted(members(verifiers_team)) if verifiers_team else [],
+        "autonomy": autonomy_table(lock, gov),
+        **({"verifiers_team": verifiers_team, "verifiers": sorted(members(verifiers_team))} if verifiers_team else {}),
         "guarded_paths": guarded,
         "owners": owners,
         "gates": gates,
         "routes": routes,
         "kind_gates": kind_gates(lock),
         "kinds": kinds,
-        "kind_flows": {k: str(gov.kind_flow(k).get("flow") or "") for k in kinds},
+        "kind_flows": {k: {f: gov.kind_flow(k)[f] for f in ("flow", "integrate_decider") if gov.kind_flow(k).get(f)}
+                       for k in kinds},
         "item_id": lock["item_id"]["pattern"],
         "task_id": lock["ids"]["artifact"]["TSK"]["format"],
         "branches": {

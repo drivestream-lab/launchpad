@@ -81,7 +81,8 @@ def base_role(ref: str, cfg: dict[str, Any]) -> str | None:
 
 
 def is_shortcut(kind: str, cfg: dict[str, Any]) -> bool:
-    return str((cfg.get("kind_flows") or {}).get(kind) or "").startswith("shortcut")
+    flow = (cfg.get("kind_flows") or {}).get(kind) or {}
+    return str(flow.get("flow") or "").startswith("shortcut")
 
 
 def branch_name_verdict(head: str, base: str, cfg: dict[str, Any]) -> tuple[bool, str]:
