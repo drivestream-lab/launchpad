@@ -47,7 +47,7 @@ def test_ready_teams_pass() -> None:
 ])
 def test_unready_teams_are_named_with_the_fix(teams, want) -> None:
     problems = check_reviewer_teams(FakeGitHub(teams), "org", "svc", ENTRIES)
-    assert any(p.startswith("docs/spec/: ") and want in p for p in problems), problems
+    assert any(want in p and p.endswith("(it reviews docs/spec/)") for p in problems), problems
     assert not any("ops" in p for p in problems)  # advisory owners are not checked
 
 
@@ -66,8 +66,9 @@ def test_apply_refuses_to_write_reviewers_for_unready_teams(tmp_path: Path) -> N
     assert not (tmp_path / "REVIEWERS").exists()
 
 
-def test_dry_run_warns_and_apply_writes_when_ready(tmp_path: Path, capsys) -> None:
-    _seed(tmp_path, False, lambda entries: ["docs/spec/: team org/owners has no members"])
-    assert "apply will refuse" in capsys.readouterr().out
+def test_dry_run_refuses_like_apply_and_apply_writes_when_ready(tmp_path: Path) -> None:
+    with pytest.raises(ReviewersError, match="would not be written"):
+        _seed(tmp_path, False, lambda entries: ["team org/owners has no members"])
+    assert not (tmp_path / "REVIEWERS").is_file()
     _seed(tmp_path, True, lambda entries: [])
     assert (tmp_path / "REVIEWERS").is_file()

@@ -81,3 +81,39 @@ def test_every_decider_team_is_checked_not_only_blocking_reviewers() -> None:
     assert len(missing) == 1 and "does not exist" in missing[0]
     unbound = team_check.check_decider_teams(gh, "o", "r", {}, ["closure-x"])
     assert len(unbound) == 1 and "delivery_roles" in unbound[0]
+
+
+def test_clients_and_whoami_end_with_next(monkeypatch, capsys) -> None:
+    from launchpad import cli
+
+    monkeypatch.setattr(cli, "format_clients_table", lambda: "id  org")
+
+    class _Client:
+        def __init__(self, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def whoami(self):
+            return "someone"
+
+    monkeypatch.setattr(cli, "GitHubClient", _Client)
+    assert cli.cmd_clients(None) == 0 and "NEXT" in capsys.readouterr().out
+    assert cli.cmd_whoami(None) == 0 and "NEXT" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("message, want", [
+    ("teams not ready:\n    team o/t has no members — list them … run launchpad init-client --meta --apply",
+     "init-client --meta --apply   then: launchpad apply-harness --repo svc --apply"),
+    ("teams not ready:\n    team o/t cannot write to o/svc — run: gh api -X PUT orgs/o/teams/t/repos/o/svc -f permission=push",
+     "gh api -X PUT orgs/o/teams/t/repos/o/svc -f permission=push   then: launchpad apply-harness --repo svc --apply"),
+])
+def test_a_harness_refusal_names_the_command_that_clears_it(monkeypatch, message, want) -> None:
+    from launchpad.commands.apply_harness import _refusal_next
+
+    monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
+    assert want in _refusal_next(message, False, "svc")

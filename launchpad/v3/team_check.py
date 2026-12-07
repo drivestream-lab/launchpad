@@ -72,7 +72,7 @@ def check_reviewer_teams(client: Rest, org: str, repo: str, entries: list[Any],
             if met_by == "decider-attestation":
                 probs = [p for p in probs if "does not exist" in p]
             seen[team] = probs
-        out += [f"{e.path}: {p}" for p in seen[team]]
+        out += [f"{p} (it reviews {e.path})" for p in seen[team]]
     return out
 
 

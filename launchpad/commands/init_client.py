@@ -386,7 +386,10 @@ def run_init_client(
             print(f"  ✔  ~/.config/launchpad/clients.yaml  (id={slug})")
 
 
-    # NEXT step
+    # NEXT step: a dry run's next step is its own apply
+    if dr:
+        print_next_box([f"launchpad init-client {'--meta' if meta else '--repo ' + repo_name} --apply"])
+        return 0
     if meta:
         sca_path = _find_config(cdir, "scaffold-*.yaml")
         scaffold_enabled = False
@@ -411,6 +414,16 @@ def run_init_client(
                 "launchpad apply-scaffold --meta --apply",
             ])
     else:
-        print_next_box([f"launchpad apply-scaffold --repo {repo_name} --apply --force"])
+        sca_path = _find_config(cdir, "scaffold-*.yaml")
+        on = False
+        if sca_path and sca_path.is_file():
+            try:
+                from launchpad.schema.scaffold import load_scaffold
+                entry = load_scaffold(sca_path).repos.get(repo_name)
+                on = bool(entry and entry.enabled)
+            except SchemaError:
+                pass
+        print_next_box([f"launchpad apply-scaffold --repo {repo_name} --apply --force" if on
+                        else f"launchpad apply-harness --repo {repo_name} --apply"])
 
     return 0

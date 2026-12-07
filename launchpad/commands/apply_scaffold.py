@@ -236,6 +236,7 @@ def run_apply_scaffold(
         if repo_name not in sca.repos:
             print(f"  scaffold is off for '{repo_name}' (not under repos: in {sca_path.name}) — nothing to do.")
             print(f"  To scaffold it, add '{repo_name}' under repos: in {sca_path.name} and re-run.")
+            print_next_box([f"launchpad apply-harness --repo {repo_name} --apply"])
             return 0
         entry = sca.repos[repo_name]
         label = repo_name
@@ -244,6 +245,7 @@ def run_apply_scaffold(
     if not entry.enabled:
         print(f"  scaffold.{label}.enabled = false — nothing to do.")
         print(f"  Enable it in {sca_path.name} and re-run.")
+        print_next_box([f"launchpad apply-harness {'--meta' if meta else '--repo ' + repo_name} --apply"])
         return 0
 
     template_url = _resolve_template_url(entry)

@@ -536,12 +536,11 @@ def _seed_v3_governed(
             load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL), role, org=org,
             delivery_roles=delivery_roles or {}, known_teams=known_teams))
         problems = team_checker(entries)
-        if problems:
+        if problems:  # the dry run refuses exactly as apply would
             lines = "\n".join(f"    {p}" for p in problems)
-            if apply:
-                raise ReviewersError(
-                    "reviewer teams are not ready on GitHub — REVIEWERS / CODEOWNERS not written:\n" + lines)
-            print("  WARN: reviewer teams are not ready on GitHub (apply will refuse):\n" + lines)
+            raise ReviewersError(
+                "decider / reviewer teams are not ready on GitHub — REVIEWERS / CODEOWNERS "
+                + ("not written" if apply else "would not be written") + ":\n" + lines)
     planned = seed_governed_repo(
         repo_path,
         role=role,
@@ -557,6 +556,19 @@ def _seed_v3_governed(
     for key, rel in planned.items():
         prefix = "    [dry-run] " if not apply else "  ✔  "
         print(f"{prefix}v3 {key}  →  {rel}")
+
+
+def _refusal_next(message: str, meta: bool, target: str) -> str:
+    """The command that clears a team refusal: the first fix the message names, then apply-harness again."""
+    client = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
+    lp = f"launchpad {'--client ' + client + ' ' if client else ''}"
+    flag = "--meta" if meta else f"--repo {target}"
+    if "run: gh api" in message:
+        first = message.split("run: ", 1)[1].splitlines()[0].strip()
+        return f"{first}   then: {lp}apply-harness {flag} --apply"
+    if "delivery_roles" in message and "init-client" not in message:
+        return f"fix delivery_roles in harness-<org>.yaml as above, then: {lp}apply-harness {flag} --apply"
+    return f"{lp}init-client --meta --apply   then: {lp}apply-harness {flag} --apply"
 
 
 def _github_team_checker(org: str, repo: str, profile: str = "", delivery_roles: dict | None = None):
@@ -796,6 +808,7 @@ def _apply_harness_to_repo(
             )
         except ReviewersError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
+            print_next_box([_refusal_next(str(exc), target == meta_repo, target)])
             return 1
         return 0
 
@@ -813,7 +826,7 @@ def _apply_harness_to_repo(
             print(f"  ✗  constitution pin failed: {con.submodule_url}@{con.ref}", file=sys.stderr)
             return 1
     else:
-        print("  –  constitution: (none — meta/config repo, no rules submodule)")
+        print(f"  –  constitution: (none — profile {profile_name} declares no rules submodule)")
 
     for skill, concrete_ref in skill_pins:
         skill_url = f"https://github.com/{skill.org}/{skill.repo}"
@@ -933,6 +946,7 @@ def _apply_harness_to_repo(
         )
     except (ReviewersError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
+        print_next_box([_refusal_next(str(exc), target == meta_repo, target)])
         return 1
     return 0
 
