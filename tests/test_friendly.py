@@ -392,7 +392,8 @@ def test_a_single_user_bypass_is_refused_with_the_fix(tmp_path, capsys, monkeypa
     out = capsys.readouterr()
     assert _has_fix(out.err.split("ERROR: ", 1)[1]), out.err
     assert "put alice in a team" in out.err
-    assert "NEXT" in out.out and "launchpad apply-rulesets --repo shop-api" in out.out.replace("║", " ")
+    box = " ".join(out.out.replace("║", " ").split())
+    assert "NEXT" in box and "governance-acme.yaml" in box and "launchpad apply-rulesets" in box
 
 
 def test_an_unresolvable_bypass_team_names_the_fix(tmp_path, capsys, monkeypatch) -> None:

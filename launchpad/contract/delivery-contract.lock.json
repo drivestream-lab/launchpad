@@ -1902,7 +1902,7 @@
     },
     "bypass": {
       "scope": "programme",
-      "shape": "[{actor, type: team|user|integration|org-admin, mode: always|pull-request}]",
+      "shape": "[{actor, type: team|repository-role|integration|org-admin, mode: always|pull-request}]",
       "default": []
     },
     "repo_visibility": {

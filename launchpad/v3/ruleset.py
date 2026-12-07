@@ -63,15 +63,11 @@ def role_ref(branch: str) -> str:
 
 def resolve_bypass(client: Any, org: str, bypass: list[dict[str, str]]) -> list[dict[str, Any]]:
     """GitHub bypass_actors for the governance bypass list (gov.bypass). GitHub repo rulesets take Team,
-    RepositoryRole, Integration, OrganizationAdmin and DeployKey actors, never a single user, so a user
-    entry is refused with its fix."""
+    RepositoryRole, Integration and OrganizationAdmin actors (the contract's bypass types); the governance
+    schema refuses a single user before this runs."""
     out: list[dict[str, Any]] = []
     for entry in bypass:
         kind, actor, mode = entry["actor_type"], entry.get("actor") or "", entry["bypass_mode"]
-        if kind == "User":
-            raise BypassError(f"bypass: user {actor} — GitHub repository rulesets cannot exempt a single user — "
-                              f"put {actor} in a team and declare {{type: team, actor: <team>}} under bypass: in "
-                              f"governance-{org}.yaml (or {{type: org-admin}} for org owners)")
         if kind == "OrganizationAdmin":
             actor_id: int | None = 1
         elif kind == "Team":

@@ -138,7 +138,7 @@ def test_bypass_is_declared_from_the_contract_shape_and_never_an_agent() -> None
              extra={"agents": [AGENT], "bypass": [{"type": "integration", "actor": "shop-agent"}]})
     _refused("org-admin takes no actor", extra={"bypass": [{"type": "org-admin", "actor": "x"}]})
     err = _refused("must be", extra={"bypass": [{"type": "repo-role", "actor": "admin"}]})
-    assert "team | user | integration | org-admin" in err.hint
+    assert "team | repository-role | integration | org-admin" in err.hint
 
 
 def test_repo_visibility_is_a_preflight_check_not_a_setting() -> None:

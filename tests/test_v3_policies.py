@@ -7,6 +7,7 @@ import json
 import pytest
 import yaml
 
+from launchpad.schema import SchemaError
 from launchpad.schema.governance import GovernanceSchema
 from launchpad.v3.contract import load_lock
 from launchpad.v3.policies import (
@@ -182,8 +183,10 @@ def test_bypass_resolves_actor_ids_and_refuses_a_user() -> None:
         {"actor_id": 77, "actor_type": "Team", "bypass_mode": "always"},
         {"actor_id": 1, "actor_type": "OrganizationAdmin", "bypass_mode": "pull_request"},
         {"actor_id": 9, "actor_type": "Integration", "bypass_mode": "always"}]
-    with pytest.raises(BypassError, match=" — put alice in a team"):
-        resolve_bypass(rest, "acme", _gov({"bypass": [{"type": "user", "actor": "alice"}]}).bypass)
+    with pytest.raises(SchemaError, match="cannot exempt a single user"):
+        _gov({"bypass": [{"type": "user", "actor": "alice"}]})
+    assert resolve_bypass(rest, "acme", _gov({"bypass": [{"type": "repository-role", "actor": "maintain"}]}).bypass) \
+        == [{"actor_id": 2, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
     with pytest.raises(BypassError, match="not found .* — install the App"):
         resolve_bypass(rest, "acme", _gov({"bypass": [{"type": "integration", "actor": "nope"}]}).bypass)
 
