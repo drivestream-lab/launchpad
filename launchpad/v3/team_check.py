@@ -27,13 +27,13 @@ def _get(client: Rest, path: str, **kwargs: Any) -> Any | None:
 def team_problems(client: Rest, org: str, repo: str, team: str) -> list[str]:
     """What stops `@org/team` from reviewing `org/repo` (empty list: nothing)."""
     if _get(client, f"/orgs/{org}/teams/{team}") is None:
-        return [f"team {org}/{team} does not exist — declare it under teams: in governance-<org>.yaml and run "
+        return [f"team {org}/{team} does not exist — declare it under teams: in governance-{org}.yaml and run "
                 f"launchpad init-client --meta --apply, or map the decider to an existing team in delivery_roles"]
     problems = []
     members = _get(client, f"/orgs/{org}/teams/{team}/members", params={"per_page": 1})
     if not members:
         problems.append(f"team {org}/{team} has no members — list them under teams.{team}.members in "
-                        f"governance-<org>.yaml and run launchpad init-client --meta --apply")
+                        f"governance-{org}.yaml and run launchpad init-client --meta --apply")
     access = None
     page = 1
     while access is None:
@@ -89,7 +89,7 @@ def check_decider_teams(client: Rest, org: str, repo: str, delivery_roles: dict[
         team = str((delivery_roles or {}).get(decider) or "").strip()
         if not team:
             out.append(f"{decider}: no team in delivery_roles — add '{decider}: <team>' under delivery_roles "
-                       f"in harness-<org>.yaml")
+                       f"in harness-{org}.yaml")
             continue
         if team not in seen:
             probs = team_problems(client, org, repo, team)

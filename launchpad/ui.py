@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from typing import TextIO
@@ -73,9 +74,33 @@ def _border() -> str:
     return "═" * (len(_body_row("")) - 2)
 
 
+# commands that act on a programme (onboard, clients and whoami do not)
+_CLIENT_COMMANDS = ("doctor", "status", "init-client", "apply-scaffold", "apply-harness", "apply-forge-templates",
+                    "apply-gates", "apply-rulesets", "board-bind", "reset-harness")
+
+
+def with_client(line: str) -> str:
+    """Every launchpad command a NEXT box names targets the programme in use.
+
+    With several programmes on one machine, a pasted command without --client
+    resolves the default client and acts on another programme. So the client
+    in use (LAUNCHPAD_CLIENT) goes into every `launchpad …` command here, once,
+    and a `--client <id>` placeholder becomes the real id."""
+    import re
+    cid = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
+    if not cid:
+        return line
+    line = line.replace("--client <id>", f"--client {cid}")
+
+    def add(m: "re.Match[str]") -> str:
+        return f"launchpad --client {cid} {m.group(1)}"
+    return re.sub(r"\blaunchpad\s+(" + "|".join(_CLIENT_COMMANDS) + r")\b", add, line)
+
+
 def format_next_box(lines: list[str]) -> str:
     """Format a bordered NEXT block with wrapped, width-aligned rows."""
     wrapped: list[str] = []
+    lines = [with_client(ln) for ln in lines]
     for line in lines:
         if not line.strip():
             wrapped.append("")

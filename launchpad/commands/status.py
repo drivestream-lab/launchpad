@@ -564,7 +564,10 @@ def _print_delivery_gates_check(
                     continue
                 permission = github_ops.team_repo_permission(client, org, repo, team)
                 if permission is None:
-                    print(f"  [✗] {gate}: {role} → {team} has no access to {org}/{repo} — run: gh api -X PUT "
+                    from launchpad.v3.team_check import team_problems as _tp
+                    gone = [p for p in _tp(client, org, repo, team) if "does not exist" in p]
+                    print(f"  [✗] {gate}: {role} → {team}  ({gone[0]})" if gone else
+                          f"  [✗] {gate}: {role} → {team} has no access to {org}/{repo} — run: gh api -X PUT "
                           f"orgs/{org}/teams/{team}/repos/{org}/{repo} -f permission=push")
                     drift = True
                     continue
@@ -696,9 +699,17 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
         problems.append(("not checked on GitHub (GITHUB_TOKEN not set)",
                          f"add GITHUB_TOKEN to ~/.config/launchpad/env.d/<client>.env, then {lp}doctor"))
     dirty = subprocess.run(["git", "status", "--porcelain"], cwd=repo_path, capture_output=True, text=True).stdout
-    if dirty.strip():
-        fix = f'git -C {repo_path} add -A && git -C {repo_path} commit -m "chore: sync launchpad changes" && git -C {repo_path} push'
-        problems.append((f"uncommitted changes in the clone ({len(dirty.splitlines())} paths) — {fix}", fix))
+    paths = sorted({ln[3:].strip() for ln in dirty.splitlines() if ln.strip()})
+    if "prayog-skills" in paths:
+        fix = f"{lp}apply-harness {flag} --apply"
+        problems.append((f"the prayog-skills checkout differs from the pin — {fix} (do not commit it by hand)", fix))
+        paths.remove("prayog-skills")
+    if paths:
+        shown = " ".join(paths[:6]) + (" …" if len(paths) > 6 else "")
+        fix = (f"cd {repo_path} && git switch -c chore/<CHORE-id>-sync && git add {shown} && "
+               f'git commit -m "chore: sync launchpad changes" && git push -u origin HEAD && gh pr create --fill')
+        problems.append((f"uncommitted changes in the clone: {shown} — commit them on a work branch and open a "
+                         f"pull request (develop and main take pull requests only): {fix}", fix))
     ahead = subprocess.run(["git", "rev-list", "--count", "@{u}..HEAD"], cwd=repo_path, capture_output=True, text=True)
     if ahead.returncode == 0 and ahead.stdout.strip() not in ("", "0"):
         fix = f"git -C {repo_path} push"

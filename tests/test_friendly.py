@@ -117,3 +117,31 @@ def test_a_harness_refusal_names_the_command_that_clears_it(monkeypatch, message
 
     monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
     assert want in _refusal_next(message, False, "svc")
+
+
+def test_every_next_command_targets_the_programme_in_use(monkeypatch) -> None:
+    """GR-02: a pasted NEXT must never act on the default client's programme."""
+    import re
+
+    from launchpad.ui import format_next_box
+
+    monkeypatch.setenv("LAUNCHPAD_CLIENT", "acme")
+    box = format_next_box(["launchpad init-client --meta --apply",
+                           "launchpad apply-harness --repo svc --apply   then: launchpad status --repo svc",
+                           "launchpad --client <id> doctor", "launchpad onboard interview",
+                           "upgrade launchpad kit (see Kit section above)"])
+    flat = " ".join(box.replace("║", " ").split())
+    cmds = re.findall(r"launchpad (?:--client \S+ )?(?:init-client|apply-harness|status|doctor)", flat)
+    assert len(cmds) == 4 and all("--client acme" in c for c in cmds), flat
+    assert "launchpad onboard interview" in flat and "upgrade launchpad kit" in flat
+    assert flat.count("--client acme") == 4
+
+
+def test_a_missing_team_refusal_says_declare_it(monkeypatch) -> None:
+    """GR-03: init-client alone cannot clear a decider mapped to a team nobody declared."""
+    from launchpad.commands.apply_harness import _refusal_next
+
+    monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
+    msg = "not ready:\n    housekeeping-decider: team acme/nosuch does not exist — declare it …"
+    out = _refusal_next(msg, True, "acme-meta", "acme")
+    assert out.startswith("declare nosuch under teams: in governance-acme.yaml") and "harness-acme.yaml" in out
