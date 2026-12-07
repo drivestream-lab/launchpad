@@ -64,11 +64,22 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
             "beta", "pre-release",  # channel (a bad answer first)
             "a-branch",  # prayog ref: a branch, allowed on the pre-release channel
             "", "", "", "",  # one team per decider: accept the defaults
-            "gitlab", "github",  # enforcement profile (a bad answer first)
             "",  # visibility: accept public
             "not a login!", "ana",  # intent team members (a bad answer first)
             "raj, @lee",  # design team
             "raj", "raj",  # release, housekeeping teams
+            # governance
+            "strict", "code-owner",  # task gate (a bad answer first)
+            "label",  # wave sign-off
+            "", "pytest, bandit", "",  # required checks into integration, feature, release
+            "shop-agent[bot]:robot:m1", "shop-agent[bot]:app:model-x",  # agents (a bad type first)
+            "", "", "agent", "",  # autonomy: sign, review, verify (agent), accept
+            "",  # verifiers: none
+            "",  # verify independent: true
+            "",  # keep the contract's kind flows
+            "team:nosuch", "org-admin",  # bypass (an undeclared team first)
+            "",  # decider source: generated
+            "docs/runbooks/ @demo-prog-release advisory",  # extra REVIEWERS line
         ]
     )
     out = StringIO()
@@ -89,10 +100,25 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
     members = {t["name"]: t["members"] for t in gov["teams"]}
     assert members["demo-prog-intent"] == ["ana"] and members["demo-prog-design"] == ["raj", "lee"]
     assert "Not GitHub logins" in out.getvalue()
-    assert gov["profile"] == "github" and gov["repos"]["demo-prog-meta"]["visibility"] == "public"
+    assert "profile" not in gov and gov["repos"]["demo-prog-meta"]["visibility"] == "public"
+    text = out.getvalue()
+    assert "EVERY task pull request waits for" in text and "verify: agent" in text
+    assert gov["autonomy"] == {"sign": {"*": {"*": "human"}}, "review": {"*": "agent"},
+                               "verify": {"*": "agent"}, "accept": {"*": "human"}}
+    assert gov["agents"] == [{"login": "shop-agent[bot]", "type": "app", "model": "model-x"}]
+    assert gov["verify_independent"] is True and gov["verifiers"] == "none"
+    assert gov["bypass"] == [{"type": "org-admin"}]
+    meta = gov["repos"]["demo-prog-meta"]
+    assert meta["required_checks"] == {"feature": ["pytest", "bandit"]}
+    assert meta["reviewers_extra"] == ["docs/runbooks/ @demo-prog-release advisory"]
+    assert "task_gate" not in meta  # a meta repo has no task PRs; the answer goes into the app repo example
+    raw = (cfg / "governance-demo-org.yaml").read_text()
+    assert "#   task_gate: code-owner" in raw and "#   wave_signoff: label" in raw
     assert gov["project_board"]["name"] == "demo_prog"
     assert "require_pr_reviews" not in gov["policy"]
-    load_governance(cfg / "governance-demo-org.yaml")
+    loaded = load_governance(cfg / "governance-demo-org.yaml")
+    assert loaded.autonomy_for("verify", "bug") == "agent" and loaded.autonomy_for("sign", "bug", "prd") == "human"
+    assert loaded.reviewers_extra("demo-prog-meta") == ["docs/runbooks/ @demo-org/demo-prog-release advisory"]
     load_harness(cfg / "harness-demo-org.yaml")
 
 
@@ -113,7 +139,7 @@ def test_a_stable_interview_refuses_an_rc_and_names_the_fix(tmp_path, monkeypatc
     answers = iter(["demo", "", "demo-org", str(tmp_path / "ws"),
                     "",  # channel: accept stable (this build carries a stable release)
                     "v9.9.9-rc.1", "",  # an rc is refused; then accept the stable default
-                    "", "", "", "", "github", "", "ana", "raj", "raj", "raj"])
+                    "", "", "", "", "", "ana", "raj", "raj", "raj", *[""] * 16])
     out = StringIO()
     monkeypatch.setattr("launchpad.onboarding.interview.CLIENTS_FILE", tmp_path / "clients.yaml")
     monkeypatch.setattr("launchpad.onboarding.interview.CONFIG_DIR", tmp_path)

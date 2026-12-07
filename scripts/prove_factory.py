@@ -57,16 +57,18 @@ def main() -> int:
         if needed not in names:
             fail(f"missing label {needed}", errors)
 
+    from launchpad.v3.contract import load_lock as _load_lock
     from launchpad.v3.ruleset import ruleset_payload
-    mandate, github = ruleset_payload("mandate"), ruleset_payload("github")
-    if github.get("merge_method") != "merge-commit-only":
-        fail("ruleset merge_method must be merge-commit-only (contract github.rulesets)", errors)
-    if github.get("bypass") != [] or mandate.get("bypass") != []:
-        fail("ruleset bypass must be empty", errors)
-    if github.get("enforcement") != "active":
-        fail("ruleset enforcement must be active", errors)
-    if "mandate/gate-decision" not in mandate.get("required_status_checks"):
-        fail("mandate profile must require mandate/gate-decision", errors)
+    for role in _load_lock()["rulesets"]["roles"]:
+        payload = ruleset_payload(role)
+        if payload.get("merge_method") != "merge-commit-only":
+            fail(f"{role} ruleset merge_method must be merge-commit-only (contract rulesets.common)", errors)
+        if payload.get("bypass") != []:
+            fail(f"{role} ruleset bypass must be empty by default (contract rulesets.common)", errors)
+        if payload.get("enforcement") != "active":
+            fail(f"{role} ruleset enforcement must be active", errors)
+        if "mandate/gate-decision" in payload.get("required_status_checks"):
+            fail(f"{role} ruleset must not require the retired mandate/gate-decision", errors)
 
     verify_tpl = (
         ROOT / "launchpad" / "templates" / "github" / "workflows" / "mandate-verify.yml"
@@ -134,16 +136,16 @@ def main() -> int:
     except ReviewersError:
         pass
 
-    gh_body = github_ruleset_body("github")
+    gh_body = github_ruleset_body("integration", refs=["develop"])
     if gh_body.get("bypass_actors") != []:
-        fail("github ruleset bypass_actors must be empty", errors)
+        fail("integration ruleset bypass_actors must be empty", errors)
     pr_rule = next(
         (item for item in gh_body.get("rules") or [] if item.get("type") == "pull_request"),
         {},
     )
     methods = (pr_rule.get("parameters") or {}).get("allowed_merge_methods")
     if methods != ["merge"]:
-        fail(f"github ruleset allowed_merge_methods {methods!r}, want ['merge']", errors)
+        fail(f"integration ruleset allowed_merge_methods {methods!r}, want ['merge']", errors)
 
     bound = render_reviewers(
         load_lock(),
@@ -174,7 +176,6 @@ def main() -> int:
                     repo,
                     role=role,
                     labels=label_names,
-                    enforcement_profile="mandate",
                     apply=True,
                     org="drivestream-lab",
                     delivery_roles={
@@ -189,11 +190,9 @@ def main() -> int:
                     repo,
                     role=role,
                     expected_labels=label_names,
-                    enforcement_profile="mandate",
                     tracker={"kind": "github", "project": "prove"},
                     declared_role=role,
                     stack_profile=profile,
-                    status_check_apps={"mandate/gate-decision": 4242},
                 )
                 if gaps:
                     fail(f"seeded {role} repo is not ready: {gaps}", errors)
@@ -203,11 +202,9 @@ def main() -> int:
                         repo,
                         role=role,
                         expected_labels=label_names,
-                        enforcement_profile="mandate",
                         tracker={"kind": "github", "project": "prove"},
                         declared_role=role,
                         stack_profile=profile,
-                        status_check_apps={"mandate/gate-decision": 4242},
                     )
                     if not any("REVIEWERS" in item for item in gaps):
                         fail("readiness did not name missing REVIEWERS", errors)
@@ -219,10 +216,10 @@ def main() -> int:
         return 1
     print("PASS  v3 fixture contract is sdd-delivery/v3 with 32 labels")
     print("PASS  readiness expects profile-scoped labels, not 32 on every repo")
-    print("PASS  ruleset defaults: merge-commit-only, empty bypass, mandate/gate-decision")
+    print("PASS  ruleset per branch role: merge-commit-only, empty bypass, no mandate/gate-decision")
     from launchpad.v3.pin import PIN_REF
     print(f"PASS  pin decision records {PIN_REF} as sdd-delivery/v3")
-    print("PASS  REVIEWERS, CODEOWNERS, folders, mandate skips verify/deploy, readiness")
+    print("PASS  REVIEWERS, CODEOWNERS, folders, verify/deploy stubs, readiness")
     return 0
 
 

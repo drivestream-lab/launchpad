@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""rc.2 slice 1: v3human github-profile recorded config (no Mandate)."""
+"""rc.2 slice 1: v3human recorded config (no Mandate); rc.8 governance read from the contract."""
 
 from __future__ import annotations
 
@@ -27,7 +27,9 @@ def main() -> int:
     from launchpad.schema.governance import load_governance
     from launchpad.schema.harness import load_harness
     from launchpad.schema.programme import load_programme
-    from launchpad.v3.ruleset import github_ruleset_body, require_mandate_check_app
+    from launchpad.v3.ruleset import github_rulesets
+    from launchpad.v3.contract import load_lock
+    from launchpad.v3.policies import branch_names
 
     programme_path = FIXTURE / "programme.yaml"
     governance_path = FIXTURE / "governance-drivestream-lab.yaml"
@@ -56,10 +58,10 @@ def main() -> int:
         fail(f"slug {programme.programme_slug!r}", errors)
     if set(governance.repos) != {"v3human-meta", "v3human-svc"}:
         fail(f"repos {sorted(governance.repos)}", errors)
-    if governance.profile != "github":
-        fail("v3human enforcement profile must be github", errors)
-    if governance.status_check_apps:
-        fail("github profile must not set status_check_apps", errors)
+    if governance.task_gate("v3human-svc") != "reviewed" or governance.wave_signoff("v3human-svc") != "label":
+        fail("v3human-svc must set task_gate reviewed and wave_signoff label", errors)
+    if governance.autonomy_for("verify", "initiative") != "human":
+        fail("v3human verify must be human", errors)
     if (governance.tracker or {}).get("kind") != "github":
         fail("tracker.kind must be github", errors)
     if harness.delivery_contract != "sdd-delivery/v3":
@@ -78,30 +80,28 @@ def main() -> int:
         if "platform-engineer" not in entry.teams:
             fail(f"{name} must bind platform-engineer", errors)
 
-    try:
-        require_mandate_check_app(governance.profile, governance.status_check_apps)
-    except ValueError as exc:
-        fail(str(exc), errors)
-
-    body = github_ruleset_body(governance.profile, check_apps=governance.status_check_apps)
-    check_types = [rule.get("type") for rule in body.get("rules") or []]
-    if "required_status_checks" in check_types:
-        fail("github ruleset must not require status checks", errors)
-    pr_rule = next(rule for rule in body["rules"] if rule["type"] == "pull_request")
-    params = pr_rule.get("parameters") or {}
-    if int(params.get("required_approving_review_count") or 0) != 1:
-        fail("github ruleset must require 1 approval", errors)
-    if not params.get("require_code_owner_review"):
-        fail("github ruleset must require code owner review", errors)
-    if body.get("bypass_actors"):
-        fail("bypass must be empty", errors)
+    names = branch_names(load_lock(), governance.policy)
+    bodies = {b["name"]: b for b in github_rulesets(names, extra_checks=governance.required_checks("v3human-svc"))}
+    for body in bodies.values():
+        pr_rule = next(rule for rule in body["rules"] if rule["type"] == "pull_request")
+        if int((pr_rule.get("parameters") or {}).get("required_approving_review_count") or 0) != 0:
+            fail(f"{body['name']}: native approvals must be 0 (policy-review / policy-gate decide)", errors)
+        if body.get("bypass_actors"):
+            fail("bypass must be empty", errors)
+        if "mandate/gate-decision" in str(body):
+            fail(f"{body['name']} must not require mandate/gate-decision", errors)
+    feature = bodies.get("sdd-governed-feature") or {}
+    checks = [c["context"] for r in feature.get("rules") or [] if r["type"] == "required_status_checks"
+              for c in r["parameters"]["required_status_checks"]]
+    if "pytest" not in checks:
+        fail("the feature ruleset must require the programme's pytest check", errors)
 
     if errors:
-        print("FAIL  v3human github-profile config")
+        print("FAIL  v3human config")
         for item in errors:
             print(f"  {item}")
         return 1
-    print("PASS  v3human is public, github-profile, platform-engineer, no Mandate check")
+    print("PASS  v3human is public, platform-engineer, task gate reviewed, people verify, no Mandate check")
     return 0
 
 

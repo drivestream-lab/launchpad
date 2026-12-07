@@ -1,8 +1,0 @@
-# Generated from REVIEWERS blocking entries.
-# Thresholds and advisory entries are Mandate-only; GitHub enforces blocking paths only.
-# Both files are read from the base branch (develop).
-
-docs/prd/ @product-manager
-docs/outline/ @product-manager
-docs/spec/ @tech-lead
-.github/workflows/ @platform-engineer

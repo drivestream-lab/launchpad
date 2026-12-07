@@ -35,5 +35,7 @@ def visibility_problems(client: Any, org: str, repos: dict[str, str]) -> list[st
     private = sorted(r for r, v in repos.items() if v != "public")
     if not private:
         return []
-    return [f"{org} is on GitHub Free, which cannot enforce branch rulesets on private repos "
-            f"({', '.join(private)}) — set visibility: public for them in governance, or upgrade the org"]
+    return [f"{org} is on GitHub Free, which does not enforce rulesets on private repos ({', '.join(private)}), "
+            f"so every gate there would be advisory — set visibility: public for them in governance-{org}.yaml "
+            f"(an existing repo: gh repo edit {org}/{private[0]} --visibility public "
+            f"--accept-visibility-change-consequences), or upgrade {org} to GitHub Team"]

@@ -2,7 +2,6 @@ apiVersion: launchpad/v1
 kind: GovernanceConfig
 
 org: drivestream-lab
-profile: github
 tracker:
   kind: github
   project: V3 human
@@ -29,12 +28,21 @@ repos:
     teams: [platform-engineer]
     visibility: public
     description: v3 human-pin service
+    task_gate: reviewed
+    wave_signoff: label
+    required_checks:
+      feature: [pytest]
+
+autonomy:
+  sign: {'*': {'*': human}}
+  review: {'*': agent}
+  verify: {'*': human}
+  accept: {'*': human}
+verify_independent: true
 
 policy:
   default_branch: main
   integration_branch: develop
-  require_pr_reviews: 1
-  dismiss_stale_reviews: true
 
 project_board:
   enabled: true

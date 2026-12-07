@@ -82,7 +82,7 @@ def test_the_removal_row_names_each_line_and_the_fix(apply: bool) -> None:
     row = removal_row(removed_lines(OLD, NEW), apply=apply)
     assert ("removed 2 lines" if apply else "removes 2 lines") in row
     assert "docs/prd/ @acme-bot blocking" in row and "docs/outline/ @acme-bot blocking" in row
-    assert " — to keep one, add it to the contract" in row
+    assert " — to keep one, add it under repos." in row
 
 
 @pytest.mark.parametrize("apply", [False, True])
@@ -95,10 +95,10 @@ def test_apply_harness_prints_the_removals(tmp_path: Path, capsys, apply: bool) 
     roles = {d: "team" for d in lock["deciders"]}
     (tmp_path / "REVIEWERS").write_text("docs/custom/ @acme-bot blocking\n", encoding="utf-8")
     _seed_v3_governed(tmp_path, delivery_contract=_V3_CONTRACT, profile_name="meta-pm", role=role,
-                      labels=[{"name": "kind/feature"}], enforcement_profile="github", apply=apply,
+                      labels=[{"name": "kind/feature"}], apply=apply,
                       org="acme", delivery_roles=roles)
     out = capsys.readouterr().out
-    assert "not in the contract: docs/custom/ @acme-bot blocking" in out
+    assert "not in the contract or governance: docs/custom/ @acme-bot blocking" in out
 
 
 # 3. forge-template staleness ------------------------------------------------------------------

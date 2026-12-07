@@ -3,8 +3,9 @@
 The integration and release branches take pull requests only (the contract's
 rulesets), so a fix that says "commit and push" bounces. Every launchpad hint
 that asks a person to land changes uses this one command: a work branch named
-to the contract's pattern (`{kind}/{id}`), the exact paths, and a pull request
-into the integration branch.
+to the contract's pattern (`{kind}/{id}`, kind = the one the contract gives
+launchpad changes, e.g. `harness/PIN-<sha>`), the exact paths, and a pull
+request into the integration branch.
 """
 
 from __future__ import annotations
@@ -14,6 +15,17 @@ import re
 import subprocess
 from pathlib import Path
 from typing import Any
+
+
+def launchpad_kind(lock: dict[str, Any]) -> str:
+    """The kind of a change launchpad lands (the pin move, harness files): the `kind/<k>` label the
+    contract says launchpad sets (launchpad#140: `harness`)."""
+    for label in lock.get("labels") or []:
+        name = str(label.get("name") or "")
+        if name.startswith("kind/") and label.get("set_by") == "launchpad":
+            return name.split("/", 1)[1]
+    raise ValueError("the pinned contract names no kind for launchpad changes (a kind/* label set_by launchpad) "
+                     "— run launchpad apply-harness so the pin carries a contract this launchpad reads")
 
 
 def work_branch(lock: dict[str, Any], kind: str, item: str) -> str:
@@ -69,10 +81,10 @@ def dirty_paths(repo_path: Path) -> list[str]:
 
 
 def pr_command(repo_path: Path, paths: list[str], *, lock: dict[str, Any], integration: str,
-               item: str | None = None, message: str = "chore: sync launchpad changes") -> str:
+               item: str | None = None, message: str = "harness: sync launchpad changes") -> str:
     """A pasteable command: work branch → add the paths → commit → push → PR into the integration branch."""
     item = item or f"SYNC-{_dt.date.today():%Y%m%d}"
-    branch = work_branch(lock, "chore", item)
+    branch = work_branch(lock, launchpad_kind(lock), item)
     shown = " ".join(paths)
     return (f'cd {repo_path} && git switch -c {branch} && git add {shown} && git commit -m "{message}" '
             f"&& git push -u origin {branch} && gh pr create --base {integration} --fill")

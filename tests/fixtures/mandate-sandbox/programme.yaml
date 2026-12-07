@@ -1,8 +1,0 @@
-apiVersion: launchpad/v1
-kind: Programme
-programme: Mandate sandbox
-programme_slug: mandate-sandbox
-org: drivestream-lab
-meta_repo: mandate-sandbox-meta
-forge:
-  provider: github

@@ -1,6 +1,0 @@
-{
-  "role": "service",
-  "enforcement_profile": "mandate",
-  "delivery_contract": "sdd-delivery/v3",
-  "pin": "v3.0.0-rc.1"
-}

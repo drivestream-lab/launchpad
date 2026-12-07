@@ -1,0 +1,213 @@
+"""Governance schema read from the contract's governance: block (8.17L #138, #126, #129, #130, #140, #141)."""
+
+from __future__ import annotations
+
+import copy
+
+import pytest
+
+from launchpad.schema.errors import SchemaError
+from launchpad.schema.governance import GovernanceSchema, unknown_contract_keys
+from launchpad.v3.contract import load_lock
+from launchpad.v3.governance_check import github_problems, governance_rows
+
+LOCK = load_lock()
+
+
+def _gov(extra: dict | None = None, repo: dict | None = None, lock: dict | None = None) -> GovernanceSchema:
+    raw = {
+        "org": "acme",
+        "stack_profiles": {"meta-pm": "m", "python-backend": "p"},
+        "teams": [{"name": "acme-eng"}, {"name": "acme-qa"}],
+        "repos": {
+            "shop-meta": {"stack": "meta-pm", "role": "meta", "teams": ["acme-eng"]},
+            "shop-api": {"stack": "python-backend", "role": "service", "teams": ["acme-eng"], **(repo or {})},
+        },
+        **(extra or {}),
+    }
+    return GovernanceSchema(raw, lock=lock or LOCK)
+
+
+def _refused(match: str, **kwargs) -> SchemaError:
+    with pytest.raises(SchemaError, match=match) as exc:
+        _gov(**kwargs)
+    assert exc.value.hint, f"refusal without a fix: {exc.value}"
+    return exc.value
+
+
+def test_defaults_come_from_the_contract() -> None:
+    gov = _gov()
+    assert gov.task_gate("shop-api") == LOCK["governance"]["task_gate"]["default"] == LOCK["task_gates"]["default"]
+    assert gov.task_gate_needs("shop-api") == LOCK["task_gates"]["levels"][gov.task_gate("shop-api")]["needs"]
+    assert gov.wave_signoff("shop-api") == LOCK["wave_signoff"]["default"]
+    assert gov.required_checks("shop-api") == {}
+    assert gov.verify_independent is True and gov.verifiers == "none" and gov.agents == []
+    assert gov.autonomy_summary() == {"sign": "human", "review": "agent", "verify": "human", "accept": "human"}
+    assert gov.kind_flow("bug") == LOCK["kind_flows"]["bug"]
+    assert gov.bypass == [] and gov.decider_source == {"type": "generated"}
+
+
+def test_values_are_read_from_the_lock_not_a_launchpad_list() -> None:
+    lock = copy.deepcopy(LOCK)
+    lock["task_gates"]["levels"]["paired"] = {"needs": ["verified", "approval", "approval"]}
+    assert _gov(repo={"task_gate": "paired"}, lock=lock).task_gate("shop-api") == "paired"
+    err = _refused("task_gate='paired' is invalid", repo={"task_gate": "paired"})
+    assert "open | verified | reviewed | code-owner" in err.hint and "default: reviewed" in err.hint
+
+
+def test_a_contract_key_launchpad_does_not_know_refuses_to_load() -> None:
+    lock = copy.deepcopy(LOCK)
+    lock["governance"]["escalation_sla"] = {"scope": "programme", "shape": "hours: int", "default": 24}
+    assert unknown_contract_keys(lock) == ["escalation_sla"]
+    with pytest.raises(SchemaError, match="escalation_sla") as exc:
+        _gov({"escalation_sla": 4}, lock=lock)
+    assert "launchpad release that pairs" in exc.value.hint
+    assert unknown_contract_keys(LOCK) == []
+
+
+def test_unknown_and_misplaced_keys_are_refused_with_the_fix() -> None:
+    assert "remove them" in _refused("unknown keys: profile", extra={"profile": "github"}).hint
+    assert "move it under repos.<name>" in _refused("unknown keys: task_gate", extra={"task_gate": "open"}).hint
+    _refused("unknown keys: autonomy", repo={"autonomy": {}})
+
+
+def test_per_repo_settings() -> None:
+    gov = _gov(repo={"task_gate": "code-owner", "wave_signoff": "label",
+                     "required_checks": {"feature": ["pytest", "bandit", "pytest"]}})
+    assert gov.task_gate("shop-api") == "code-owner" and gov.task_gate("shop-meta") == "reviewed"
+    assert gov.wave_signoff("shop-api") == "label"
+    assert gov.required_checks("shop-api") == {"feature": ["pytest", "bandit"]}
+    _refused("wave_signoff='weekly' is invalid", repo={"wave_signoff": "weekly"})
+    _refused("'staging' is not a branch role", repo={"required_checks": {"staging": ["pytest"]}})
+    _refused("must be a list of check names", repo={"required_checks": {"feature": "pytest"}})
+
+
+def test_kind_flow_overrides() -> None:
+    gov = _gov({"kind_flows": {"chore": {"integrate_decider": "housekeeping-decider"}, "bug": {"flow": "feature"}}})
+    assert gov.kind_flow("chore")["integrate_decider"] == "housekeeping-decider"
+    assert gov.kind_flow("bug")["flow"] == "feature" and gov.kind_flow("bug")["done_at"] == "integrate"
+    _refused("spike builds nothing", extra={"kind_flows": {"spike": {"flow": "feature"}}})
+    _refused("not a building flow", extra={"kind_flows": {"bug": {"flow": "none"}}})
+    _refused("not a decider", extra={"kind_flows": {"bug": {"integrate_decider": "cto"}}})
+    _refused("may set only", extra={"kind_flows": {"bug": {"done_at": "closure"}}})
+    _refused("not a kind", extra={"kind_flows": {"epic": {"flow": "feature"}}})
+
+
+AGENT = {"login": "shop-agent[bot]", "type": "app", "model": "model-x"}
+
+
+def test_agents() -> None:
+    gov = _gov({"agents": [AGENT, {"login": "shop-bot", "type": "machine-user", "model": "model-y"}]})
+    assert gov.agent_logins == ["shop-agent[bot]", "shop-bot"]
+    _refused("type='robot' is invalid", extra={"agents": [{**AGENT, "type": "robot"}]})
+    _refused("must have exactly", extra={"agents": [{"login": "x", "type": "app"}]})
+    _refused("listed twice", extra={"agents": [AGENT, AGENT]})
+    _refused("not a GitHub login", extra={"agents": [{**AGENT, "login": "not a login"}]})
+
+
+def test_autonomy_resolution_and_refusals() -> None:
+    gov = _gov({"agents": [AGENT], "autonomy": {
+        "sign": {"prd": {"*": "human"}, "spec": {"*": "agent"}, "integrate": {"*": "human", "bug": "agent"}},
+        "verify": {"*": "agent"}}})
+    assert gov.autonomy_for("sign", "initiative", "spec") == "agent"
+    assert gov.autonomy_for("sign", "bug", "integrate") == "agent"
+    assert gov.autonomy_for("sign", "initiative", "integrate") == "human"
+    assert gov.autonomy_for("sign", "bug", "release") == "human"  # contract default
+    assert gov.autonomy_for("verify", "bug") == "agent" and gov.autonomy_for("review", "bug") == "agent"
+    _refused("'deploy' is not an act", extra={"autonomy": {"deploy": {"*": "human"}}})
+    _refused("'task' is not a gate a decider signs", extra={"autonomy": {"sign": {"task": {"*": "agent"}}}})
+    _refused("'robot' is invalid", extra={"autonomy": {"verify": {"*": "robot"}}})
+    _refused("'epic' is not a kind", extra={"autonomy": {"verify": {"epic": "agent"}}})
+
+
+def test_verifiers_and_independence() -> None:
+    gov = _gov({"verifiers": "acme-qa", "verify_independent": False})
+    assert gov.verifiers == "acme-qa" and gov.verify_independent is False
+    _refused("not a team declared", extra={"verifiers": "qa-guild"})
+    _refused("verify_independent='yes' is invalid", extra={"verify_independent": "yes"})
+
+
+def test_bypass_is_declared_and_never_an_agent() -> None:
+    gov = _gov({"bypass": [{"type": "org-admin"}, {"type": "team", "name": "acme-eng", "mode": "pull_request"}]})
+    assert [(b["type"], b["name"], b["mode"], b["actor_type"]) for b in gov.bypass] == [
+        ("org-admin", "", "always", "OrganizationAdmin"), ("team", "acme-eng", "pull_request", "Team")]
+    _refused("not declared under teams", extra={"bypass": [{"type": "team", "name": "ops"}]})
+    _refused("agents never hold bypass", extra={"agents": [AGENT], "bypass": [{"type": "app", "name": "shop-agent"}]})
+    _refused("org-admin takes no name", extra={"bypass": [{"type": "org-admin", "name": "x"}]})
+    _refused("repo-role 'owner' is invalid", extra={"bypass": [{"type": "repo-role", "name": "owner"}]})
+
+
+def test_decider_source() -> None:
+    gov = _gov({"decider_source": {"type": "app-token", "secret": "POLICY_APP_TOKEN"}})
+    assert gov.decider_source == {"type": "app-token", "secret": "POLICY_APP_TOKEN"}
+    _refused("not a secret name", extra={"decider_source": {"type": "app-token"}})
+    _refused("decider_source must be", extra={"decider_source": "generated"})
+
+
+def test_reviewers_extra() -> None:
+    gov = _gov(repo={"reviewers_extra": ["src/payments/  @acme-qa blocking", "docs/runbooks/ @someone advisory"]})
+    assert gov.reviewers_extra("shop-api") == ["src/payments/ @acme/acme-qa blocking",
+                                               "docs/runbooks/ @someone advisory"]
+    _refused("not a REVIEWERS line", repo={"reviewers_extra": ["src/ acme-qa blocking"]})
+    _refused("catch-all blocking", repo={"reviewers_extra": ["* @acme-qa blocking"]})
+    _refused("already has a contract reviewer line", repo={"reviewers_extra": ["docs/spec/ @acme-qa blocking"]})
+
+
+def test_teams_are_visible() -> None:
+    _refused("wants every team visible", extra={"teams": [{"name": "acme-eng", "privacy": "secret"}]})
+
+
+def test_status_rows_show_the_task_gate_and_flow_per_repo() -> None:
+    gov = _gov(repo={"task_gate": "code-owner", "wave_signoff": "label"})
+    api = dict((t.split(":")[0], (m, t)) for m, t in governance_rows(gov, "shop-api", LOCK))
+    assert "code-owner" in api["task gate"][1] and "code-owner-approval" in api["task gate"][1]
+    assert "label" in api["wave sign-off"][1]
+    assert "shortcut-if-single-task (bug, chore)" in api["flow"][1]
+    meta = dict((t.split(":")[0], (m, t)) for m, t in governance_rows(gov, "shop-meta", LOCK))
+    assert meta["task gate"][0] == "–" and "wave sign-off" not in meta
+    warn = [t for m, t in governance_rows(_gov({"autonomy": {"verify": {"*": "agent"}}}), "shop-api", LOCK) if m == "!"]
+    assert warn and " — add the agent identities" in warn[0]
+
+
+class _GH:
+    def __init__(self, data: dict[str, object]) -> None:
+        self.data = data
+
+    def rest(self, method: str, path: str, **kwargs):
+        if path not in self.data:
+            raise RuntimeError(404)
+        return self.data[path]
+
+
+def test_github_problems_name_the_fix() -> None:
+    gov = GovernanceSchema({
+        "org": "acme", "stack_profiles": {"p": "p"},
+        "teams": [{"name": "acme-eng"}, {"name": "acme-rel"}],
+        "repos": {"shop-api": {"stack": "p", "teams": ["acme-eng"], "visibility": "private"}},
+        "agents": [AGENT, {"login": "shop-bot", "type": "machine-user", "model": "m"},
+                   {"login": "ghost-bot", "type": "machine-user", "model": "m"}],
+        "bypass": [{"type": "team", "name": "acme-rel"}],
+    }, lock=LOCK)
+    gh = _GH({
+        "/orgs/acme": {"plan": {"name": "free"}},
+        "/orgs/acme/teams/acme-eng": {"privacy": "secret"},
+        "/orgs/acme/teams/acme-rel": {"privacy": "closed"},
+        "/repos/acme/shop-api/rulesets": [{"id": 1}],
+        "/repos/acme/shop-api/rulesets/1": {"bypass_actors": [{"actor_type": "Integration", "actor_id": 77}]},
+        "/users/shop-agent%5Bbot%5D": {"login": "shop-agent[bot]"},
+        "/apps/shop-agent": {"id": 77},
+        "/users/shop-bot": {"login": "shop-bot"},
+        "/orgs/acme/memberships/shop-bot": {"role": "admin"},
+        "/orgs/acme/teams/acme-rel/memberships/shop-bot": {"state": "active"},
+        "/orgs/acme/installations": {"installations": [
+            {"app_slug": "shop-agent", "permissions": {"pull_requests": "write", "issues": "read"}}]},
+    })
+    probs = github_problems(gh, gov, "shop-api", LOCK)
+    text = "\n".join(p for p, _ in probs)
+    assert "GitHub Free" in text and "advisory" in text
+    assert "acme-eng is secret" in text
+    assert "ghost-bot does not exist" in text
+    assert "shop-bot is an owner" in text and "shop-bot is in acme-rel, a bypass team" in text
+    assert "shop-agent[bot] is a bypass actor" in text
+    assert "shop-agent[bot] cannot act as autonomy allows (it lacks issues write)" in text
+    assert all(fix for _, fix in probs) and all(" — " in p for p, _ in probs), probs

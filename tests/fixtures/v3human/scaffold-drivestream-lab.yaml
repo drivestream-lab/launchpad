@@ -23,5 +23,5 @@ repos:
     ref: v0.3.5
     context:
       service_name: v3human-svc
-      service_description: Dummy service for rc.2 github-profile live proof
+      service_description: Dummy service for rc.2 live proof
       default_port: "8000"

@@ -57,13 +57,9 @@ check "reviewer teams are checked against GitHub" "$PYTHON" -m pytest -q tests/t
 check "branch policies and rulesets come from the contract" "$PYTHON" -m pytest -q tests/test_v3_policies.py
 check "issue forms and board columns come from the contract" "$PYTHON" -m pytest -q tests/test_v3_forms_board.py
 
-# Slice 5 — mandate-sandbox recorded config + dry-run readiness
-check "scripts/prove_sandbox.py is executable" test -x scripts/prove_sandbox.py
-check "mandate-sandbox dry-run readiness" "$PYTHON" scripts/prove_sandbox.py
-
-# rc.2 slice 1 — v3human github-profile recorded config (no Mandate)
+# rc.2 slice 1 — v3human recorded config (no Mandate); rc.8 governance from the contract
 check "scripts/prove_v3human.py is executable" test -x scripts/prove_v3human.py
-check "v3human github-profile config" "$PYTHON" scripts/prove_v3human.py
+check "v3human config" "$PYTHON" scripts/prove_v3human.py
 check "github_ops maps done to closed" grep -q "github_issue_state" launchpad/github_ops.py
 check "docs/contract-v3.md exists" test -f docs/contract-v3.md
 check "docs/v2-to-v3.md exists" test -f docs/v2-to-v3.md

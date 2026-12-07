@@ -93,7 +93,7 @@ All apply commands default to **`--dry-run`**. Pass **`--apply`** to execute.
 | `apply-scaffold` | Cookiecutter from scaffold YAML | `--meta` or `--repo <name>` |
 | `apply-harness` | Pin rules + prayog submodules, AGENTS.md, CLAUDE.md, symlinks | `--meta` or `--repo <name>` |
 | `apply-gates` | v3 labels + REVIEWERS | `--meta` or `--repo <name>` |
-| `apply-rulesets` | Upsert `sdd-governed` (github or mandate profile) | `--meta` or `--repo <name>` |
+| `apply-rulesets` | Upsert `sdd-governed-<role>` rulesets from the contract + governance required_checks | `--meta` or `--repo <name>` |
 | `reset-harness` | Clear local harness materialization (hubs, pin, AGENTS block) | `--meta` or `--repo <name>` |
 | `apply-forge-templates` | Issue forms + PR template | `--meta` or `--repo <name>` |
 | `status` | Readiness checklist + NEXT | `--meta` or `--repo <name>` |

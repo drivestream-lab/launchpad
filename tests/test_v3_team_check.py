@@ -55,7 +55,7 @@ def _seed(tmp_path: Path, apply: bool, checker) -> None:
     (tmp_path / ".harness-pin.yaml").write_text("profile: python-backend\n", encoding="utf-8")
     roles = {d: "owners" for d in ("intent-decider", "design-decider", "release-decider", "housekeeping-decider")}
     _seed_v3_governed(tmp_path, delivery_contract="sdd-delivery/v3", profile_name="python-backend", role="service",
-                      labels=[{"name": "kind/initiative"}], enforcement_profile="github", apply=apply,
+                      labels=[{"name": "kind/initiative"}], apply=apply,
                       org="org", delivery_roles=roles, known_teams={"owners"}, pin_ref="contract-v3",
                       team_checker=checker)
 
@@ -81,5 +81,5 @@ def test_an_undeclared_decider_team_is_refused_on_every_repo_role(tmp_path: Path
     (tmp_path / ".harness-pin.yaml").write_text("profile: x\n", encoding="utf-8")
     with pytest.raises(ReviewersError, match="team org/nosuch is not declared"):
         _seed_v3_governed(tmp_path, delivery_contract="sdd-delivery/v3", profile_name="python-backend", role=role,
-                          labels=[], enforcement_profile="github", apply=False, org="org", delivery_roles=roles,
+                          labels=[], apply=False, org="org", delivery_roles=roles,
                           known_teams={"owners"}, pin_ref="contract-v3", team_checker=lambda e: [])

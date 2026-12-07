@@ -30,7 +30,7 @@ def seed_governed_repo(
     *,
     role: str,
     labels: list[dict[str, str]] | list[str],
-    enforcement_profile: str,
+    reviewers_extra: list[str] | None = None,
     stack_profile: str = "",
     apply: bool = True,
     org: str = "",
@@ -48,12 +48,12 @@ def seed_governed_repo(
         org=org,
         delivery_roles=delivery_roles or {},
         known_teams=known_teams,
+        extra=reviewers_extra,
     )
     entries = parse_reviewers(reviewers_text)
     codeowners_text = generate_codeowners(entries)
     verify_text = VERIFY_TEMPLATE.read_text(encoding="utf-8")
     deploy_text = DEPLOY_TEMPLATE.read_text(encoding="utf-8")
-    seed_verify_deploy = enforcement_profile != "mandate"
     pin_profile = stack_profile or ("meta-pm" if role == "meta" else "python-backend")
     pin_path = repo_path / ".harness-pin.yaml"
     keep_existing_pin = pin_path.is_file()
@@ -78,7 +78,7 @@ def seed_governed_repo(
             )
         names = []
     labels_payload = {"labels": names}
-    ruleset = ruleset_payload(enforcement_profile, lock)
+    ruleset = {role: ruleset_payload(role, lock) for role in lock["rulesets"]["roles"]}
 
     planned = {
         "REVIEWERS": "REVIEWERS",
@@ -87,26 +87,16 @@ def seed_governed_repo(
         "labels": ".launchpad/labels.yaml",
         "ruleset": ".launchpad/ruleset.yaml",
     }
-    if seed_verify_deploy:
-        planned["mandate-verify"] = ".github/workflows/mandate-verify.yml"
-        planned["deploy-stub"] = ".github/workflows/deploy-stub.yml"
+    planned["mandate-verify"] = ".github/workflows/mandate-verify.yml"
+    planned["deploy-stub"] = ".github/workflows/deploy-stub.yml"
     if not apply:
         planned["folders"] = ", ".join(seed_artifact_folders(repo_path, role, apply=False, lock=lock))
         return planned
 
     _write(repo_path / "REVIEWERS", reviewers_text, apply=True)
     _write(repo_path / ".github" / "CODEOWNERS", codeowners_text, apply=True)
-    if seed_verify_deploy:
-        _write(
-            repo_path / ".github" / "workflows" / "mandate-verify.yml",
-            verify_text,
-            apply=True,
-        )
-        _write(
-            repo_path / ".github" / "workflows" / "deploy-stub.yml",
-            deploy_text,
-            apply=True,
-        )
+    _write(repo_path / ".github" / "workflows" / "mandate-verify.yml", verify_text, apply=True)
+    _write(repo_path / ".github" / "workflows" / "deploy-stub.yml", deploy_text, apply=True)
     if keep_existing_pin:
         planned.pop("pin", None)
     else:
@@ -124,7 +114,6 @@ def seed_governed_repo(
     seed_artifact_folders(repo_path, role, apply=True, lock=lock)
     record = {
         "role": role,
-        "enforcement_profile": enforcement_profile,
         "delivery_contract": PIN_CONTRACT,
         "pin": pin_ref or PIN_REF,
     }

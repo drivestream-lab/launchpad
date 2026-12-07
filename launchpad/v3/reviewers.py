@@ -68,6 +68,9 @@ REVIEWERS_HEADER = (
 )
 
 
+PROGRAMME_HEADER = "# programme — governance reviewers_extra (the contract's lines above win on the same path)"
+
+
 def render_reviewers(
     lock: dict,
     role: str,
@@ -75,8 +78,10 @@ def render_reviewers(
     org: str,
     delivery_roles: dict[str, str],
     known_teams: set[str] | None = None,
+    extra: list[str] | None = None,
 ) -> str:
-    """REVIEWERS for a repo role from the contract's reviewer rules, deciders bound to teams."""
+    """REVIEWERS for a repo role from the contract's reviewer rules, deciders bound to teams, then the
+    programme's own lines (governance reviewers_extra). The contract's line wins on the same path."""
     org_slug = (org or "").strip()
     if not org_slug:
         raise ReviewersError("org is required to bind REVIEWERS to GitHub teams — set org: in governance-<org>.yaml")
@@ -96,6 +101,11 @@ def render_reviewers(
                                  f"governance-{org_slug}.yaml (init-client --meta --apply creates it), or map {decider} "
                                  f"to a declared team")
         lines.append(f"{rule['path']} @{org_slug}/{team} {rule['mode']}")
+    contract_paths = {rule["path"] for rule in rules}
+    programme = [ln for ln in (extra or []) if ln.split()[0] not in contract_paths]
+    if programme:
+        lines.append(PROGRAMME_HEADER)
+        lines.extend(programme)
     return "\n".join(lines) + "\n"
 
 
@@ -107,13 +117,13 @@ def removed_lines(old_text: str, new_text: str) -> list[str]:
     return [ln for ln in entries(old_text) if ln not in keep]
 
 
-def removal_row(removed: list[str], *, apply: bool) -> str:
+def removal_row(removed: list[str], *, apply: bool, org: str = "<org>", repo: str = "<repo>") -> str:
     """The row that names every line a regeneration drops — never a silent removal."""
     verb = "removed" if apply else "removes"
     noun = "line" if len(removed) == 1 else "lines"
-    return (f"REVIEWERS {verb} {len(removed)} {noun} not in the contract: {'; '.join(removed)} — to keep one, add "
-            f"it to the contract's github.reviewers rules in prayog-skills (a programme cannot declare its own "
-            f"reviewer lines yet), then re-run apply-harness")
+    return (f"REVIEWERS {verb} {len(removed)} {noun} not in the contract or governance: {'; '.join(removed)} — "
+            f"to keep one, add it under repos.{repo}.reviewers_extra in governance-{org}.yaml, then re-run "
+            f"apply-harness")
 
 
 def generate_codeowners(entries: list[ReviewerEntry]) -> str:
