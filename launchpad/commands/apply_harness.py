@@ -25,6 +25,7 @@ from launchpad.harness.community_skills import (
     REGISTRY_PATH,
     check_community_pins,
     community_skill_names,
+    CommunityPinError,
     install_community_skills,
 )
 from launchpad.harness.paths import (
@@ -458,26 +459,37 @@ def _resolve_v3_labels(
     return None
 
 
-def _seed_branch_policies(repo_path: Path, *, delivery_contract: str, policy: dict | None, apply: bool) -> None:
-    """Write the branch-name and merge-source policies from the pinned contract (every v3 repo)."""
-    if delivery_contract != _V3_CONTRACT:
-        return
-    from launchpad.v3.policies import POLICIES, branch_names
+def _seed_policy_files(repo_path: Path, *, governance, role: str, org: str, delivery_roles: dict[str, str] | None,
+                       reviewers_extra: list[str] | None, known_teams: set[str] | None, apply: bool) -> None:
+    """Write the generated policy checks (policy.json, the evaluator, the policy workflows) from the pinned
+    contract and governance (every v3 repo). Deciders: the bound teams' members on GitHub (the declared
+    members without a token)."""
+    from launchpad.v3.policies import generated_files, policy_config, team_members
     lock = load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL)
-    names = branch_names(lock, policy)
-    for name, render in POLICIES.items():
-        dest = repo_path / ".github" / "workflows" / name
-        text = render(lock, names)
+    reviewers_text = render_reviewers(lock, role, org=org, delivery_roles=delivery_roles or {},
+                                      known_teams=known_teams, extra=reviewers_extra)
+    client = None
+    if os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"):
+        from launchpad.github_client import GitHubClient
+        client = GitHubClient(dry_run=False)
+    try:
+        config = policy_config(lock, governance, repo_path.name, repo_role=role, delivery_roles=delivery_roles or {},
+                               reviewers_text=reviewers_text, members=team_members(governance, client))
+    finally:
+        if client is not None:
+            client.close()
+    for rel, text in generated_files(lock, governance, config).items():
+        dest = repo_path / rel
         same = dest.is_file() and dest.read_text(encoding="utf-8") == text
         if not apply:
-            print(f"    [dry-run] .github/workflows/{name}  ← contract branches {'(unchanged)' if same else ''}")
+            print(f"    [dry-run] {rel}  ← contract + governance{'  (unchanged)' if same else ''}")
             continue
         if same:
-            print(f"  –  unchanged  .github/workflows/{name}")
+            print(f"  –  unchanged  {rel}")
             continue
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(text, encoding="utf-8")
-        print(f"  ✔  policy  ← contract branches  →  .github/workflows/{name}")
+        print(f"  ✔  policy check  ← contract + governance  →  {rel}")
 
 
 def _seed_delivery_workflows(
@@ -535,6 +547,7 @@ def _seed_v3_governed(
     known_teams: set[str] | None = None,
     pin_ref: str | None = None,
     team_checker=None,
+    governance=None,
 ) -> None:
     if delivery_contract != _V3_CONTRACT:
         return
@@ -576,6 +589,9 @@ def _seed_v3_governed(
     for key, rel in planned.items():
         prefix = "    [dry-run] " if not apply else "  ✔  "
         print(f"{prefix}v3 {key}  →  {rel}")
+    if governance is not None:
+        _seed_policy_files(repo_path, governance=governance, role=role, org=org, delivery_roles=delivery_roles,
+                           reviewers_extra=reviewers_extra, known_teams=known_teams, apply=apply)
     if removed:
         print(f"{'    [dry-run] ' if not apply else '  !  '}{removal_row(removed, apply=apply, org=org, repo=repo_path.name)}")
 
@@ -687,7 +703,7 @@ def _apply_harness_to_repo(
     reviewers_extra: list[str] | None = None,
     delivery_roles: dict[str, str] | None = None,
     known_teams: set[str] | None = None,
-    branch_policy: dict | None = None,
+    governance=None,
     channel: str,
 ) -> int:
     prayog_submodule = repo_path / PRAYOG_SKILLS_SUBMODULE_REL
@@ -841,12 +857,6 @@ def _apply_harness_to_repo(
             profile_name=profile_name,
             apply=False,
         )
-        _seed_branch_policies(
-            repo_path,
-            delivery_contract=delivery_contract,
-            policy=branch_policy,
-            apply=False,
-        )
         v3_labels: list[dict[str, str]] = []
         if delivery_contract == _V3_CONTRACT:
             try:
@@ -877,6 +887,7 @@ def _apply_harness_to_repo(
                 known_teams=known_teams,
                 pin_ref=agent_skills_ref or None,
                 team_checker=_github_team_checker(org, target, delivery_roles),
+                governance=governance,
             )
         except ReviewersError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
@@ -953,7 +964,15 @@ def _apply_harness_to_repo(
         apply=True,
     )
 
-    community_names = install_community_skills(repo_path, profile, community_pins, apply=True)
+    try:
+        community_names = install_community_skills(repo_path, profile, community_pins, apply=True)
+    except CommunityPinError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        flag = "--meta" if target == meta_repo else f"--repo {target}"
+        print_next_box([f"check that the community repo and ref in config/harness-{org}.yaml are reachable "
+                        f"(git ls-remote <url> <ref>), fix the community_skills entry, then: "
+                        f"launchpad apply-harness {flag} --apply"])
+        return 1
     all_skill_names = skill_names + community_names
 
     _seed_harness_pin(
@@ -987,12 +1006,6 @@ def _apply_harness_to_repo(
         profile_name=profile_name,
         apply=True,
     )
-    _seed_branch_policies(
-        repo_path,
-        delivery_contract=delivery_contract,
-        policy=branch_policy,
-        apply=True,
-    )
     v3_labels: list[dict[str, str]] = []
     if delivery_contract == _V3_CONTRACT:
         try:
@@ -1015,6 +1028,7 @@ def _apply_harness_to_repo(
             known_teams=known_teams,
             pin_ref=agent_skills_ref or None,
             team_checker=_github_team_checker(org, target, delivery_roles),
+            governance=governance,
         )
     except (ReviewersError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
@@ -1168,7 +1182,7 @@ def _run_apply_harness(
             reviewers_extra=gov.reviewers_extra(target),
             delivery_roles=h.delivery_roles,
             known_teams=set(gov.team_names),
-            branch_policy=gov.policy,
+            governance=gov,
             channel=h.channel,
         )
     finally:
@@ -1198,6 +1212,10 @@ def _run_apply_harness(
             item = f"PIN-{tip}" if "prayog-skills" in changed and tip else None
             next_steps.insert(0, pr_command(repo_path, changed, lock=lock, integration=integration,
                                             item=item, message="harness: sync harness and delivery workflows"))
+            from launchpad.v3.policies import harness_pr_approval
+            approval = harness_pr_approval(lock, gov, h.delivery_roles, changed)
+            if approval:
+                next_steps.insert(1, approval)
             if "REVIEWERS" in changed:
                 head = subprocess.run(["git", "show", "HEAD:REVIEWERS"], cwd=repo_path,
                                       capture_output=True, text=True).stdout

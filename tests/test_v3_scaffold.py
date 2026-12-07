@@ -50,7 +50,24 @@ def _ready(tmp_path: Path, role: str = "service") -> Path:
         delivery_roles=SEED_ROLES,
         known_teams={"v3live-owners"},
     )
+    _write_policy_files(tmp_path, role)
     return tmp_path
+
+
+def _write_policy_files(repo: Path, role: str) -> None:
+    """What apply-harness generates next to the seed: policy.json, the evaluator and the policy workflows."""
+    from launchpad.schema.governance import GovernanceSchema
+    from launchpad.v3.policies import generated_files, policy_config
+
+    lock = load_lock()
+    gov = GovernanceSchema({"org": "drivestream-lab", "stack_profiles": {"python-backend": "p"},
+                            "teams": [{"name": "v3live-owners", "members": ["owner"]}]}, lock=lock)
+    text = render_reviewers(lock, role, org="drivestream-lab", delivery_roles=SEED_ROLES)
+    cfg = policy_config(lock, gov, repo.name, repo_role=role, delivery_roles=SEED_ROLES, reviewers_text=text,
+                        members=lambda t: ["owner"])
+    for rel, body in generated_files(lock, gov, cfg).items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(body, encoding="utf-8")
 
 
 PACKAGED_PIN_FILE = REPO_ROOT / "launchpad" / "decisions" / "pin-prayog-skills-v3.yaml"
@@ -166,14 +183,8 @@ def test_seeded_github_service_repo_is_ready(tmp_path: Path):
     for rel in artifact_layout(load_lock(), "service")[0]:
         assert (repo / rel).is_dir()
     assert (repo / "tests/quarantine.yaml").is_file()
-    verify = (repo / ".github/workflows/mandate-verify.yml").read_text(encoding="utf-8")
-    assert "verify.yml@main" not in verify
-    assert "workflow_dispatch" in verify
-    assert "github profile" in verify
-    deploy = (repo / ".github/workflows/deploy-stub.yml").read_text(encoding="utf-8")
-    for field in ("commit", "environment", "started-at", "finished-at", "result"):
-        assert field in deploy
-    assert ".slice(0, 140)" in deploy
+    assert not (repo / ".github/workflows/mandate-verify.yml").exists()
+    assert not (repo / ".github/workflows/deploy-stub.yml").exists()
 
 
 def test_readiness_rejects_branch_pin(tmp_path: Path):
@@ -247,8 +258,8 @@ def test_seed_does_not_restore_deleted_item_papers(tmp_path: Path):
         ("REVIEWERS", "REVIEWERS"),
         (".github/CODEOWNERS", "CODEOWNERS"),
         ("docs/spec", "docs/spec"),
-        (".github/workflows/mandate-verify.yml", "mandate-verify caller"),
-        (".github/workflows/deploy-stub.yml", "deploy pipeline"),
+        (".github/workflows/policy.yml", "generated policy check .github/workflows/policy.yml"),
+        (".github/prayog/policy.json", "generated policy check .github/prayog/policy.json"),
         (".harness-pin.yaml", "v3 pin"),
         (".launchpad/labels.yaml", "labels"),
         (".launchpad/ruleset.yaml", "governed ruleset"),

@@ -29,6 +29,10 @@ REGISTRY_PATH = "skills/community/registry.yaml"
 _FULL_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 
+class CommunityPinError(RuntimeError):
+    """A community skill submodule could not be pinned at its checked ref."""
+
+
 def _reviewed_entry(registry: dict[str, Any], spec: CommunitySkillRef) -> dict[str, Any] | None:
     """The active registry entry that reviewed this upstream repo, tag and skill folder."""
     for entry in registry.get("skills") or []:
@@ -151,10 +155,9 @@ def install_community_skills(
             ):
                 installed.append(spec.skill)
         else:
-            print(
-                f"  ✗  community submodule pin failed: {spec.url}@{ref}",
-                file=sys.stderr,
-            )
+            print(f"  ✗  community submodule pin failed: {spec.url}@{ref}", file=sys.stderr)
+            raise CommunityPinError(f"community submodule {spec.submodule_rel} could not be pinned at "
+                                    f"{spec.url}@{ref}")
 
     return installed
 

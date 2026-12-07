@@ -761,8 +761,10 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
         if checkout and checkout in tips:  # apply-harness moved the pin; it is not committed yet
             fix = pr_command(repo_path, ["prayog-skills"] + paths, lock=lock, integration=integration,
                              item=f"PIN-{checkout[:7]}", message="harness: move the prayog-skills pin")
+            from launchpad.v3.policies import harness_pr_approval
+            approval = harness_pr_approval(lock, gov, roles, ["prayog-skills"] + paths)
             problems.append((f"the prayog-skills pin moved to {checkout[:7]} and is not committed — land it "
-                             f"through a pull request: {fix}", fix))
+                             f"through a pull request: {fix}" + (f"; {approval}" if approval else ""), fix))
             paths = []
         else:  # the checkout drifted off both the recorded pin and the declared ref
             fix = f"{lp}apply-harness {flag} --apply"
@@ -785,6 +787,109 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
     if not problems:
         print("  [✔] deciders bound to teams that can sign, each branch role's branch and ruleset, Issues on, teams "
               "visible, agent identities without admin or bypass, clone clean")
+        return ""
+    for prob, _ in problems:
+        print(f"  [✗] {prob}")
+    return next((f for _, f in problems if f), "fix the ✗ rows above")
+
+
+def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any, flag: str) -> str:
+    """The generated policy checks (#125-#130, #140): what each pull request needs, whether the generated
+    files and policy.json's decider lists match the contract, governance and the teams, and on GitHub the
+    rulesets' checks / pins / bypass actors, the Actions event policies and bypassed pushes. Returns the
+    command that fixes the first problem ("" when none)."""
+    import json as _json
+    from launchpad.v3.contract import load_lock
+    from launchpad.v3.policies import (actions_event_policies, branch_names, decider_drift, drift,
+                                       event_policy_problems, generated_files, list_event_policies, policy_config,
+                                       pr_needs, team_members)
+    from launchpad.v3.reviewers import ReviewersError, render_reviewers
+    from launchpad.v3.ruleset import RULESET_NAME, BypassError, github_rulesets, resolve_bypass, ruleset_drift
+
+    _section("Policy checks")
+    client_id = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
+    lp = f"launchpad {'--client ' + client_id + ' ' if client_id else ''}"
+    lock = load_lock(repo_path / "prayog-skills")
+    entry = gov.repos.get(repo)
+    role = entry.role if entry else ("meta" if flag == "--meta" else "")
+    roles = h.delivery_roles or {}
+    for row in pr_needs(lock, gov, repo, role, roles):
+        print(f"  [→] {row}")
+    problems: list[tuple[str, str]] = []
+    token = bool(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"))
+    client = None
+    if token:
+        from launchpad.github_client import GitHubClient
+        client = GitHubClient(dry_run=False)
+    try:
+        reviewers_text = render_reviewers(lock, role, org=org, delivery_roles=roles, known_teams=set(gov.team_names),
+                                          extra=gov.reviewers_extra(repo))
+    except ReviewersError as exc:
+        print(f"  [✗] policy.json not checked: {exc}")
+        return f"{lp}apply-harness {flag} --apply"
+    harness = f"{lp}apply-harness {flag} --apply"
+    config = policy_config(lock, gov, repo, repo_role=role, delivery_roles=roles, reviewers_text=reviewers_text,
+                           members=team_members(gov, client))
+    files = generated_files(lock, gov, config)
+    stale = drift(repo_path, files)
+    if stale:
+        problems.append((f"generated policy files differ from the contract and governance: {', '.join(stale)} — "
+                         f"{harness}, then land them through a pull request", harness))
+    written_path = repo_path / lock["policy_json"]["path"]
+    if written_path.is_file() and gov.decider_source["type"] == "generated":
+        try:
+            rows = decider_drift(_json.loads(written_path.read_text(encoding="utf-8")), config)
+        except ValueError:
+            rows = ["policy.json is not valid JSON"]
+        if rows:
+            src = "the teams on GitHub" if token else f"the members declared in governance-{org}.yaml"
+            problems.append((f"policy.json deciders differ from {src}: {'; '.join(rows[:4])} — {harness}, then land "
+                             f"it through a pull request (policy-gate reads the committed list)", harness))
+    if client is not None:
+        from launchpad.github_client import GitHubError
+        rulesets_fix = f"{lp}apply-rulesets {flag} --apply"
+        try:
+            actors = resolve_bypass(client, org, gov.bypass)
+        except BypassError as exc:
+            problems.append((str(exc), str(exc).split(" — ", 1)[-1]))
+            actors = None
+        try:
+            listed = {r.get("name"): r for r in client.rest("GET", f"/repos/{org}/{repo}/rulesets") or []}
+            if actors is not None:
+                for body in github_rulesets(branch_names(lock, gov.policy), lock=lock,
+                                            extra_checks=gov.required_checks(repo), bypass_actors=actors):
+                    rs = listed.get(body["name"])
+                    if rs is None:
+                        continue  # GitHub governance names the missing ruleset
+                    live = client.rest("GET", f"/repos/{org}/{repo}/rulesets/{rs['id']}") or {}
+                    for gap in ruleset_drift(live, body):
+                        if not gap.startswith("targets "):
+                            problems.append((f"ruleset {body['name']} {gap} — {rulesets_fix}", rulesets_fix))
+            for rs in listed.values():
+                live = client.rest("GET", f"/repos/{org}/{repo}/rulesets/{rs['id']}") or {}
+                for a in live.get("bypass_actors") or []:
+                    print(f"  [!] bypass actor on {rs.get('name')}: {a.get('actor_type')} {a.get('actor_id')} "
+                          f"({a.get('bypass_mode')}) — every push it makes skips the policy checks")
+            suites = client.rest("GET", f"/repos/{org}/{repo}/rulesets/rule-suites",
+                                 params={"rule_suite_result": "bypass", "time_period": "week"}) or []
+            for suite in suites[:3]:
+                problems.append((f"{suite.get('actor_name')} bypassed the rulesets on {suite.get('ref')} "
+                                 f"({str(suite.get('after_sha') or '')[:7]}, {suite.get('pushed_at')}) — repair it with "
+                                 f"{lock['receipts']['repair']} or revert through a pull request", ""))
+        except GitHubError as exc:
+            print(f"  [?] rulesets not checked ({exc.status})")
+        try:
+            gaps = event_policy_problems(list_event_policies(client, org, repo), actions_event_policies(lock))
+            problems += [(f"{g} (public repos run pull_request_target only where a policy allows it) — "
+                          f"{rulesets_fix}", rulesets_fix) for g in gaps]
+        except GitHubError as exc:
+            print(f"  [?] Actions event policies not checked ({exc.status})")
+        client.close()
+    else:
+        print("  [?] rulesets, bypass and Actions event policies not checked on GitHub (GITHUB_TOKEN not set)")
+    if not problems:
+        print("  [✔] generated policy files and deciders current; rulesets require and pin the policy checks; "
+              "Actions event policies in place")
         return ""
     for prob, _ in problems:
         print(f"  [✗] {prob}")
@@ -1067,11 +1172,15 @@ def _run_status(
             drift_detected = True
             reviewer_drift = True
     gov_fix = ""
+    policy_fix = ""
     reviewer_drift = False
     if clone_ok and h and h.delivery_contract and gov:
         gov_fix = _print_github_governance_check(repo_path, org, target, gov, h,
                                                  "--meta" if meta else f"--repo {target}", bool(ref_fix))
         if gov_fix:
+            drift_detected = True
+        policy_fix = _print_policy_checks(repo_path, org, target, gov, h, "--meta" if meta else f"--repo {target}")
+        if policy_fix:
             drift_detected = True
     if meta:
         if h:
@@ -1126,6 +1235,8 @@ def _run_status(
         next_cmd = f"launchpad {client_prefix}apply-forge-templates {flag} --apply{force}"
     elif gov_fix:
         next_cmd = gov_fix
+    elif policy_fix:
+        next_cmd = policy_fix
     elif gate_drift:
         next_cmd = f"launchpad {client_prefix}apply-gates {flag} --apply"
     elif reviewer_drift:
