@@ -76,40 +76,55 @@ def _profile_matches(profile_name: str, profiles: list[str]) -> bool:
 def resolve_gate_resources(
     submodule_root: Path,
     profile_name: str,
-) -> tuple[list[dict[str, str]], dict[str, str]]:
-    """Return profile-scoped labels and portable review-role requirements."""
-    raw = load_delivery_contract(submodule_root)
-    github = raw.get("github") or {}
-    if not isinstance(github, dict):
-        raise HarnessResolveError("delivery contract github section must be a mapping")
+    governance=None,
+) -> tuple[list[dict[str, str]], dict[str, list[str]]]:
+    """Profile-scoped labels and gate deciders, read from the pinned contract lock.
+
+    Labels come from the lock's ``labels``; deciders from ``gates.<g>.decider``.
+    A gate whose decider comes from elsewhere (``decider_from: kind_flows.<field>``)
+    lists every decider that field names across the kinds, with the programme's
+    governance overrides when ``governance`` is given. Gates with decider ``none``
+    are left out (their rule is the task-gate level, not a team).
+    """
+    from launchpad.v3.contract import ContractError, load_lock
+
+    try:
+        lock = load_lock(submodule_root)
+    except ContractError as exc:
+        raise HarnessResolveError(str(exc)) from exc
 
     labels: list[dict[str, str]] = []
-    for entry in github.get("labels") or []:
+    for entry in lock.get("labels") or []:
         if not isinstance(entry, dict):
-            raise HarnessResolveError("delivery contract labels must be mappings")
-        profiles = [str(p) for p in (entry.get("profiles") or [])]
-        if profiles and not _profile_matches(profile_name, profiles):
+            raise HarnessResolveError("contract lock labels must be mappings")
+        if not _profile_matches(profile_name, [str(p) for p in (entry.get("profiles") or [])]):
             continue
         name = str(entry.get("name") or "").strip()
         color = str(entry.get("color") or "").strip().lstrip("#")
-        description = str(entry.get("description") or "").strip()
         if not name or not color:
-            raise HarnessResolveError("delivery label requires name and color")
-        labels.append(
-            {"name": name, "color": color, "description": description}
-        )
+            raise HarnessResolveError("contract lock label requires name and color")
+        labels.append({"name": name, "color": color, "description": str(entry.get("description") or "").strip()})
 
-    roles: dict[str, str] = {}
-    for gate, entry in (github.get("review_roles") or {}).items():
-        if not isinstance(entry, dict):
-            raise HarnessResolveError("review role entries must be mappings")
-        profiles = [str(p) for p in (entry.get("profiles") or [])]
-        if profiles and not _profile_matches(profile_name, profiles):
+    kinds = list(lock.get("kind_flows") or {})
+    flows = {k: (governance.kind_flow(k) if governance is not None else (lock.get("kind_flows") or {})[k])
+             for k in kinds}
+    deciders: dict[str, list[str]] = {}
+    for gate, rule in (lock.get("gates") or {}).items():
+        if not isinstance(rule, dict):
+            raise HarnessResolveError(f"contract lock gates.{gate} must be a mapping")
+        if not _profile_matches(profile_name, [str(p) for p in (rule.get("profiles") or [])]):
             continue
-        role = str(entry.get("role") or "").strip()
-        if role:
-            roles[str(gate)] = role
-    return labels, roles
+        decider = str(rule.get("decider") or "none")
+        if decider == "none":
+            continue
+        source = str(rule.get("decider_from") or "")
+        if source.startswith("kind_flows."):
+            field = source.split(".", 1)[1]
+            named = sorted({str(f[field]) for f in flows.values() if f.get(field)})
+            deciders[str(gate)] = named or [decider]
+        else:
+            deciders[str(gate)] = [decider]
+    return labels, deciders
 
 
 def skill_list_key(harness_profile_name: str) -> str:

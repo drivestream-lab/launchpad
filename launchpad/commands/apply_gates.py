@@ -1,4 +1,4 @@
-"""apply-gates — provision delivery labels and validate review-role bindings."""
+"""apply-gates — provision the contract's labels and check each gate's decider team on the repo."""
 
 from __future__ import annotations
 
@@ -98,7 +98,7 @@ def run_apply_gates(
                 f"{harness.delivery_contract!r}, pinned Prayog provides "
                 f"{actual_contract!r}"
             )
-        labels, review_roles = resolve_gate_resources(prayog_root, profile_name)
+        labels, gate_deciders = resolve_gate_resources(prayog_root, profile_name, governance)
     except HarnessResolveError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
@@ -118,35 +118,35 @@ def run_apply_gates(
             )
 
         known_teams = {team.name for team in governance.teams}
-        for gate, role in review_roles.items():
-            team = harness.delivery_roles.get(role, "")
-            if not team:
-                print(
-                    f"  ✗  {gate}: no delivery_roles mapping for {role!r}",
-                    file=sys.stderr,
-                )
-                errors += 1
-                continue
-            if team not in known_teams:
-                print(
-                    f"  ✗  {gate}: mapped team {team!r} not declared in governance",
-                    file=sys.stderr,
-                )
-                errors += 1
-                continue
-            permission = forge.team_repo_permission(
-                governance.org,
-                target,
-                team,
-            )
-            if permission is None:
-                print(
-                    f"  ✗  {gate}: team {team!r} has no access to {target}",
-                    file=sys.stderr,
-                )
-                errors += 1
-                continue
-            print(f"  ✔  {gate}: {role} → {team}  (permission: {permission})")
+        for gate, deciders in gate_deciders.items():
+            for decider in deciders:
+                team = harness.delivery_roles.get(decider, "")
+                if not team:
+                    print(
+                        f"  ✗  {gate}: decider {decider!r} has no team — map it under "
+                        f"delivery_roles in {harness_path.name}",
+                        file=sys.stderr,
+                    )
+                    errors += 1
+                    continue
+                if team not in known_teams:
+                    print(
+                        f"  ✗  {gate}: {decider} → {team} is not declared under teams: in "
+                        f"{governance_path.name}",
+                        file=sys.stderr,
+                    )
+                    errors += 1
+                    continue
+                permission = forge.team_repo_permission(governance.org, target, team)
+                if permission is None:
+                    print(
+                        f"  ✗  {gate}: {decider} → {team} has no access to {target} — run: gh api -X PUT "
+                        f"orgs/{governance.org}/teams/{team}/repos/{governance.org}/{target} -f permission=push",
+                        file=sys.stderr,
+                    )
+                    errors += 1
+                    continue
+                print(f"  ✔  {gate}: {decider} → {team}  (permission: {permission})")
 
         live_names = set(forge.list_labels(governance.org, target))
         unmanaged = sorted(
@@ -162,10 +162,12 @@ def run_apply_gates(
                 + ", ".join(default_left)
             )
 
-    if not apply:
-        target_flag = "--meta" if meta else f"--repo {target}"
+    target_flag = "--meta" if meta else f"--repo {target}"
+    if errors:
+        print_next_box([f"fix the decider teams named above, then: launchpad apply-gates {target_flag}"
+                        + (" --apply" if apply else "")])
+    elif not apply:
         print_next_box([f"launchpad apply-gates {target_flag} --apply"])
     else:
-        target_flag = "--meta" if meta else f"--repo {target}"
         print_next_box([f"launchpad status {target_flag}"])
     return 1 if errors else 0

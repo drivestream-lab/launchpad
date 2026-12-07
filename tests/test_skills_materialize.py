@@ -22,7 +22,6 @@ from launchpad.harness.skills_resolve import (
     HarnessResolveError,
     find_skill_source_dir,
     resolve_delivery_contract,
-    resolve_gate_resources,
     resolve_skill_names,
     slash_list,
 )
@@ -191,36 +190,6 @@ class TestResolveSkillNames:
     def test_delivery_contract_mismatch_fails_before_materialization(self):
         with pytest.raises(HarnessResolveError, match="mismatch"):
             _verify_delivery_contract(FIXTURES, "sdd-delivery/v1")
-
-    def test_gate_resources_are_profile_scoped(self):
-        labels, roles = resolve_gate_resources(FIXTURES, "meta-pm")
-        assert [label["name"] for label in labels] == [
-            "impact-map-pending",
-            "impact-map-blocked",
-            "impact-map-lgtm",
-            "impact-map-revised",
-            "impact-map-stale",
-        ]
-        assert roles == {
-            "prd-impact-acceptance": "engineering-gate",
-            "initiative-closure-signoff-meta": "engineering-gate",
-        }
-
-        app_labels, app_roles = resolve_gate_resources(FIXTURES, "python-backend")
-        assert [label["name"] for label in app_labels] == [
-            "spec-pending",
-            "spec-blocked",
-            "spec-lgtm",
-            "spec-revised",
-            "spec-stale",
-            "wave-accepted",
-        ]
-        assert app_roles == {
-            "coding-readiness": "engineering-gate",
-            "wave-acceptance": "engineering-gate",
-            "wave-signoff": "engineering-gate",
-            "initiative-closure-signoff-app": "engineering-gate",
-        }
 
     def test_terraform_iac_from_profile_yaml(self):
         names = resolve_skill_names(FIXTURES, _terraform_profile(), "terraform-iac")

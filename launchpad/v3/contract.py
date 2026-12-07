@@ -58,33 +58,42 @@ def resolve_commit(url: str, ref: str) -> str:
     return peeled[0] if peeled else (rows[0][0] if rows else "")
 
 
+def file_at_commit(org: str, repo: str, commit: str, path: str, submodule: Path | None = None) -> str | None:
+    """A file's text at a commit of org/repo, read before anything changes.
+
+    Reads it from GitHub when a token is set, else from the submodule's objects after a fetch (the working tree is
+    left alone). None when the file is not there or it could not be read (offline, no token and no clone)."""
+    import base64
+    import os
+    import subprocess
+    raw = None
+    if os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"):
+        try:
+            from launchpad.github_client import GitHubClient
+            with GitHubClient(dry_run=False) as client:
+                data = client.rest("GET", f"/repos/{org}/{repo}/contents/{path}", params={"ref": commit})
+            raw = base64.b64decode((data or {}).get("content", "")).decode("utf-8") if data else None
+        except Exception:  # noqa: BLE001 — 404 (no such file at that commit) or offline: try the clone
+            raw = None
+    if raw is None and submodule is not None and (submodule / ".git").exists():
+        subprocess.run(["git", "-C", str(submodule), "fetch", "-q", "origin", commit], capture_output=True)
+        shown = subprocess.run(["git", "-C", str(submodule), "show", f"{commit}:{path}"],
+                               capture_output=True, text=True)
+        raw = shown.stdout if shown.returncode == 0 else None
+    return raw
+
+
 def target_lock(org: str, repo: str, ref: str, submodule: Path | None = None) -> tuple[str, dict[str, Any] | None, str]:
     """(commit, lock, problem) for the prayog-skills a pin move would land on — read before anything changes.
 
     Reads the lock at that commit from GitHub (or from the submodule's objects after a fetch, which
     leaves the working tree alone). problem is "" when this launchpad can read it; lock is None when
     it could not be checked at all (offline, no token and no clone)."""
-    import base64
-    import os
-    import subprocess
     url = f"https://github.com/{org}/{repo}"
     commit = resolve_commit(url, ref)
     if not commit:
         return "", None, f"{ref!r} is not a branch, tag or commit of {org}/{repo}"
-    raw = None
-    if os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"):
-        try:
-            from launchpad.github_client import GitHubClient
-            with GitHubClient(dry_run=False) as client:
-                data = client.rest("GET", f"/repos/{org}/{repo}/contents/{LOCK_NAME}", params={"ref": commit})
-            raw = base64.b64decode((data or {}).get("content", "")).decode("utf-8") if data else None
-        except Exception:  # noqa: BLE001 — 404 (no lock at that commit) or offline: try the clone
-            raw = None
-    if raw is None and submodule is not None and (submodule / ".git").exists():
-        subprocess.run(["git", "-C", str(submodule), "fetch", "-q", "origin", commit], capture_output=True)
-        shown = subprocess.run(["git", "-C", str(submodule), "show", f"{commit}:{LOCK_NAME}"],
-                               capture_output=True, text=True)
-        raw = shown.stdout if shown.returncode == 0 else None
+    raw = file_at_commit(org, repo, commit, LOCK_NAME, submodule)
     if raw is None:
         return commit, None, ""
     try:

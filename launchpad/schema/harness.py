@@ -29,7 +29,11 @@ profiles        Map of stack name → HarnessProfile.
     ref         Git ref.
   community_skills    Optional. External skill repos (not used for default meta-pm).
     source      GitHub org/repo slug.
-    ref         Pinned tag or branch.
+    ref         A full commit sha; or, for the curated copy (source = the core
+                prayog-skills repo), the core pin's release tag; or an upstream
+                tag prayog-skills' skills/community/registry.yaml reviewed
+                (apply-harness checks the tag still points at the recorded
+                commit and pins that commit; a moved tag is refused).
     skill       Skill directory name under source repo skills/.
   skill_runtimes      Optional. Agent runtime roots for flat skill symlinks.
                       Defaults to .agents/skills and .claude/skills.
@@ -85,7 +89,7 @@ class CommunitySkillRef:
             raise SchemaError(
                 f"profiles.{profile!r}.community_skills[{idx}] missing required field 'ref'",
                 path=path,
-                hint="Pin to a tag, e.g. ref: v1.0.0",
+                hint="Pin a full commit sha, or the core prayog-skills release tag for a curated skill",
             )
         self.ref = ref
         skill = str(raw.get("skill") or "").strip()

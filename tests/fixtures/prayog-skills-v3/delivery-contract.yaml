@@ -36,10 +36,6 @@ repo_roles:
   - frontend
   - infra
 
-enforcement_profiles:
-  - mandate
-  - github
-
 roles:
   core:
     - product-manager
@@ -74,38 +70,6 @@ attributes:
   - performance
   - infrastructure
   - docs
-
-merge_gates:
-  prd:
-    class: intent
-    merge: meta-into-develop
-    decider: intent-decider
-  spec:
-    class: design
-    merge: service-into-develop
-    decider: design-decider
-    upstream: prd
-  wave:
-    class: verification
-    merge: service-into-develop
-    decider: release-decider
-    upstream: spec
-    evidence: required
-  release:
-    class: verification
-    merge: any-into-main
-    decider: release-decider
-    upstream: wave
-    evidence: required
-  rollout:
-    class: verification
-    merge: service-into-main
-    decider: release-decider
-    upstream: release
-  closure:
-    class: housekeeping
-    merge: any-into-develop
-    decider: housekeeping-decider
 
 recorded_decisions:
   tech-review:
@@ -259,22 +223,3 @@ github:
     - { name: attr/infrastructure, color: D4C5F9, description: attribute infrastructure, profiles: [meta-pm, app] }
     - { name: attr/docs, color: D4C5F9, description: attribute docs, profiles: [meta-pm, app] }
     - { name: hold, color: D73A4A, description: recorded blocking no from a holder or scoped reviewer, profiles: [meta-pm, app] }
-  review_roles:
-    prd:
-      role: intent-decider
-      profiles: [meta-pm]
-    spec:
-      role: design-decider
-      profiles: [app]
-    wave:
-      role: release-decider
-      profiles: [app]
-    release:
-      role: release-decider
-      profiles: [app]
-    rollout:
-      role: release-decider
-      profiles: [app]
-    closure:
-      role: housekeeping-decider
-      profiles: [meta-pm, app]

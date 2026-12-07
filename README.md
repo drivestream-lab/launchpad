@@ -20,7 +20,7 @@ launchpad onboard interview          # Day 0  — org, workspace, pin, a team + 
 launchpad init-client --meta         # Day 1  — meta repo on GitHub (teams, gitflow, board)
 launchpad apply-scaffold --meta      # Day 1  — scaffold from YAML (optional)
 launchpad apply-harness  --meta      # Day 1  — pin constitution + seed skills (Cursor + Claude Code)
-launchpad apply-gates    --meta      # Day 1  — provision v3 labels + REVIEWERS
+launchpad apply-gates    --meta      # Day 1  — create the contract labels; check each gate decider team
 launchpad apply-rulesets --meta      # Day 1  — upsert sdd-governed rulesets per branch role
 launchpad status         --meta      # Any    — verify harness is correct
 ```
