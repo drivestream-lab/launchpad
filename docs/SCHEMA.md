@@ -110,10 +110,10 @@ verifiers: shop-qa
 verify_independent: true
 kind_flows:
   chore: {integrate_decider: housekeeping-decider}
-
-# launchpad mechanics
 bypass:
   - {type: org-admin}
+
+# launchpad mechanics
 decider_source: {type: generated}
 
 policy:
@@ -159,7 +159,8 @@ recommendation, and writes each answer, even one equal to the default.
 | `verifiers` | a team from `teams:`, or none | none | A team that verifies task PRs. |
 | `verify_independent` | true, false | true | The verifier is never an author of the task. |
 | `kind_flows` | `{kind: {flow, integrate_decider}}` | `kind_flows` | Override the flow (feature, shortcut, shortcut-if-single-task) or the integrate decider per building kind. Kinds that build nothing (flow none) cannot be overridden; the integrate gate always stays. |
-| `bypass` | `[{type: org-admin\|team\|app\|repo-role, name?, mode?: always\|pull_request}]` | [] | launchpad mechanics (launchpad#140). Declared ruleset bypass actors that `apply-rulesets` writes and never drops. A team must be declared; an agent's app is refused. Launchpad's own pin move needs none: it goes through the `harness` gate as `harness/PIN-<sha>`. |
+| `bypass` | `[{actor, type: team\|user\|integration\|org-admin, mode: always\|pull-request}]` (types and modes from the contract's shape) | [] | Declared ruleset bypass actors that `apply-rulesets` writes and never drops (launchpad#140). A team must be declared; org-admin takes no actor; an agent identity is refused. Launchpad's own pin move needs none: it goes through the `harness` gate as `harness/PIN-<sha>`. |
+| `repo_visibility` | — (`preflight: launchpad`) | required | Not a setting: launchpad checks the requirement (public-repo-or-paid-plan) in `init-client`, `apply-rulesets` and `status`. |
 | `decider_source` | `{type: generated}` or `{type: app-token, secret: <NAME>}` | generated | launchpad mechanics. How the generated policy checks know decider team members: a list launchpad writes into `.github/prayog/policy.json` (drift-checked by `status`), or a GitHub App token kept in a repo secret. |
 
 ### Checks

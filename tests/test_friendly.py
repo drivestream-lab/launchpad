@@ -328,7 +328,8 @@ def test_the_interview_asks_autonomy_and_explains_verify(tmp_path, monkeypatch) 
     for act in lock["autonomy"]["acts"]:
         assert f"  {act}" in asked, f"autonomy act {act} not asked"
     text = out.getvalue()
-    for key in [*lock["governance"], "bypass", "decider_source", "reviewers_extra"]:
+    asked_keys = [k for k, spec in lock["governance"].items() if spec.get("preflight") != "launchpad"]
+    for key in [*asked_keys, "decider_source", "reviewers_extra"]:  # preflight keys are checks, not answers
         assert f"({key})" in text, f"governance key {key} not asked"
     assert "EVERY task pull request waits for" in text and "verify: agent" in text
     assert "Recommended:" in text

@@ -58,7 +58,8 @@ def test_values_are_read_from_the_lock_not_a_launchpad_list() -> None:
 def test_a_contract_key_launchpad_does_not_know_refuses_to_load() -> None:
     lock = copy.deepcopy(LOCK)
     lock["governance"]["escalation_sla"] = {"scope": "programme", "shape": "hours: int", "default": 24}
-    assert unknown_contract_keys(lock) == ["escalation_sla"]
+    lock["governance"]["repo_visibility"]["requirement"] = "paid-plan"
+    assert unknown_contract_keys(lock) == ["repo_visibility", "escalation_sla"]
     with pytest.raises(SchemaError, match="escalation_sla") as exc:
         _gov({"escalation_sla": 4}, lock=lock)
     assert "launchpad release that pairs" in exc.value.hint
@@ -127,14 +128,21 @@ def test_verifiers_and_independence() -> None:
     _refused("verify_independent='yes' is invalid", extra={"verify_independent": "yes"})
 
 
-def test_bypass_is_declared_and_never_an_agent() -> None:
-    gov = _gov({"bypass": [{"type": "org-admin"}, {"type": "team", "name": "acme-eng", "mode": "pull_request"}]})
-    assert [(b["type"], b["name"], b["mode"], b["actor_type"]) for b in gov.bypass] == [
-        ("org-admin", "", "always", "OrganizationAdmin"), ("team", "acme-eng", "pull_request", "Team")]
-    _refused("not declared under teams", extra={"bypass": [{"type": "team", "name": "ops"}]})
-    _refused("agents never hold bypass", extra={"agents": [AGENT], "bypass": [{"type": "app", "name": "shop-agent"}]})
-    _refused("org-admin takes no name", extra={"bypass": [{"type": "org-admin", "name": "x"}]})
-    _refused("repo-role 'owner' is invalid", extra={"bypass": [{"type": "repo-role", "name": "owner"}]})
+def test_bypass_is_declared_from_the_contract_shape_and_never_an_agent() -> None:
+    gov = _gov({"bypass": [{"type": "org-admin"}, {"type": "team", "actor": "acme-eng", "mode": "pull-request"}]})
+    assert [(b["type"], b["actor"], b["mode"], b["actor_type"], b["bypass_mode"]) for b in gov.bypass] == [
+        ("org-admin", "", "always", "OrganizationAdmin", "always"),
+        ("team", "acme-eng", "pull-request", "Team", "pull_request")]
+    _refused("not declared under teams", extra={"bypass": [{"type": "team", "actor": "ops"}]})
+    _refused("agents never hold bypass",
+             extra={"agents": [AGENT], "bypass": [{"type": "integration", "actor": "shop-agent"}]})
+    _refused("org-admin takes no actor", extra={"bypass": [{"type": "org-admin", "actor": "x"}]})
+    err = _refused("must be", extra={"bypass": [{"type": "repo-role", "actor": "admin"}]})
+    assert "team | user | integration | org-admin" in err.hint
+
+
+def test_repo_visibility_is_a_preflight_check_not_a_setting() -> None:
+    _refused("checks public-repo-or-paid-plan at preflight", extra={"repo_visibility": "optional"})
 
 
 def test_decider_source() -> None:
@@ -186,7 +194,7 @@ def test_github_problems_name_the_fix() -> None:
         "repos": {"shop-api": {"stack": "p", "teams": ["acme-eng"], "visibility": "private"}},
         "agents": [AGENT, {"login": "shop-bot", "type": "machine-user", "model": "m"},
                    {"login": "ghost-bot", "type": "machine-user", "model": "m"}],
-        "bypass": [{"type": "team", "name": "acme-rel"}],
+        "bypass": [{"type": "team", "actor": "acme-rel"}],
     }, lock=LOCK)
     gh = _GH({
         "/orgs/acme": {"plan": {"name": "free"}},

@@ -1704,10 +1704,20 @@
           "code-owner-approval"
         ]
       }
-    }
+    },
+    "guarded_paths": [
+      {
+        "path": ".github/",
+        "decider": "release-decider"
+      }
+    ]
   },
   "independence": {
     "per": "task",
+    "authors": [
+      "opener",
+      "commit-authors"
+    ],
     "reviewer": "not-an-author",
     "verifier": "not-an-author",
     "verify_independent_default": true
@@ -1857,6 +1867,17 @@
       "scope": "programme",
       "shape": "team",
       "default": "none"
+    },
+    "bypass": {
+      "scope": "programme",
+      "shape": "[{actor, type: team|user|integration|org-admin, mode: always|pull-request}]",
+      "default": []
+    },
+    "repo_visibility": {
+      "scope": "programme",
+      "requirement": "public-repo-or-paid-plan",
+      "default": "required",
+      "preflight": "launchpad"
     }
   },
   "records": {
@@ -2394,7 +2415,8 @@
           "policy-branch-name",
           "policy-merge-source",
           "policy-gate",
-          "policy-review"
+          "policy-review",
+          "policy-audit"
         ],
         "require_up_to_date": true,
         "merge_queue": "optional"
@@ -2412,7 +2434,8 @@
       "release": {
         "checks": [
           "policy-merge-source",
-          "policy-gate"
+          "policy-gate",
+          "policy-audit"
         ],
         "require_up_to_date": true
       }
@@ -2435,17 +2458,16 @@
     },
     "policy-review": {
       "applies_to": "task",
+      "posted_by": "policy",
       "reads": [
         "reviews",
         "labels",
         "attestations",
-        "governance.task_gate",
-        "governance.autonomy",
-        "governance.agents",
-        "governance.verify_independent",
-        "codeowners"
+        "commits",
+        "files",
+        "policy-json"
       ],
-      "passes": "the repo's task gate level's needs are met on the current head (task_gates, independence)"
+      "passes": "the repo's task gate level's needs are met on the current head (task_gates, guarded_paths, independence)"
     },
     "policy-gate": {
       "applies_to": [
@@ -2458,21 +2480,137 @@
         "closure",
         "harness"
       ],
+      "posted_by": "policy",
       "reads": [
         "reviews",
         "attestations",
-        "governance.autonomy",
-        "governance.agents",
-        "delivery_roles",
-        "kind_flows"
+        "commits",
+        "files",
+        "policy-json",
+        "audit-findings"
       ],
-      "passes": "an approval on the current head by a member of the gate's decider team, or an attestation by an agent identity autonomy.sign allows for the gate and kind; digests match; the upstream receipt is present"
+      "passes": "an approval on the current head by a decider of the gate (policy.json gates.<gate>.deciders), or an accepted attestation (records.attestation.accept); guarded_paths met; digests match; the upstream receipt is present; and no open policy-audit finding on the head branch"
+    },
+    "policy-audit": {
+      "applies_to": [
+        "integration",
+        "feature"
+      ],
+      "posted_by": [
+        "policy-audit",
+        "policy"
+      ],
+      "reads": [
+        "pushes",
+        "merged-pull-requests",
+        "commit-statuses",
+        "workflow-runs"
+      ],
+      "passes": "every commit pushed to an integration or feature branch arrived through a merged pull request whose policy status passed on its head with provenance; a finding opens an issue with a NEXT line (repair with /sign-gate --repair, or revert). On a pull request into integration or release the evaluator posts the head branch's audit result (n/a for a head that is not an audited branch)"
     }
   },
   "generated_workflows": {
-    "remove-verified-on-push": {
-      "trigger": "pull_request.synchronize",
-      "removes": "task/verified"
+    "policy": {
+      "file": ".github/workflows/policy.yml",
+      "triggers": {
+        "pull_request_target": [
+          "opened",
+          "synchronize",
+          "reopened",
+          "labeled",
+          "unlabeled",
+          "edited",
+          "ready_for_review"
+        ],
+        "issue_comment": [
+          "created",
+          "edited",
+          "deleted"
+        ],
+        "workflow_run": {
+          "workflows": [
+            "policy-trigger"
+          ],
+          "types": [
+            "completed"
+          ]
+        }
+      },
+      "permissions": {
+        "contents": "read",
+        "pull-requests": "write",
+        "issues": "write",
+        "statuses": "write"
+      },
+      "checks_out_pr_code": false,
+      "posts": [
+        "policy-review",
+        "policy-gate",
+        "policy-audit"
+      ],
+      "removes_on_synchronize": [
+        "task/verified"
+      ]
+    },
+    "policy-trigger": {
+      "file": ".github/workflows/policy-trigger.yml",
+      "triggers": {
+        "pull_request_review": [
+          "submitted",
+          "dismissed",
+          "edited"
+        ]
+      },
+      "permissions": {}
+    },
+    "policy-audit": {
+      "file": ".github/workflows/policy-audit.yml",
+      "triggers": {
+        "push": [
+          "integration",
+          "feature"
+        ]
+      },
+      "permissions": {
+        "contents": "read",
+        "pull-requests": "read",
+        "issues": "write",
+        "statuses": "write"
+      },
+      "posts": [
+        "policy-audit"
+      ]
+    }
+  },
+  "provenance": {
+    "creator": "github-actions[bot]",
+    "workflow": ".github/workflows/policy.yml",
+    "events": [
+      "pull_request_target",
+      "issue_comment",
+      "workflow_run"
+    ]
+  },
+  "decider_source": {
+    "default": "policy-json",
+    "options": [
+      "policy-json",
+      "app-token"
+    ],
+    "app_token_secret": "PRAYOG_POLICY_TOKEN",
+    "drift_check": "launchpad-status"
+  },
+  "policy_json": {
+    "path": ".github/prayog/policy.json",
+    "read_at": "base-ref",
+    "shape": {
+      "task_gate": "a task_gates level",
+      "independent": "governance verify_independent",
+      "wave_signoff": "a wave_signoff option",
+      "verified_label": "task/verified",
+      "guarded_paths": "[{path, deciders: [login]}]",
+      "owners": "[{path, deciders: [login]}] \u2014 the code-owner map, from github.reviewers",
+      "gates": "{<gate>: {decider_team: slug, deciders: [login], attesters: [login]}}"
     }
   },
   "decision_kinds_lanes": {
@@ -2518,6 +2656,746 @@
     "data-migration",
     "deprecation"
   ],
+  "kind_graphs": {
+    "initiative": [
+      {
+        "block": "step",
+        "skill": "write-outline",
+        "role": "product-manager",
+        "produces": [
+          "outline"
+        ],
+        "next": "outline"
+      },
+      {
+        "block": "gate",
+        "id": "outline",
+        "next": "write-prd"
+      },
+      {
+        "block": "step",
+        "skill": "write-prd",
+        "role": "product-manager",
+        "produces": [
+          "prd-candidate",
+          "prd"
+        ],
+        "next": "run-readiness"
+      },
+      {
+        "block": "review",
+        "skill": "run-readiness",
+        "role": "product-manager",
+        "answers": "product-manager",
+        "produces": [
+          "readiness-report",
+          "question-log"
+        ],
+        "next": "prd"
+      },
+      {
+        "block": "gate",
+        "id": "prd",
+        "next": "per-repo"
+      },
+      {
+        "block": "parallel",
+        "id": "per-repo",
+        "of": "repo",
+        "next": "release",
+        "body": [
+          {
+            "block": "review",
+            "skill": "ground-prd",
+            "role": "tech-lead",
+            "produces": [
+              "grounding-report",
+              "grounding-questions",
+              "grounding-prd"
+            ],
+            "next": "write-spec"
+          },
+          {
+            "block": "step",
+            "skill": "write-spec",
+            "role": "tech-lead",
+            "produces": [
+              "spec",
+              "work-manifest",
+              "spec-questions",
+              "adr"
+            ],
+            "next": "write-tests"
+          },
+          {
+            "block": "step",
+            "skill": "write-tests",
+            "role": "quality-engineer",
+            "produces": [
+              "test-cases"
+            ],
+            "next": "review-spec"
+          },
+          {
+            "block": "review",
+            "skill": "review-spec",
+            "role": "tech-lead",
+            "decision": "tech-review",
+            "next": "spec"
+          },
+          {
+            "block": "gate",
+            "id": "spec",
+            "next": "wave-loop"
+          },
+          {
+            "block": "loop",
+            "id": "wave-loop",
+            "of": "wave",
+            "next": "integrate",
+            "body": [
+              {
+                "block": "parallel",
+                "id": "task-loop",
+                "of": "task",
+                "next": "close-wave",
+                "body": [
+                  {
+                    "block": "step",
+                    "skill": "build-task",
+                    "role": "software-engineer",
+                    "produces": [
+                      "code-change",
+                      "tests",
+                      "task-record"
+                    ],
+                    "next": "review-change"
+                  },
+                  {
+                    "block": "review",
+                    "skill": "review-change",
+                    "role": "code-reviewer",
+                    "next": "task"
+                  },
+                  {
+                    "block": "gate",
+                    "id": "task"
+                  }
+                ]
+              },
+              {
+                "block": "step",
+                "skill": "close-wave",
+                "role": "tech-lead",
+                "produces": [
+                  "closeout"
+                ],
+                "next": "wave"
+              },
+              {
+                "block": "gate",
+                "id": "wave"
+              }
+            ]
+          },
+          {
+            "block": "gate",
+            "id": "integrate"
+          }
+        ]
+      },
+      {
+        "block": "gate",
+        "id": "release",
+        "next": "closure"
+      },
+      {
+        "block": "gate",
+        "id": "closure",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "initiative-complete"
+      }
+    ],
+    "enhancement": [
+      {
+        "block": "review",
+        "skill": "triage-item",
+        "role": "product-manager",
+        "next": "ground-prd"
+      },
+      {
+        "block": "review",
+        "skill": "ground-prd",
+        "role": "tech-lead",
+        "produces": [
+          "grounding-report",
+          "grounding-questions",
+          "grounding-prd"
+        ],
+        "next": "write-spec"
+      },
+      {
+        "block": "step",
+        "skill": "write-spec",
+        "role": "tech-lead",
+        "produces": [
+          "spec",
+          "work-manifest",
+          "spec-questions",
+          "adr"
+        ],
+        "next": "write-tests"
+      },
+      {
+        "block": "step",
+        "skill": "write-tests",
+        "role": "quality-engineer",
+        "produces": [
+          "test-cases"
+        ],
+        "next": "review-spec"
+      },
+      {
+        "block": "review",
+        "skill": "review-spec",
+        "role": "tech-lead",
+        "decision": "tech-review",
+        "next": "spec"
+      },
+      {
+        "block": "gate",
+        "id": "spec",
+        "next": "wave-loop"
+      },
+      {
+        "block": "loop",
+        "id": "wave-loop",
+        "of": "wave",
+        "next": "integrate",
+        "body": [
+          {
+            "block": "parallel",
+            "id": "task-loop",
+            "of": "task",
+            "next": "close-wave",
+            "body": [
+              {
+                "block": "step",
+                "skill": "build-task",
+                "role": "software-engineer",
+                "produces": [
+                  "code-change",
+                  "tests",
+                  "task-record"
+                ],
+                "next": "review-change"
+              },
+              {
+                "block": "review",
+                "skill": "review-change",
+                "role": "code-reviewer",
+                "next": "task"
+              },
+              {
+                "block": "gate",
+                "id": "task"
+              }
+            ]
+          },
+          {
+            "block": "step",
+            "skill": "close-wave",
+            "role": "tech-lead",
+            "produces": [
+              "closeout"
+            ],
+            "next": "wave"
+          },
+          {
+            "block": "gate",
+            "id": "wave"
+          }
+        ]
+      },
+      {
+        "block": "gate",
+        "id": "integrate",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "enhancement-complete"
+      }
+    ],
+    "bug": [
+      {
+        "block": "review",
+        "skill": "triage-item",
+        "role": "product-manager",
+        "next": "write-tests"
+      },
+      {
+        "block": "step",
+        "skill": "write-tests",
+        "role": "quality-engineer",
+        "produces": [
+          "test-cases"
+        ],
+        "next": "write-spec"
+      },
+      {
+        "block": "step",
+        "skill": "write-spec",
+        "role": "tech-lead",
+        "produces": [
+          "spec",
+          "work-manifest",
+          "spec-questions",
+          "adr"
+        ],
+        "next": "review-spec"
+      },
+      {
+        "block": "review",
+        "skill": "review-spec",
+        "role": "tech-lead",
+        "decision": "tech-review",
+        "next": "spec"
+      },
+      {
+        "block": "gate",
+        "id": "spec",
+        "next": "wave-loop"
+      },
+      {
+        "block": "loop",
+        "id": "wave-loop",
+        "of": "wave",
+        "next": "integrate",
+        "body": [
+          {
+            "block": "parallel",
+            "id": "task-loop",
+            "of": "task",
+            "next": "close-wave",
+            "body": [
+              {
+                "block": "step",
+                "skill": "build-task",
+                "role": "software-engineer",
+                "produces": [
+                  "code-change",
+                  "tests",
+                  "task-record"
+                ],
+                "next": "review-change"
+              },
+              {
+                "block": "review",
+                "skill": "review-change",
+                "role": "code-reviewer",
+                "next": "task"
+              },
+              {
+                "block": "gate",
+                "id": "task"
+              }
+            ]
+          },
+          {
+            "block": "step",
+            "skill": "close-wave",
+            "role": "tech-lead",
+            "produces": [
+              "closeout"
+            ],
+            "next": "wave"
+          },
+          {
+            "block": "gate",
+            "id": "wave"
+          }
+        ]
+      },
+      {
+        "block": "gate",
+        "id": "integrate",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "bug-complete"
+      }
+    ],
+    "chore": [
+      {
+        "block": "review",
+        "skill": "triage-item",
+        "role": "product-manager",
+        "next": "wave-loop"
+      },
+      {
+        "block": "loop",
+        "id": "wave-loop",
+        "of": "wave",
+        "next": "integrate",
+        "body": [
+          {
+            "block": "parallel",
+            "id": "task-loop",
+            "of": "task",
+            "next": "close-wave",
+            "body": [
+              {
+                "block": "step",
+                "skill": "build-task",
+                "role": "software-engineer",
+                "produces": [
+                  "code-change",
+                  "tests",
+                  "task-record"
+                ],
+                "next": "review-change"
+              },
+              {
+                "block": "review",
+                "skill": "review-change",
+                "role": "code-reviewer",
+                "next": "task"
+              },
+              {
+                "block": "gate",
+                "id": "task"
+              }
+            ]
+          },
+          {
+            "block": "step",
+            "skill": "close-wave",
+            "role": "tech-lead",
+            "produces": [
+              "closeout"
+            ],
+            "next": "wave"
+          },
+          {
+            "block": "gate",
+            "id": "wave"
+          }
+        ]
+      },
+      {
+        "block": "gate",
+        "id": "integrate",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "chore-complete"
+      }
+    ],
+    "harness": [
+      {
+        "block": "gate",
+        "id": "harness",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "harness-complete"
+      }
+    ],
+    "spike": [
+      {
+        "block": "review",
+        "skill": "triage-item",
+        "role": "product-manager",
+        "next": "spike-record"
+      },
+      {
+        "block": "gate",
+        "id": "spike-record",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "spike-complete"
+      }
+    ],
+    "incident-fix": [
+      {
+        "block": "review",
+        "skill": "triage-item",
+        "role": "product-manager",
+        "next": "write-tests"
+      },
+      {
+        "block": "step",
+        "skill": "write-tests",
+        "role": "quality-engineer",
+        "produces": [
+          "test-cases"
+        ],
+        "next": "wave-loop"
+      },
+      {
+        "block": "loop",
+        "id": "wave-loop",
+        "of": "wave",
+        "next": "integrate",
+        "body": [
+          {
+            "block": "parallel",
+            "id": "task-loop",
+            "of": "task",
+            "next": "close-wave",
+            "body": [
+              {
+                "block": "step",
+                "skill": "build-task",
+                "role": "software-engineer",
+                "produces": [
+                  "code-change",
+                  "tests",
+                  "task-record"
+                ],
+                "next": "review-change"
+              },
+              {
+                "block": "review",
+                "skill": "review-change",
+                "role": "code-reviewer",
+                "next": "task"
+              },
+              {
+                "block": "gate",
+                "id": "task"
+              }
+            ]
+          },
+          {
+            "block": "step",
+            "skill": "close-wave",
+            "role": "tech-lead",
+            "produces": [
+              "closeout"
+            ],
+            "next": "wave"
+          },
+          {
+            "block": "gate",
+            "id": "wave"
+          }
+        ]
+      },
+      {
+        "block": "gate",
+        "id": "integrate",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "incident-fix-complete"
+      }
+    ],
+    "rollout": [
+      {
+        "block": "review",
+        "skill": "triage-item",
+        "role": "product-manager",
+        "next": "rollout"
+      },
+      {
+        "block": "gate",
+        "id": "rollout",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "rollout-complete"
+      }
+    ],
+    "data-migration": [
+      {
+        "block": "review",
+        "skill": "triage-item",
+        "role": "product-manager",
+        "next": "write-spec"
+      },
+      {
+        "block": "step",
+        "skill": "write-spec",
+        "role": "tech-lead",
+        "produces": [
+          "spec",
+          "work-manifest",
+          "migration-plan"
+        ],
+        "next": "spec"
+      },
+      {
+        "block": "gate",
+        "id": "spec",
+        "next": "wave-loop"
+      },
+      {
+        "block": "loop",
+        "id": "wave-loop",
+        "of": "wave",
+        "next": "integrate",
+        "body": [
+          {
+            "block": "parallel",
+            "id": "task-loop",
+            "of": "task",
+            "next": "close-wave",
+            "body": [
+              {
+                "block": "step",
+                "skill": "build-task",
+                "role": "software-engineer",
+                "produces": [
+                  "code-change",
+                  "tests",
+                  "task-record"
+                ],
+                "next": "review-change"
+              },
+              {
+                "block": "review",
+                "skill": "review-change",
+                "role": "code-reviewer",
+                "next": "task"
+              },
+              {
+                "block": "gate",
+                "id": "task"
+              }
+            ]
+          },
+          {
+            "block": "step",
+            "skill": "close-wave",
+            "role": "tech-lead",
+            "produces": [
+              "closeout"
+            ],
+            "next": "wave"
+          },
+          {
+            "block": "gate",
+            "id": "wave"
+          }
+        ]
+      },
+      {
+        "block": "gate",
+        "id": "integrate",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "data-migration-complete"
+      }
+    ],
+    "deprecation": [
+      {
+        "block": "review",
+        "skill": "triage-item",
+        "role": "product-manager",
+        "next": "write-spec"
+      },
+      {
+        "block": "step",
+        "skill": "write-spec",
+        "role": "tech-lead",
+        "produces": [
+          "spec",
+          "work-manifest",
+          "spec-questions",
+          "adr"
+        ],
+        "next": "spec"
+      },
+      {
+        "block": "gate",
+        "id": "spec",
+        "next": "wave-loop"
+      },
+      {
+        "block": "loop",
+        "id": "wave-loop",
+        "of": "wave",
+        "next": "integrate",
+        "body": [
+          {
+            "block": "parallel",
+            "id": "task-loop",
+            "of": "task",
+            "next": "close-wave",
+            "body": [
+              {
+                "block": "step",
+                "skill": "build-task",
+                "role": "software-engineer",
+                "produces": [
+                  "code-change",
+                  "tests",
+                  "task-record"
+                ],
+                "next": "review-change"
+              },
+              {
+                "block": "review",
+                "skill": "review-change",
+                "role": "code-reviewer",
+                "next": "task"
+              },
+              {
+                "block": "gate",
+                "id": "task"
+              }
+            ]
+          },
+          {
+            "block": "step",
+            "skill": "close-wave",
+            "role": "tech-lead",
+            "produces": [
+              "closeout"
+            ],
+            "next": "wave"
+          },
+          {
+            "block": "gate",
+            "id": "wave"
+          }
+        ]
+      },
+      {
+        "block": "gate",
+        "id": "integrate",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "deprecation-complete"
+      }
+    ]
+  },
   "attributes": [
     "security",
     "performance",
@@ -2945,7 +3823,7 @@
       "description": "verified by the identity that applied it; removed on any push",
       "type": "source",
       "set_by": "verify",
-      "cleared_by": "remove-verified-on-push",
+      "cleared_by": "policy",
       "target": "pr",
       "profiles": [
         "app"

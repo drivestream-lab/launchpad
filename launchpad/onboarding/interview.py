@@ -319,14 +319,12 @@ def _parse_agent(text: str, types: list[str]) -> dict[str, str] | None:
     return {"login": parts[0].lstrip("@"), "type": parts[1], "model": parts[2]}
 
 
-def _parse_bypass(text: str, teams: list[str]) -> dict[str, str] | None:
-    from launchpad.schema.governance import BYPASS_REPO_ROLES, BYPASS_TYPES
-    kind, _, name = text.partition(":")
-    if kind not in BYPASS_TYPES or (kind == "org-admin") == bool(name):
+def _parse_bypass(text: str, teams: list[str], types: list[str]) -> dict[str, str] | None:
+    """`org-admin` or `<type>:<actor>` → a governance bypass entry (types from the contract's shape)."""
+    kind, _, actor = text.partition(":")
+    if kind not in types or (kind == "org-admin") == bool(actor) or (kind == "team" and actor not in teams):
         return None
-    if (kind == "team" and name not in teams) or (kind == "repo-role" and name not in BYPASS_REPO_ROLES):
-        return None
-    return {"type": kind, **({"name": name} if name else {})}
+    return {"type": kind, **({"actor": actor} if actor else {})}
 
 
 def ask_governance(lock: dict[str, Any], *, teams: list[str], org: str, input_fn=None,
@@ -448,17 +446,22 @@ def ask_governance(lock: dict[str, Any], *, teams: list[str], org: str, input_fn
             if overrides:
                 programme["kind_flows"] = overrides
 
-    out.write("\n  Ruleset bypass (bypass) — actors that may merge past the rulesets (apply-rulesets writes them and never\n"
-              "  drops them): org-admin, team:<slug>, app:<slug>, repo-role:<maintain|write|admin>. Launchpad's own\n"
-              "  pin move goes through the harness gate, so it needs none. Recommended: none.\n")
-    while True:
-        raw = _ask_list("Bypass actors", input_fn=input_fn, out=out)
-        bypass = [_parse_bypass(b, teams) for b in raw]
-        if all(bypass):
-            break
-        out.write(f"    Write org-admin, team:<one of {', '.join(teams)}>, app:<slug> or repo-role:<maintain|write|admin>\n")
-    if bypass:
-        programme["bypass"] = bypass
+    if "bypass" in spec:
+        from launchpad.schema.governance import shape_options
+        types = shape_options(str(spec["bypass"].get("shape") or ""), "type")
+        forms = ", ".join("org-admin" if t == "org-admin" else f"{t}:<{'slug' if t != 'user' else 'login'}>"
+                          for t in types)
+        out.write("\n  Ruleset bypass (bypass) — actors that may merge past the rulesets (apply-rulesets writes them\n"
+                  f"  and never drops them): {forms}. Agents never bypass. Launchpad's own pin move goes through\n"
+                  "  the harness gate, so it needs none. Recommended: none.\n")
+        while True:
+            raw = _ask_list("Bypass actors", input_fn=input_fn, out=out)
+            bypass = [_parse_bypass(b, teams, types) for b in raw]
+            if all(bypass):
+                break
+            out.write(f"    Write {forms.replace('team:<slug>', 'team:<one of ' + ', '.join(teams) + '>')}\n")
+        if bypass:
+            programme["bypass"] = bypass
 
     out.write("\n  Decider source (decider_source) — how the generated policy checks know who is in each decider team:\n"
               "  generated (launchpad writes the list into .github/prayog/policy.json and status checks it\n"

@@ -13,8 +13,9 @@ Three kinds of key, validated in one pass:
   and its default. launchpad lists none of them itself: a key the contract
   adds is validated from the lock, and a contract key launchpad has no shape
   check for refuses to load (upgrade launchpad).
+  A key the contract marks `preflight: launchpad` (repo_visibility) is a
+  check launchpad runs, not a file setting.
 - launchpad mechanics the contract leaves to the forge set-up: programme
-  `bypass` (declared ruleset bypass actors, launchpad#140) and
   `decider_source` (where generated policy checks read decider teams), and
   per repo `reviewers_extra` (programme REVIEWERS lines, launchpad#141).
 
@@ -42,13 +43,15 @@ _TEAM_PRIVACY = {"visible": "closed", "secret": "secret"}
 _BASE_KEYS = ("apiVersion", "kind", "org", "stack_profiles", "teams", "repos", "policy", "project_board", "tracker")
 _BASE_REPO_KEYS = ("stack", "teams", "visibility", "description", "role")
 
-# launchpad mechanics (not delivery rules): GitHub ruleset bypass actors and the decider source
-BYPASS_TYPES = {"team": "Team", "app": "Integration", "org-admin": "OrganizationAdmin", "repo-role": "RepositoryRole"}
-BYPASS_REPO_ROLES = ("maintain", "write", "admin")
-BYPASS_MODES = ("always", "pull_request")
+# GitHub ruleset bypass_actors for each contract bypass type (governance bypass, launchpad#140)
+BYPASS_ACTOR_TYPES = {"team": "Team", "integration": "Integration", "org-admin": "OrganizationAdmin", "user": "User"}
+BYPASS_GITHUB_MODES = {"always": "always", "pull-request": "pull_request"}
+# launchpad mechanics (not delivery rules): the decider source; per repo programme REVIEWERS lines
 DECIDER_SOURCES = ("generated", "app-token")
-_LAUNCHPAD_KEYS = ("bypass", "decider_source")
+_LAUNCHPAD_KEYS = ("decider_source",)
 _LAUNCHPAD_REPO_KEYS = ("reviewers_extra",)
+# preflight requirements (governance keys marked preflight: launchpad) this launchpad checks
+PREFLIGHT_REQUIREMENTS = ("public-repo-or-paid-plan",)
 
 _LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$")
 _CHECK_RE = re.compile(r"^\S(?:.*\S)?$")
@@ -93,6 +96,12 @@ def shape_fields(shape: str) -> list[str]:
     """The field names a contract shape string names in braces: `kind: {flow, integrate_decider}`."""
     m = re.search(r"\{([^}]*)\}", shape or "")
     return [f.strip() for f in m.group(1).split(",") if f.strip()] if m else []
+
+
+def shape_options(shape: str, field: str) -> list[str]:
+    """The options a contract shape string gives a field: `type: team|user|integration` → [team, user, integration]."""
+    m = re.search(rf"\b{re.escape(field)}:\s*([\w*-]+(?:\|[\w*-]+)+)", shape or "")
+    return m.group(1).split("|") if m else []
 
 
 def team_privacy(lock: dict[str, Any]) -> str:
@@ -251,7 +260,7 @@ def _validate_reviewers_extra(extra: Any, *, repo: str, role: str, lock: dict[st
 # ── contract-declared governance keys ────────────────────────────────────────
 
 
-def _team(lock, key, spec, value, *, where, path, teams):
+def _team(lock, key, spec, value, *, where, path, teams, **_):
     if value in (None, "none"):
         return "none"
     if not isinstance(value, str) or value not in teams:
@@ -260,11 +269,11 @@ def _team(lock, key, spec, value, *, where, path, teams):
     return value
 
 
-def _required_checks(lock, key, spec, value, *, where, path, teams):
+def _required_checks(lock, key, spec, value, *, where, path, teams, **_):
     return _check_names(value, where=where, roles=list((lock.get("branches") or {}).get("roles") or {}), path=path)
 
 
-def _kind_flows(lock, key, spec, value, *, where, path, teams):
+def _kind_flows(lock, key, spec, value, *, where, path, teams, **_):
     flows = lock.get("kind_flows") or {}
     fields = shape_fields(spec.get("shape", ""))
     building = {k for k, f in flows.items() if f.get("integrate_decider")}
@@ -292,7 +301,7 @@ def _kind_flows(lock, key, spec, value, *, where, path, teams):
     return {k: dict(v) for k, v in value.items()}
 
 
-def _agents(lock, key, spec, value, *, where, path, teams):
+def _agents(lock, key, spec, value, *, where, path, teams, **_):
     contract = lock.get("agents") or {}
     fields = list(contract.get("fields") or shape_fields(spec.get("shape", "")))
     types = list(contract.get("types") or [])
@@ -334,7 +343,7 @@ def signed_gates(lock: dict[str, Any]) -> list[str]:
     return [g for g, d in (lock.get("gates") or {}).items() if d.get("decider") not in (None, "none")]
 
 
-def _autonomy(lock, key, spec, value, *, where, path, teams):
+def _autonomy(lock, key, spec, value, *, where, path, teams, **_):
     contract = lock.get("autonomy") or {}
     acts, values = list(contract.get("acts") or []), list(contract.get("values") or [])
     kinds = ["*", *(lock.get("kinds") or [])]
@@ -387,7 +396,12 @@ _SHAPE_KEYS: dict[str, Callable[..., Any]] = {
 
 
 def _validate_key(lock: dict[str, Any], key: str, spec: dict[str, Any], value: Any, *, where: str, path: str,
-                  teams: set[str]) -> Any:
+                  teams: set[str], **extra: Any) -> Any:
+    if spec.get("preflight") == "launchpad":
+        if value != spec.get("default"):
+            raise SchemaError(f"{where}: launchpad checks {spec.get('requirement')} at preflight; it is not a setting",
+                              path=path, hint=f"remove {where} from the governance file")
+        return value
     allowed = _values(lock, spec)
     if allowed is not None:
         if value not in allowed:
@@ -402,7 +416,7 @@ def _validate_key(lock: dict[str, Any], key: str, spec: dict[str, Any], value: A
         raise SchemaError(f"the delivery contract declares governance key {key!r} (shape {spec.get('shape')!r}), "
                           f"which this launchpad does not know", path=path,
                           hint="install the launchpad release that pairs with the pinned prayog-skills")
-    return check(lock, key, spec, value, where=where, path=path, teams=teams)
+    return check(lock, key, spec, value, where=where, path=path, teams=teams, **extra)
 
 
 def contract_keys(lock: dict[str, Any], scope: str) -> dict[str, dict[str, Any]]:
@@ -412,51 +426,58 @@ def contract_keys(lock: dict[str, Any], scope: str) -> dict[str, dict[str, Any]]
 
 def unknown_contract_keys(lock: dict[str, Any]) -> list[str]:
     """Contract governance keys this launchpad has no check for ([] when it knows them all)."""
-    return [k for k, spec in (lock.get("governance") or {}).items()
-            if _values(lock, spec) is None and k not in _SHAPE_KEYS and str(spec.get("shape") or "") not in _SHAPES]
+    def known(k: str, spec: dict[str, Any]) -> bool:
+        if spec.get("preflight") == "launchpad":
+            return spec.get("requirement") in PREFLIGHT_REQUIREMENTS
+        return _values(lock, spec) is not None or k in _SHAPE_KEYS or str(spec.get("shape") or "") in _SHAPES
+    return [k for k, spec in (lock.get("governance") or {}).items() if not known(k, spec)]
 
 
-# ── launchpad mechanics: bypass, decider_source ─────────────────────────────
-
-
-def _validate_bypass(value: Any, *, teams: set[str], agents: list[dict[str, Any]], lock: dict[str, Any],
-                     path: str) -> list[dict[str, str]]:
+def _bypass(lock, key, spec, value, *, where, path, teams, agents=()):
+    shape = str(spec.get("shape") or "")
+    fields = [f.split(":")[0].strip() for f in shape_fields(shape)]
+    types, modes = shape_options(shape, "type"), shape_options(shape, "mode")
     if not isinstance(value, list):
-        raise SchemaError("bypass must be a list of actors", path=path,
-                          hint="e.g. bypass: [{type: org-admin}]  (types: " + ", ".join(BYPASS_TYPES) + ")")
+        raise SchemaError(f"{where} must be a list of actors", path=path,
+                          hint=f"e.g. {where}: [{{type: org-admin}}]  (types: {', '.join(types)})")
     forbidden = "bypass" in ((lock.get("agents") or {}).get("forbidden_rights") or [])
     agent_logins = {a["login"] for a in agents}
     out: list[dict[str, str]] = []
     for i, entry in enumerate(value):
-        where = f"bypass[{i}]"
-        if (not isinstance(entry, dict) or entry.get("type") not in BYPASS_TYPES
-                or set(entry) - {"type", "name", "mode"}):
-            raise SchemaError(f"{where} must be {{type, name?, mode?}}", path=path,
-                              hint="type: " + " | ".join(BYPASS_TYPES) + "; mode: " + " | ".join(BYPASS_MODES))
-        kind, name = entry["type"], str(entry.get("name") or "").strip()
-        mode = str(entry.get("mode") or BYPASS_MODES[0])
-        if mode not in BYPASS_MODES:
-            raise SchemaError(f"{where}.mode={mode!r} is invalid", path=path,
-                              hint=f"use one of: {', '.join(BYPASS_MODES)}")
+        w = f"{where}[{i}]"
+        if not isinstance(entry, dict) or entry.get("type") not in types or set(entry) - set(fields):
+            raise SchemaError(f"{w} must be {{{', '.join(fields)}}}", path=path,
+                              hint=f"type: {' | '.join(types)}; mode: {' | '.join(modes)}")
+        kind, actor = entry["type"], str(entry.get("actor") or "").strip()
+        mode = str(entry.get("mode") or modes[0])
+        if mode not in modes:
+            raise SchemaError(f"{w}.mode={mode!r} is invalid", path=path, hint=f"use one of: {', '.join(modes)}")
+        if kind not in BYPASS_ACTOR_TYPES:
+            raise SchemaError(f"{w}: this launchpad cannot write bypass type {kind!r}", path=path,
+                              hint="install the launchpad release that pairs with the pinned prayog-skills")
         if kind == "org-admin":
-            if name:
-                raise SchemaError(f"{where}: org-admin takes no name", path=path, hint="drop name:")
-        elif not name:
-            raise SchemaError(f"{where}: type {kind} needs a name", path=path,
-                              hint={"team": "name a team from teams:", "app": "name the GitHub App slug",
-                                    "repo-role": "name one of: " + ", ".join(BYPASS_REPO_ROLES)}[kind])
-        if kind == "team" and name not in teams:
-            raise SchemaError(f"{where}: team {name!r} is not declared under teams:", path=path,
+            if actor:
+                raise SchemaError(f"{w}: org-admin takes no actor", path=path, hint="drop actor:")
+        elif not actor:
+            raise SchemaError(f"{w}: type {kind} needs an actor", path=path,
+                              hint={"team": "name a team from teams:", "integration": "name the GitHub App slug",
+                                    "user": "name the GitHub login"}.get(kind, "name the actor"))
+        if kind == "team" and actor not in teams:
+            raise SchemaError(f"{w}: team {actor!r} is not declared under teams:", path=path,
                               hint="declare it under teams: first, or name a declared team")
-        if kind == "repo-role" and name not in BYPASS_REPO_ROLES:
-            raise SchemaError(f"{where}: repo-role {name!r} is invalid", path=path,
-                              hint="use one of: " + ", ".join(BYPASS_REPO_ROLES))
-        if kind == "app" and forbidden and ({name, f"{name}[bot]"} & agent_logins):
-            raise SchemaError(f"{where}: app {name} is an agent identity, and agents never hold bypass "
+        if forbidden and kind in ("integration", "user") and ({actor, f"{actor}[bot]"} & agent_logins):
+            raise SchemaError(f"{w}: {actor} is an agent identity, and agents never hold bypass "
                               f"(agents.forbidden_rights)", path=path,
-                              hint=f"remove {where}; agents merge through the policy checks like everyone else")
-        out.append({"type": kind, "name": name, "mode": mode, "actor_type": BYPASS_TYPES[kind]})
+                              hint=f"remove {w}; agents merge through the policy checks like everyone else")
+        out.append({"type": kind, "actor": actor, "mode": mode, "actor_type": BYPASS_ACTOR_TYPES[kind],
+                    "bypass_mode": BYPASS_GITHUB_MODES.get(mode, mode)})
     return out
+
+
+_SHAPE_KEYS["bypass"] = _bypass
+
+
+# ── launchpad mechanics: decider_source ──────────────────────────────────────
 
 
 def _validate_decider_source(value: Any, *, path: str) -> dict[str, str]:
@@ -492,7 +513,6 @@ class GovernanceSchema:
         self.project_board: dict[str, Any] = {}
         self.tracker: dict[str, Any] = {}
         self.settings: dict[str, Any] = {}
-        self.bypass: list[dict[str, str]] = []
         self.decider_source: dict[str, str] = {"type": DECIDER_SOURCES[0]}
         self._validate(raw)
 
@@ -545,11 +565,10 @@ class GovernanceSchema:
                 repo_keys=repo_keys,
             )
 
-        for key, spec in programme_keys.items():
+        for key, spec in programme_keys.items():  # agents first: bypass refuses an agent
             if key in raw:
-                self.settings[key] = _validate_key(lock, key, spec, raw[key], where=key, path=p, teams=known_teams)
-        self.bypass = _validate_bypass(raw.get("bypass") or [], teams=known_teams, agents=self.agents, lock=lock,
-                                       path=p)
+                self.settings[key] = _validate_key(lock, key, spec, raw[key], where=key, path=p, teams=known_teams,
+                                                   agents=self.agents)
         self.decider_source = _validate_decider_source(raw.get("decider_source"), path=p)
 
         self.policy = dict(raw.get("policy") or {})
@@ -624,6 +643,12 @@ class GovernanceSchema:
         return [a["login"] for a in self.agents]
 
     @property
+    def bypass(self) -> list[dict[str, str]]:
+        """The declared ruleset bypass actors (type, actor, mode, plus GitHub's actor_type and bypass_mode);
+        apply-rulesets writes them and never drops them."""
+        return list(self.settings.get("bypass") or [])
+
+    @property
     def verify_independent(self) -> bool:
         return bool(self.setting("verify_independent"))
 
@@ -679,8 +704,8 @@ class GovernanceSchema:
             "policy": self.policy,
             "project_board": self.project_board,
             **({"tracker": self.tracker} if self.tracker else {}),
-            **self.settings,
-            **({"bypass": [{k: v for k, v in b.items() if v and k != "actor_type"} for b in self.bypass]}
+            **{k: v for k, v in self.settings.items() if k != "bypass"},
+            **({"bypass": [{k: b[k] for k in ("type", "actor", "mode") if b[k]} for b in self.bypass]}
                if self.bypass else {}),
             **({"decider_source": self.decider_source} if self.decider_source["type"] != "generated" else {}),
         }

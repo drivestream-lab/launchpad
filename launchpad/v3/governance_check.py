@@ -82,7 +82,7 @@ def governance_rows(gov: Any, repo: str, lock: dict[str, Any]) -> list[tuple[str
         rows.append(("!", "autonomy lets an agent act but no agents are listed, so only people can act — "
                           f"add the agent identities under agents: in governance-{gov.org}.yaml"))
     rows.append(("✔", f"verifiers: {gov.verifiers}; verify independent: {str(gov.verify_independent).lower()}"))
-    rows.append(("✔", "bypass: " + (", ".join(f"{b['type']}{(' ' + b['name']) if b['name'] else ''} ({b['mode']})"
+    rows.append(("✔", "bypass: " + (", ".join(f"{b['type']}{(' ' + b['actor']) if b['actor'] else ''} ({b['mode']})"
                                              for b in gov.bypass) or "none")))
     src = gov.decider_source
     rows.append(("✔", "decider source: " + (f"app token (secret {src['secret']})" if src["type"] == "app-token"
@@ -119,7 +119,7 @@ def github_problems(client: Rest, gov: Any, repo: str, lock: dict[str, Any]) -> 
         full = _get(client, f"/repos/{org}/{repo}/rulesets/{rs.get('id')}") or {}
         bypass_apps |= {int(a.get("actor_id") or 0) for a in full.get("bypass_actors") or []
                         if a.get("actor_type") == "Integration"}
-    bypass_teams = [b["name"] for b in gov.bypass if b["type"] == "team"]
+    bypass_teams = [b["actor"] for b in gov.bypass if b["type"] == "team"]
     agents_act = "agent" in _all_values(gov, lock)
     installs = None
     for agent in gov.agents:
