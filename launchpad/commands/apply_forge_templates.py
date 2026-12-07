@@ -172,7 +172,7 @@ def run_apply_forge_templates(
             lock = load_lock(repo_path / "prayog-skills")
             integration = branch_names(lock, gov.policy).get("integration", "develop")
             steps.insert(0, pr_command(repo_path, changed, lock=lock, integration=integration,
-                                       message="chore: forge templates"))
+                                       message="harness: forge templates"))
         print_next_box(steps)
 
     return result

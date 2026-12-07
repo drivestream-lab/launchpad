@@ -3,29 +3,31 @@
 File: config/governance-<org>.yaml
 Kind: GovernanceConfig
 
-Fields
-------
-org             Must match programme.yaml org.
-stack_profiles  Map of stack name → display label (YAML SSOT — kit merges nothing).
-                Declare every stack you use; repos.stack must reference a key here.
-teams           List of GitHub team definitions.
-  name          Team slug on GitHub.
-  description   Short description (optional).
-  privacy       "closed" | "secret" (default: "closed").
-repos           Map of repo slug → RepoEntry.
-  stack         Required. Must be a key in stack_profiles.
-  teams         Required. At least one team slug from teams[].
-  visibility    "private" | "public" | "internal" (default: "private").
-  description   Optional.
-policy          Optional gitflow / branch-protection policy.
-project_board   Optional GitHub Project board setup.
-                Fields: enabled, name, number (int), url (https://github.com/orgs/.../projects/N).
+Three kinds of key, validated in one pass:
+
+- launchpad's own setup keys: org, stack_profiles, teams, repos (stack, teams,
+  visibility, description, role), policy, project_board, tracker.
+- the governance keys the pinned delivery contract declares (`governance:` in
+  delivery-contract.lock.json). Each says its scope (repo | programme), its
+  values (a list, or a lock path such as `task_gates.levels`) or its shape,
+  and its default. launchpad lists none of them itself: a key the contract
+  adds is validated from the lock, and a contract key launchpad has no shape
+  check for refuses to load (upgrade launchpad).
+  A key the contract marks `preflight: launchpad` (repo_visibility) is a
+  check launchpad runs, not a file setting.
+- launchpad mechanics the contract leaves to the forge set-up: programme
+  `decider_source` (where generated policy checks read decider teams), and
+  per repo `reviewers_extra` (programme REVIEWERS lines, launchpad#141).
+
+Unknown keys are refused, naming the keys this launchpad reads. See
+docs/SCHEMA.md (GovernanceConfig) for every key, its options and its default.
 """
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import yaml
 
@@ -34,20 +36,81 @@ from launchpad.schema.errors import SchemaError
 API_VERSION = "launchpad/v1"
 KIND = "GovernanceConfig"
 
-_VALID_PRIVACY = {"closed", "secret"}
 _VALID_VISIBILITY = {"private", "public", "internal"}
-def _contract_vocab(key: str) -> set[str]:
-    """Repo roles / enforcement profiles from the pinned contract lock shipped with launchpad."""
+# GitHub's team privacy value for each contract team visibility (teams.visibility)
+_TEAM_PRIVACY = {"visible": "closed", "secret": "secret"}
+
+_BASE_KEYS = ("apiVersion", "kind", "org", "stack_profiles", "teams", "repos", "policy", "project_board", "tracker")
+_BASE_REPO_KEYS = ("stack", "teams", "visibility", "description", "role")
+
+# GitHub ruleset bypass_actors for each contract bypass type (governance bypass, launchpad#140)
+BYPASS_ACTOR_TYPES = {"team": "Team", "integration": "Integration", "org-admin": "OrganizationAdmin", "user": "User"}
+BYPASS_GITHUB_MODES = {"always": "always", "pull-request": "pull_request"}
+# launchpad mechanics (not delivery rules): the decider source; per repo programme REVIEWERS lines
+DECIDER_SOURCES = ("generated", "app-token")
+_LAUNCHPAD_KEYS = ("decider_source",)
+_LAUNCHPAD_REPO_KEYS = ("reviewers_extra",)
+# preflight requirements (governance keys marked preflight: launchpad) this launchpad checks
+PREFLIGHT_REQUIREMENTS = ("public-repo-or-paid-plan",)
+
+_LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$")
+_CHECK_RE = re.compile(r"^\S(?:.*\S)?$")
+_SECRET_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
+
+
+def _lock() -> dict[str, Any]:
     from launchpad.v3.contract import load_lock
-    return set(load_lock()[key])
+    return load_lock()
 
 
-_VALID_ROLES = _contract_vocab("repo_roles")
-_VALID_PROFILES = _contract_vocab("enforcement_profiles")
+def lock_value(lock: dict[str, Any], dotted: str) -> Any:
+    """The lock value at a dotted path (`task_gates.levels`), or None."""
+    node: Any = lock
+    for part in dotted.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return None
+        node = node[part]
+    return node
+
+
+def _values(lock: dict[str, Any], spec: dict[str, Any]) -> list[Any] | None:
+    """A governance key's allowed values: a literal list, or the keys/items at a lock path."""
+    values = spec.get("values")
+    if isinstance(values, str):
+        found = lock_value(lock, values)
+        return list(found) if isinstance(found, (dict, list)) else None
+    return list(values) if isinstance(values, list) else None
+
+
+def contract_default(lock: dict[str, Any], key: str) -> Any:
+    """A governance key's default: a lock path (`autonomy.default`) resolves; anything else is literal."""
+    default = (lock.get("governance") or {}).get(key, {}).get("default")
+    if isinstance(default, str):
+        found = lock_value(lock, default)
+        if found is not None:
+            return found
+    return default
+
+
+def shape_fields(shape: str) -> list[str]:
+    """The field names a contract shape string names in braces: `kind: {flow, integrate_decider}`."""
+    m = re.search(r"\{([^}]*)\}", shape or "")
+    return [f.strip() for f in m.group(1).split(",") if f.strip()] if m else []
+
+
+def shape_options(shape: str, field: str) -> list[str]:
+    """The options a contract shape string gives a field: `type: team|user|integration` → [team, user, integration]."""
+    m = re.search(rf"\b{re.escape(field)}:\s*([\w*-]+(?:\|[\w*-]+)+)", shape or "")
+    return m.group(1).split("|") if m else []
+
+
+def team_privacy(lock: dict[str, Any]) -> str:
+    """GitHub's team privacy value for the contract's team visibility (visible → closed)."""
+    return _TEAM_PRIVACY.get(str((lock.get("teams") or {}).get("visibility") or "visible"), "closed")
 
 
 class TeamEntry:
-    def __init__(self, raw: dict[str, Any], *, idx: int, path: str = "") -> None:
+    def __init__(self, raw: dict[str, Any], *, idx: int, path: str = "", lock: dict[str, Any]) -> None:
         name = str(raw.get("name") or "").strip()
         if not name:
             raise SchemaError(
@@ -55,18 +118,37 @@ class TeamEntry:
             )
         self.name = name
         self.description = str(raw.get("description") or "").strip()
-        privacy = str(raw.get("privacy") or "closed").strip().lower()
-        if privacy not in _VALID_PRIVACY:
+        visibility = str((lock.get("teams") or {}).get("visibility") or "visible")
+        want = team_privacy(lock)
+        privacy = str(raw.get("privacy") or want).strip().lower()
+        if privacy != want:
             raise SchemaError(
-                f"teams[{idx}] ({name!r}) has invalid privacy={privacy!r}",
+                f"teams[{idx}] ({name!r}) has privacy={privacy!r}; the delivery contract wants every team "
+                f"{visibility} (teams.visibility), so stops can mention the team handle",
                 path=path,
-                hint=f"Use one of: {sorted(_VALID_PRIVACY)}",
+                hint=f"set privacy: {want} (GitHub's value for a {visibility} team), or drop the line",
             )
         self.privacy = privacy
         members = raw.get("members") or []
         if not isinstance(members, list) or not all(isinstance(m, str) and m.strip() for m in members):
             raise SchemaError(f"teams[{idx}] ({name!r}) members must be a list of GitHub logins", path=path)
         self.members: list[str] = [m.strip() for m in members]
+
+
+def _check_names(value: Any, *, where: str, roles: list[str], path: str) -> dict[str, list[str]]:
+    if not isinstance(value, dict):
+        raise SchemaError(f"{where} must map a branch role to a list of check names", path=path,
+                          hint=f"e.g. {where}: {{feature: [pytest]}}  (roles: {', '.join(roles)})")
+    out: dict[str, list[str]] = {}
+    for role, checks in value.items():
+        if role not in roles:
+            raise SchemaError(f"{where}.{role}: {role!r} is not a branch role of the contract", path=path,
+                              hint=f"use one of: {', '.join(roles)}")
+        if not isinstance(checks, list) or not all(isinstance(c, str) and _CHECK_RE.match(c) for c in checks):
+            raise SchemaError(f"{where}.{role} must be a list of check names (the names your CI posts)", path=path,
+                              hint=f"e.g. {where}: {{{role}: [pytest, bandit]}}")
+        out[role] = list(dict.fromkeys(checks))
+    return out
 
 
 class RepoEntry:
@@ -78,7 +160,15 @@ class RepoEntry:
         known_stacks: set[str],
         known_teams: set[str],
         path: str = "",
+        lock: dict[str, Any],
+        repo_keys: dict[str, dict[str, Any]],
     ) -> None:
+        unknown = sorted(set(raw) - set(_BASE_REPO_KEYS) - set(repo_keys) - set(_LAUNCHPAD_REPO_KEYS))
+        if unknown:
+            raise SchemaError(
+                f"repos.{name!r} has unknown keys: {', '.join(unknown)}", path=path,
+                hint="remove them; a repo takes: "
+                     + ", ".join([*_BASE_REPO_KEYS, *repo_keys, *_LAUNCHPAD_REPO_KEYS]))
         stack = str(raw.get("stack") or "").strip()
         if not stack:
             raise SchemaError(
@@ -102,12 +192,12 @@ class RepoEntry:
                 path=path,
                 hint="Set teams: [<team-slug>] — must reference entries in the teams: block",
             )
-        unknown = [t for t in teams if t not in known_teams]
-        if unknown:
+        unknown_teams = [t for t in teams if t not in known_teams]
+        if unknown_teams:
             raise SchemaError(
-                f"repos.{name!r} references unknown teams: {unknown}",
+                f"repos.{name!r} references unknown teams: {unknown_teams}",
                 path=path,
-                hint=f"Declare them in the teams: block first",
+                hint="Declare them in the teams: block first",
             )
         self.teams: list[str] = list(teams)
 
@@ -121,20 +211,300 @@ class RepoEntry:
         self.visibility = visibility
         self.description = str(raw.get("description") or "").strip()
         role = str(raw.get("role") or "").strip()
-        if role and role not in _VALID_ROLES:
+        roles = list(lock.get("repo_roles") or [])
+        if role and role not in roles:
             raise SchemaError(
                 f"repos.{name!r} role={role!r} is invalid",
                 path=path,
-                hint=f"Use one of: {sorted(_VALID_ROLES)}",
+                hint=f"Use one of: {roles}",
             )
         self.role = role
+
+        # contract-declared repo keys (task_gate, wave_signoff, required_checks, …)
+        self.settings: dict[str, Any] = {}
+        for key, spec in repo_keys.items():
+            if key in raw:
+                self.settings[key] = _validate_key(lock, key, spec, raw[key], where=f"repos.{name}.{key}",
+                                                   path=path, teams=known_teams)
+
+        self.reviewers_extra: list[str] = _validate_reviewers_extra(
+            raw.get("reviewers_extra") or [], repo=name, role=role, lock=lock, path=path)
+
+
+def _validate_reviewers_extra(extra: Any, *, repo: str, role: str, lock: dict[str, Any], path: str) -> list[str]:
+    from launchpad.v3.reviewers import ENTRY_RE
+    where = f"repos.{repo}.reviewers_extra"
+    if not isinstance(extra, list):
+        raise SchemaError(f"{where} must be a list of REVIEWERS lines", path=path,
+                          hint=f"e.g. {where}: [\"docs/runbooks/ @ops-team advisory\"]")
+    contract_paths = {r.get("path") for r in (lock.get("reviewers") or {}).get(role) or []} if role else set()
+    out: list[str] = []
+    for line in extra:
+        text = " ".join(str(line or "").split())
+        m = ENTRY_RE.fullmatch(text)
+        if not m:
+            raise SchemaError(f"{where}: {line!r} is not a REVIEWERS line", path=path,
+                              hint="write 'path @owner blocking|advisory' (owner: a team from teams:, @org/team "
+                                   "or a GitHub login)")
+        if m.group("path") == "*" and m.group("mode") == "blocking":
+            raise SchemaError(f"{where}: catch-all blocking ('* … blocking') is not allowed", path=path,
+                              hint="name a path, or make the catch-all advisory")
+        if m.group("path") in contract_paths:
+            raise SchemaError(f"{where}: {m.group('path')} already has a contract reviewer line for role {role} "
+                              f"(the contract's line wins)", path=path,
+                              hint=f"remove the line, or use a narrower path under {m.group('path')}")
+        out.append(text)
+    return out
+
+
+# ── contract-declared governance keys ────────────────────────────────────────
+
+
+def _team(lock, key, spec, value, *, where, path, teams, **_):
+    if value in (None, "none"):
+        return "none"
+    if not isinstance(value, str) or value not in teams:
+        raise SchemaError(f"{where}: {value!r} is not a team declared under teams:", path=path,
+                          hint=f"name one of: {', '.join(sorted(teams)) or '(no teams yet)'}, or none")
+    return value
+
+
+def _required_checks(lock, key, spec, value, *, where, path, teams, **_):
+    return _check_names(value, where=where, roles=list((lock.get("branches") or {}).get("roles") or {}), path=path)
+
+
+def _kind_flows(lock, key, spec, value, *, where, path, teams, **_):
+    flows = lock.get("kind_flows") or {}
+    fields = shape_fields(spec.get("shape", ""))
+    building = {k for k, f in flows.items() if f.get("integrate_decider")}
+    building_flows = sorted({flows[k]["flow"] for k in building})
+    deciders = list(lock.get("deciders") or [])
+    if not isinstance(value, dict):
+        raise SchemaError(f"{where} must map a kind to {{{', '.join(fields)}}}", path=path,
+                          hint=f"e.g. {where}: {{chore: {{integrate_decider: housekeeping-decider}}}}")
+    for kind, over in value.items():
+        if kind not in flows:
+            raise SchemaError(f"{where}.{kind}: {kind!r} is not a kind of the contract", path=path,
+                              hint=f"use one of: {', '.join(flows)}")
+        if not isinstance(over, dict) or not over or set(over) - set(fields):
+            raise SchemaError(f"{where}.{kind} may set only: {', '.join(fields)}", path=path,
+                              hint=f"e.g. {where}: {{{kind}: {{{fields[0] if fields else 'flow'}: …}}}}")
+        if kind not in building:
+            raise SchemaError(f"{where}.{kind}: {kind} builds nothing (flow {flows[kind].get('flow')}), so it has no "
+                              f"flow or integrate decider to override", path=path, hint=f"remove {where}.{kind}")
+        if "flow" in over and over["flow"] not in building_flows:
+            raise SchemaError(f"{where}.{kind}.flow={over['flow']!r} is not a building flow", path=path,
+                              hint=f"use one of: {', '.join(building_flows)} (the integrate gate always stays)")
+        if "integrate_decider" in over and over["integrate_decider"] not in deciders:
+            raise SchemaError(f"{where}.{kind}.integrate_decider={over['integrate_decider']!r} is not a decider",
+                              path=path, hint=f"use one of: {', '.join(deciders)}")
+    return {k: dict(v) for k, v in value.items()}
+
+
+def _agents(lock, key, spec, value, *, where, path, teams, **_):
+    contract = lock.get("agents") or {}
+    fields = list(contract.get("fields") or shape_fields(spec.get("shape", "")))
+    types = list(contract.get("types") or [])
+    if not isinstance(value, list):
+        raise SchemaError(f"{where} must be a list of agent identities", path=path,
+                          hint=f"e.g. {where}: [{{login: shop-agent[bot], type: app, model: <model id>}}]")
+    seen: set[str] = set()
+    out = []
+    for i, a in enumerate(value):
+        if not isinstance(a, dict) or set(a) != set(fields):
+            raise SchemaError(f"{where}[{i}] must have exactly: {', '.join(fields)}", path=path,
+                              hint=f"e.g. {{login: shop-agent[bot], type: {types[0] if types else 'app'}, "
+                                   f"model: <model id>}}")
+        login = str(a.get("login") or "").strip().lstrip("@")
+        if not _LOGIN_RE.match(login):
+            raise SchemaError(f"{where}[{i}].login={a.get('login')!r} is not a GitHub login", path=path,
+                              hint="an app identity is <app-slug>[bot]; a machine user is its plain login")
+        if a.get("type") not in types:
+            raise SchemaError(f"{where}[{i}] ({login}) type={a.get('type')!r} is invalid", path=path,
+                              hint=f"use one of: {', '.join(types)}")
+        if not str(a.get("model") or "").strip():
+            raise SchemaError(f"{where}[{i}] ({login}) needs a model (stamps record it)", path=path,
+                              hint="set model: <the model id the agent runs>")
+        if login in seen:
+            raise SchemaError(f"{where}: {login} is listed twice", path=path, hint="keep one entry")
+        seen.add(login)
+        out.append({**a, "login": login})
+    return out
+
+
+def gate_keyed(lock: dict[str, Any], act: str) -> bool:
+    """True when the contract's autonomy default keys an act by gate first (sign: {gate: {kind: …}})."""
+    entry = ((lock.get("autonomy") or {}).get("default") or {}).get(act)
+    return isinstance(entry, dict) and any(isinstance(v, dict) for v in entry.values())
+
+
+def signed_gates(lock: dict[str, Any]) -> list[str]:
+    """Gates a decider signs (a gate-keyed autonomy act names one of these)."""
+    return [g for g, d in (lock.get("gates") or {}).items() if d.get("decider") not in (None, "none")]
+
+
+def _autonomy(lock, key, spec, value, *, where, path, teams, **_):
+    contract = lock.get("autonomy") or {}
+    acts, values = list(contract.get("acts") or []), list(contract.get("values") or [])
+    kinds = ["*", *(lock.get("kinds") or [])]
+    gates = ["*", *signed_gates(lock)]
+    if not isinstance(value, dict):
+        raise SchemaError(f"{where} must map an act ({', '.join(acts)}) to who may do it", path=path,
+                          hint=f"e.g. {where}: {{verify: {{'*': agent}}}}")
+
+    def by_kind(m: Any, w: str) -> dict[str, str]:
+        if not isinstance(m, dict) or not m:
+            raise SchemaError(f"{w} must map a kind (or '*') to {' | '.join(values)}", path=path,
+                              hint=f"e.g. {w}: {{'*': {values[0] if values else 'human'}}}")
+        for k, v in m.items():
+            if k not in kinds:
+                raise SchemaError(f"{w}.{k}: {k!r} is not a kind", path=path,
+                                  hint=f"use '*' or one of: {', '.join(kinds[1:])}")
+            if v not in values:
+                raise SchemaError(f"{w}.{k}={v!r} is invalid", path=path, hint=f"use one of: {', '.join(values)}")
+        return dict(m)
+
+    out: dict[str, Any] = {}
+    for act, rule in value.items():
+        if act not in acts:
+            raise SchemaError(f"{where}.{act}: {act!r} is not an act of the contract", path=path,
+                              hint=f"use one of: {', '.join(acts)}")
+        if gate_keyed(lock, act):
+            if not isinstance(rule, dict) or not rule:
+                raise SchemaError(f"{where}.{act} must map a gate (or '*') to {{kind: {' | '.join(values)}}}",
+                                  path=path, hint=f"e.g. {where}.{act}: {{spec: {{'*': agent}}}}")
+            for gate in rule:
+                if gate not in gates:
+                    raise SchemaError(f"{where}.{act}.{gate}: {gate!r} is not a gate a decider signs", path=path,
+                                      hint=f"use '*' or one of: {', '.join(gates[1:])}")
+            out[act] = {g: by_kind(m, f"{where}.{act}.{g}") for g, m in rule.items()}
+        else:
+            out[act] = by_kind(rule, f"{where}.{act}")
+    return out
+
+
+# shape checks: by the contract's shape string where it is generic, by key where the shape is specific
+_SHAPES: dict[str, Callable[..., Any]] = {
+    "team": _team,
+    "branch-role: [check-name]": _required_checks,
+}
+_SHAPE_KEYS: dict[str, Callable[..., Any]] = {
+    "kind_flows": _kind_flows,
+    "agents": _agents,
+    "autonomy": _autonomy,
+}
+
+
+def _validate_key(lock: dict[str, Any], key: str, spec: dict[str, Any], value: Any, *, where: str, path: str,
+                  teams: set[str], **extra: Any) -> Any:
+    if spec.get("preflight") == "launchpad":
+        if value != spec.get("default"):
+            raise SchemaError(f"{where}: launchpad checks {spec.get('requirement')} at preflight; it is not a setting",
+                              path=path, hint=f"remove {where} from the governance file")
+        return value
+    allowed = _values(lock, spec)
+    if allowed is not None:
+        if value not in allowed:
+            shown = " | ".join(str(v).lower() if isinstance(v, bool) else str(v) for v in allowed)
+            default = contract_default(lock, key)
+            raise SchemaError(f"{where}={value!r} is invalid", path=path,
+                              hint=f"use one of: {shown}  (default: "
+                                   f"{str(default).lower() if isinstance(default, bool) else default})")
+        return value
+    check = _SHAPE_KEYS.get(key) or _SHAPES.get(str(spec.get("shape") or ""))
+    if check is None:  # the contract declares a key this launchpad cannot check
+        raise SchemaError(f"the delivery contract declares governance key {key!r} (shape {spec.get('shape')!r}), "
+                          f"which this launchpad does not know", path=path,
+                          hint="install the launchpad release that pairs with the pinned prayog-skills")
+    return check(lock, key, spec, value, where=where, path=path, teams=teams, **extra)
+
+
+def contract_keys(lock: dict[str, Any], scope: str) -> dict[str, dict[str, Any]]:
+    """The contract's governance keys of one scope (repo | programme), in contract order."""
+    return {k: v for k, v in (lock.get("governance") or {}).items() if v.get("scope") == scope}
+
+
+def unknown_contract_keys(lock: dict[str, Any]) -> list[str]:
+    """Contract governance keys this launchpad has no check for ([] when it knows them all)."""
+    def known(k: str, spec: dict[str, Any]) -> bool:
+        if spec.get("preflight") == "launchpad":
+            return spec.get("requirement") in PREFLIGHT_REQUIREMENTS
+        return _values(lock, spec) is not None or k in _SHAPE_KEYS or str(spec.get("shape") or "") in _SHAPES
+    return [k for k, spec in (lock.get("governance") or {}).items() if not known(k, spec)]
+
+
+def _bypass(lock, key, spec, value, *, where, path, teams, agents=()):
+    shape = str(spec.get("shape") or "")
+    fields = [f.split(":")[0].strip() for f in shape_fields(shape)]
+    types, modes = shape_options(shape, "type"), shape_options(shape, "mode")
+    if not isinstance(value, list):
+        raise SchemaError(f"{where} must be a list of actors", path=path,
+                          hint=f"e.g. {where}: [{{type: org-admin}}]  (types: {', '.join(types)})")
+    forbidden = "bypass" in ((lock.get("agents") or {}).get("forbidden_rights") or [])
+    agent_logins = {a["login"] for a in agents}
+    out: list[dict[str, str]] = []
+    for i, entry in enumerate(value):
+        w = f"{where}[{i}]"
+        if not isinstance(entry, dict) or entry.get("type") not in types or set(entry) - set(fields):
+            raise SchemaError(f"{w} must be {{{', '.join(fields)}}}", path=path,
+                              hint=f"type: {' | '.join(types)}; mode: {' | '.join(modes)}")
+        kind, actor = entry["type"], str(entry.get("actor") or "").strip()
+        mode = str(entry.get("mode") or modes[0])
+        if mode not in modes:
+            raise SchemaError(f"{w}.mode={mode!r} is invalid", path=path, hint=f"use one of: {', '.join(modes)}")
+        if kind not in BYPASS_ACTOR_TYPES:
+            raise SchemaError(f"{w}: this launchpad cannot write bypass type {kind!r}", path=path,
+                              hint="install the launchpad release that pairs with the pinned prayog-skills")
+        if kind == "org-admin":
+            if actor:
+                raise SchemaError(f"{w}: org-admin takes no actor", path=path, hint="drop actor:")
+        elif not actor:
+            raise SchemaError(f"{w}: type {kind} needs an actor", path=path,
+                              hint={"team": "name a team from teams:", "integration": "name the GitHub App slug",
+                                    "user": "name the GitHub login"}.get(kind, "name the actor"))
+        if kind == "team" and actor not in teams:
+            raise SchemaError(f"{w}: team {actor!r} is not declared under teams:", path=path,
+                              hint="declare it under teams: first, or name a declared team")
+        if forbidden and kind in ("integration", "user") and ({actor, f"{actor}[bot]"} & agent_logins):
+            raise SchemaError(f"{w}: {actor} is an agent identity, and agents never hold bypass "
+                              f"(agents.forbidden_rights)", path=path,
+                              hint=f"remove {w}; agents merge through the policy checks like everyone else")
+        out.append({"type": kind, "actor": actor, "mode": mode, "actor_type": BYPASS_ACTOR_TYPES[kind],
+                    "bypass_mode": BYPASS_GITHUB_MODES.get(mode, mode)})
+    return out
+
+
+_SHAPE_KEYS["bypass"] = _bypass
+
+
+# ── launchpad mechanics: decider_source ──────────────────────────────────────
+
+
+def _validate_decider_source(value: Any, *, path: str) -> dict[str, str]:
+    if value is None:
+        return {"type": DECIDER_SOURCES[0]}
+    if not isinstance(value, dict) or value.get("type") not in DECIDER_SOURCES or set(value) - {"type", "secret"}:
+        raise SchemaError("decider_source must be {type: generated} or {type: app-token, secret: <NAME>}", path=path,
+                          hint="generated (default): launchpad writes the decider list into .github/prayog/policy.json "
+                               "and status checks it against the teams; app-token: the policy checks read team "
+                               "membership with a GitHub App token stored in a repo secret")
+    if value["type"] == "app-token":
+        secret = str(value.get("secret") or "")
+        if not _SECRET_RE.match(secret):
+            raise SchemaError(f"decider_source.secret={value.get('secret')!r} is not a secret name", path=path,
+                              hint="name the Actions secret that holds the App token, e.g. secret: POLICY_APP_TOKEN")
+        return {"type": "app-token", "secret": secret}
+    if value.get("secret"):
+        raise SchemaError("decider_source: type generated takes no secret", path=path, hint="drop secret:")
+    return {"type": "generated"}
 
 
 class GovernanceSchema:
     """Validated, normalised representation of governance-<org>.yaml."""
 
-    def __init__(self, raw: dict[str, Any], *, path: str = "") -> None:
+    def __init__(self, raw: dict[str, Any], *, path: str = "", lock: dict[str, Any] | None = None) -> None:
         self._path = path
+        self._lock = lock if lock is not None else _lock()
         self.org: str = ""
         self.stack_profiles: dict[str, str] = {}
         self.teams: list[TeamEntry] = []
@@ -142,12 +512,22 @@ class GovernanceSchema:
         self.policy: dict[str, Any] = {}
         self.project_board: dict[str, Any] = {}
         self.tracker: dict[str, Any] = {}
-        self.profile: str = ""
-        self.status_check_apps: dict[str, int] = {}
+        self.settings: dict[str, Any] = {}
+        self.decider_source: dict[str, str] = {"type": DECIDER_SOURCES[0]}
         self._validate(raw)
 
     def _validate(self, raw: dict[str, Any]) -> None:
         p = self._path
+        lock = self._lock
+        programme_keys = contract_keys(lock, "programme")
+        repo_keys = contract_keys(lock, "repo")
+        unknown = sorted(set(raw) - set(_BASE_KEYS) - set(programme_keys) - set(_LAUNCHPAD_KEYS))
+        if unknown:
+            hint = "remove them; governance takes: " + ", ".join([*_BASE_KEYS[2:], *programme_keys, *_LAUNCHPAD_KEYS])
+            scoped = [k for k in unknown if k in repo_keys]
+            if scoped:
+                hint = f"{', '.join(scoped)} is set per repo: move it under repos.<name>"
+            raise SchemaError(f"governance has unknown keys: {', '.join(unknown)}", path=p, hint=hint)
 
         org = str(raw.get("org") or "").strip()
         if not org:
@@ -166,7 +546,7 @@ class GovernanceSchema:
         teams_raw = raw.get("teams") or []
         if not isinstance(teams_raw, list):
             raise SchemaError("'teams' must be a list", path=p)
-        self.teams = [TeamEntry(t, idx=i, path=p) for i, t in enumerate(teams_raw)]
+        self.teams = [TeamEntry(t, idx=i, path=p, lock=lock) for i, t in enumerate(teams_raw)]
         known_teams = {t.name for t in self.teams}
 
         repos_raw = raw.get("repos") or {}
@@ -181,38 +561,21 @@ class GovernanceSchema:
                 known_stacks=set(self.stack_profiles),
                 known_teams=known_teams,
                 path=p,
+                lock=lock,
+                repo_keys=repo_keys,
             )
+
+        for key, spec in programme_keys.items():  # agents first: bypass refuses an agent
+            if key in raw:
+                self.settings[key] = _validate_key(lock, key, spec, raw[key], where=key, path=p, teams=known_teams,
+                                                   agents=self.agents)
+        self.decider_source = _validate_decider_source(raw.get("decider_source"), path=p)
 
         self.policy = dict(raw.get("policy") or {})
         tracker_raw = raw.get("tracker") or {}
         if tracker_raw and not isinstance(tracker_raw, dict):
             raise SchemaError("'tracker' must be a mapping", path=p)
         self.tracker = dict(tracker_raw)
-        profile = str(raw.get("profile") or "").strip()
-        if profile and profile not in _VALID_PROFILES:
-            raise SchemaError(
-                f"profile={profile!r} is invalid",
-                path=p,
-                hint=f"Use one of: {sorted(_VALID_PROFILES)}",
-            )
-        self.profile = profile
-        apps_raw = raw.get("status_check_apps") or {}
-        if apps_raw and not isinstance(apps_raw, dict):
-            raise SchemaError("'status_check_apps' must be a mapping", path=p)
-        apps: dict[str, int] = {}
-        for context, app_id in dict(apps_raw).items():
-            ctx = str(context or "").strip()
-            if not ctx:
-                raise SchemaError("status_check_apps keys must be check names", path=p)
-            try:
-                apps[ctx] = int(app_id)
-            except (TypeError, ValueError) as exc:
-                raise SchemaError(
-                    f"status_check_apps.{ctx} must be an integer integration_id",
-                    path=p,
-                    hint="GitHub App id, e.g. mandate/gate-decision: 123456",
-                ) from exc
-        self.status_check_apps = apps
         pb_raw = raw.get("project_board") or {}
         if pb_raw and not isinstance(pb_raw, dict):
             raise SchemaError("'project_board' must be a mapping", path=p)
@@ -228,9 +591,96 @@ class GovernanceSchema:
                     hint="Example: number: 3",
                 ) from exc
 
+    # ── getters (defaults from the contract) ─────────────────────────────────
+
     @property
     def team_names(self) -> list[str]:
         return [t.name for t in self.teams]
+
+    def setting(self, key: str, repo: str | None = None) -> Any:
+        """A contract governance key's value: the repo's (repo scope) or the programme's, else the default."""
+        given = (self.repos[repo].settings if repo is not None and repo in self.repos else self.settings)
+        return given[key] if key in given else contract_default(self._lock, key)
+
+    def task_gate(self, repo: str) -> str:
+        return str(self.setting("task_gate", repo))
+
+    def task_gate_needs(self, repo: str) -> list[str]:
+        """What a task PR into the repo's feature branch needs at its task-gate level."""
+        levels = (self._lock.get("task_gates") or {}).get("levels") or {}
+        return list((levels.get(self.task_gate(repo)) or {}).get("needs") or [])
+
+    def wave_signoff(self, repo: str) -> str:
+        return str(self.setting("wave_signoff", repo))
+
+    def required_checks(self, repo: str) -> dict[str, list[str]]:
+        """The programme's own required check names per branch role, for one repo."""
+        return dict(self.setting("required_checks", repo) or {})
+
+    def reviewers_extra(self, repo: str) -> list[str]:
+        """The repo's programme REVIEWERS lines, owners bound to @org/team when they name a declared team."""
+        entry = self.repos.get(repo)
+        out = []
+        for line in (entry.reviewers_extra if entry else []):
+            path, owner, *rest = line.split()
+            name = owner.lstrip("@")
+            if "/" not in name and name in self.team_names:
+                owner = f"@{self.org}/{name}"
+            out.append(" ".join([path, owner, *rest]))
+        return out
+
+    def kind_flow(self, kind: str) -> dict[str, Any]:
+        """The contract's kind flow for a kind with the programme's overrides (flow, integrate_decider)."""
+        base = dict((self._lock.get("kind_flows") or {}).get(kind) or {})
+        return {**base, **(self.settings.get("kind_flows") or {}).get(kind, {})}
+
+    @property
+    def agents(self) -> list[dict[str, Any]]:
+        return list(self.settings.get("agents") or contract_default(self._lock, "agents") or [])
+
+    @property
+    def agent_logins(self) -> list[str]:
+        return [a["login"] for a in self.agents]
+
+    @property
+    def bypass(self) -> list[dict[str, str]]:
+        """The declared ruleset bypass actors (type, actor, mode, plus GitHub's actor_type and bypass_mode);
+        apply-rulesets writes them and never drops them."""
+        return list(self.settings.get("bypass") or [])
+
+    @property
+    def verify_independent(self) -> bool:
+        return bool(self.setting("verify_independent"))
+
+    @property
+    def verifiers(self) -> str:
+        """The verifier team, or "none" (no separate verifier team)."""
+        return str(self.setting("verifiers") or "none")
+
+    def autonomy_for(self, act: str, kind: str, gate: str | None = None) -> str:
+        """Who may do an act for a kind (and gate, for a gate-keyed act): human | agent.
+
+        The programme's rule wins over the contract default; within each, the most specific match
+        wins (gate before '*', then kind before '*')."""
+        default = (self._lock.get("autonomy") or {}).get("default") or {}
+        for source in (self.settings.get("autonomy") or {}, default):
+            rule = source.get(act)
+            if rule is None:
+                continue
+            if gate_keyed(self._lock, act):
+                levels = [rule[g] for g in (gate, "*") if g is not None and isinstance(rule.get(g), dict)]
+            else:
+                levels = [rule]
+            for level in levels:
+                for k in (kind, "*"):
+                    if k in level:
+                        return str(level[k])
+        return str(((self._lock.get("autonomy") or {}).get("values") or ["human"])[0])
+
+    def autonomy_summary(self) -> dict[str, str]:
+        """The programme-wide ('*') answer per act, for status and the interview."""
+        acts = (self._lock.get("autonomy") or {}).get("acts") or []
+        return {act: self.autonomy_for(act, "*", "*" if gate_keyed(self._lock, act) else None) for act in acts}
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -246,14 +696,18 @@ class GovernanceSchema:
                     "visibility": r.visibility,
                     "description": r.description,
                     **({"role": r.role} if r.role else {}),
+                    **r.settings,
+                    **({"reviewers_extra": r.reviewers_extra} if r.reviewers_extra else {}),
                 }
                 for name, r in self.repos.items()
             },
             "policy": self.policy,
             "project_board": self.project_board,
             **({"tracker": self.tracker} if self.tracker else {}),
-            **({"profile": self.profile} if self.profile else {}),
-            **({"status_check_apps": self.status_check_apps} if self.status_check_apps else {}),
+            **{k: v for k, v in self.settings.items() if k != "bypass"},
+            **({"bypass": [{k: b[k] for k in ("type", "actor", "mode") if b[k]} for b in self.bypass]}
+               if self.bypass else {}),
+            **({"decider_source": self.decider_source} if self.decider_source["type"] != "generated" else {}),
         }
 
 

@@ -1,7 +1,8 @@
-"""apply-rulesets — push the recorded github/mandate ruleset to GitHub (#95)."""
+"""apply-rulesets — push the contract's ruleset per branch role to GitHub (#95, #116)."""
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from launchpad.schema.programme import load_programme
 from launchpad.ui import print_next_box
 from launchpad.v3.contract import load_lock
 from launchpad.v3.policies import branch_names
-from launchpad.v3.ruleset import RULESET_NAME, github_rulesets, require_mandate_check_app
+from launchpad.v3.ruleset import RULESET_NAME, github_rulesets
 
 
 def _find_config(config_dir: Path, pattern: str) -> Path | None:
@@ -57,20 +58,10 @@ def run_apply_rulesets(
         print(f"ERROR: repo '{target}' not in governance", file=sys.stderr)
         return 1
 
-    profile = governance.profile
-    if not profile:
-        print(f"ERROR: governance has no profile — set profile: <one of the contract's enforcement_profiles>",
-              file=sys.stderr)
-        return 1
-    try:
-        require_mandate_check_app(profile, governance.status_check_apps)
-    except ValueError as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 1
     lock = load_lock()
     names = branch_names(lock, governance.policy)
-    bodies = github_rulesets(profile, names, check_apps=governance.status_check_apps, lock=lock)
-    print(f"apply-rulesets  →  {governance.org}/{target}  [profile: {profile}]")
+    bodies = github_rulesets(names, lock=lock, extra_checks=governance.required_checks(target))
+    print(f"apply-rulesets  →  {governance.org}/{target}  [task gate: {governance.task_gate(target)}]")
     for body in bodies:
         refs = body["conditions"]["ref_name"]["include"]
         checks = [c["context"] for r in body["rules"] if r["type"] == "required_status_checks"
@@ -90,6 +81,19 @@ def run_apply_rulesets(
     except ClientRegistryError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
+
+    if os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"):
+        from launchpad.github_client import GitHubClient
+        from launchpad.preflight import visibility_problems
+        with GitHubClient(dry_run=False) as client:
+            problems = visibility_problems(client, governance.org, {target: governance.repos[target].visibility}
+                                           if target in governance.repos else {})
+        if problems:
+            for prob in problems:
+                print(f"ERROR: {prob}", file=sys.stderr)
+            print_next_box([prob.split(" — ", 1)[1].split(", or upgrade")[0] + ", then: launchpad apply-rulesets "
+                            + ("--meta" if meta else f"--repo {target}")])
+            return 1
 
     try:
         with GitHubForgeProvider(dry_run=not apply) as forge:

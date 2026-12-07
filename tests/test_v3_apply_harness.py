@@ -52,7 +52,6 @@ def test_v3_seed_keeps_applied_pin_ref(tmp_path) -> None:
         profile_name="python-backend",
         role="service",
         labels=_profile_labels("python-backend"),
-        enforcement_profile="github",
         apply=True,
         org="drivestream-lab",
         delivery_roles={
@@ -76,7 +75,6 @@ def test_v3_seed_binds_reviewers_to_org_teams(tmp_path) -> None:
         profile_name="python-backend",
         role="service",
         labels=_profile_labels("python-backend"),
-        enforcement_profile="github",
         apply=True,
         org="drivestream-lab",
         delivery_roles={
@@ -90,6 +88,7 @@ def test_v3_seed_binds_reviewers_to_org_teams(tmp_path) -> None:
     reviewers = (tmp_path / "REVIEWERS").read_text(encoding="utf-8")
     codeowners = (tmp_path / ".github" / "CODEOWNERS").read_text(encoding="utf-8")
     assert "@drivestream-lab/v3live-owners" in reviewers
+    assert "# programme" not in reviewers
     assert "@product-manager" not in reviewers
     assert "@drivestream-lab/v3live-owners" in codeowners
 
@@ -101,7 +100,6 @@ def test_v3_seed_writes_governed_files(tmp_path) -> None:
         profile_name="python-backend",
         role="service",
         labels=_profile_labels("python-backend"),
-        enforcement_profile="mandate",
         apply=True,
         org="drivestream-lab",
         delivery_roles={
@@ -114,8 +112,8 @@ def test_v3_seed_writes_governed_files(tmp_path) -> None:
     )
     assert (tmp_path / "REVIEWERS").is_file()
     assert (tmp_path / ".github" / "CODEOWNERS").is_file()
-    assert not (tmp_path / ".github" / "workflows" / "mandate-verify.yml").is_file()
-    assert not (tmp_path / ".github" / "workflows" / "deploy-stub.yml").is_file()
+    assert (tmp_path / ".github" / "workflows" / "mandate-verify.yml").is_file()
+    assert (tmp_path / ".github" / "workflows" / "deploy-stub.yml").is_file()
     assert (tmp_path / ".harness-pin.yaml").is_file()
 
 
@@ -126,7 +124,6 @@ def test_v3_seed_skipped_for_v2_contract(tmp_path) -> None:
         profile_name="python-backend",
         role="service",
         labels=[],
-        enforcement_profile="mandate",
         apply=True,
     )
     assert not (tmp_path / "REVIEWERS").is_file()
@@ -139,7 +136,6 @@ def test_v3_seed_skips_nothing_on_meta_pm(tmp_path) -> None:
         profile_name=PM_HARNESS_PROFILE,
         role="meta",
         labels=_profile_labels("meta-pm"),
-        enforcement_profile="mandate",
         apply=True,
         org="drivestream-lab",
         delivery_roles={
@@ -151,7 +147,6 @@ def test_v3_seed_skips_nothing_on_meta_pm(tmp_path) -> None:
         known_teams={"v3live-owners"},
     )
     assert (tmp_path / "docs" / "prd").is_dir()
-    assert not (tmp_path / ".github" / "workflows" / "mandate-verify.yml").is_file()
     seeded = (tmp_path / ".launchpad" / "labels.yaml").read_text(encoding="utf-8")
     assert "prd/approved" in seeded
     assert "spec/approved" not in seeded
@@ -168,3 +163,20 @@ def test_v3_labels_are_profile_scoped():
     assert "prd/approved" in names
     assert "spec/approved" not in names
     assert len(names) != 32
+
+
+def test_v3_seed_renders_programme_reviewers_after_the_contract(tmp_path) -> None:
+    roles = {d: "v3live-owners" for d in ("intent-decider", "design-decider", "release-decider",
+                                          "housekeeping-decider")}
+    _seed_v3_governed(
+        tmp_path, delivery_contract="sdd-delivery/v3", profile_name="python-backend", role="service",
+        labels=_profile_labels("python-backend"), apply=True, org="drivestream-lab", delivery_roles=roles,
+        known_teams={"v3live-owners"},
+        reviewers_extra=["src/payments/ @drivestream-lab/payments blocking", "docs/spec/ @someone blocking"],
+    )
+    reviewers = (tmp_path / "REVIEWERS").read_text(encoding="utf-8")
+    contract, programme = reviewers.split("# programme", 1)
+    assert "src/payments/ @drivestream-lab/payments blocking" in programme
+    assert "docs/spec/ @someone" not in reviewers  # the contract's line wins on the same path
+    assert "docs/spec/ @drivestream-lab/v3live-owners blocking" in contract
+    assert "src/payments/ @drivestream-lab/payments" in (tmp_path / ".github" / "CODEOWNERS").read_text()

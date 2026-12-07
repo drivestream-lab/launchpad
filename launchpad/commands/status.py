@@ -559,6 +559,15 @@ def _print_delivery_gates_check(
     return drift
 
 
+def _print_governance_section(gov: Any, repo: str) -> None:
+    """The repo's governance as the contract reads it: task-gate level, wave sign-off, checks, flows, autonomy."""
+    from launchpad.v3.contract import load_lock
+    from launchpad.v3.governance_check import governance_rows
+    _section("Governance")
+    for mark, text in governance_rows(gov, repo, load_lock()):
+        print(f"  [{mark}] {text}")
+
+
 # ── Main ─────────────────────────────────────────────────────────────────────
 
 
@@ -599,9 +608,7 @@ def _print_reviewer_teams_check(repo_path: Path, org: str, repo: str, policy: di
         return True
     from launchpad.github_client import GitHubClient
     with GitHubClient(dry_run=False) as client:
-        from launchpad.v3.contract import load_lock
-        met_by = (load_lock(repo_path / "prayog-skills").get("reviewer_met_by") or {}).get(policy.get("_profile", ""), "code-owner-review")
-        problems = check_reviewer_teams(client, org, repo, entries, met_by)
+        problems = check_reviewer_teams(client, org, repo, entries)
         problems += codeowners_errors(client, org, repo, str(policy.get("integration_branch") or "develop"))
     if not problems:
         print("  [✔] every blocking team exists, has members and can write; CODEOWNERS has no errors")
@@ -682,8 +689,8 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
     uncommitted or unpushed. Returns the command that fixes the first problem ("" when none)."""
     import subprocess
     from launchpad.v3.contract import load_lock
-    from launchpad.v3.policies import branch_names
-    from launchpad.v3.ruleset import RULESET_NAME
+    from launchpad.v3.policies import branch_names, standing_branches
+    from launchpad.v3.ruleset import RULESET_NAME, role_ref
     from launchpad.v3.team_check import check_decider_teams
 
     _section("GitHub governance")
@@ -702,9 +709,10 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
                              f"{lp}apply-harness {flag} --apply"))
     if os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"):
         from launchpad.github_client import GitHubClient, GitHubError
-        met_by = (lock.get("reviewer_met_by") or {}).get(gov.profile or "", "code-owner-review")
+        from launchpad.v3.governance_check import github_problems
         with GitHubClient(dry_run=False) as client:
-            for prob in check_decider_teams(client, org, repo, roles, list(lock["deciders"]), met_by):
+            problems += github_problems(client, gov, repo, lock)
+            for prob in check_decider_teams(client, org, repo, roles, list(lock["deciders"])):
                 fix = (f"{lp}init-client --meta --apply" if "init-client" in prob
                        else prob.split("run: ", 1)[1] if "run: " in prob
                        else f"add the decider's team under delivery_roles in harness-{org}.yaml")
@@ -714,7 +722,7 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
                 fix = f"gh api -X PATCH repos/{org}/{repo} -F has_issues=true"
                 problems.append((f"Issues are disabled — the board's tickets need them; run: {fix}", fix))
             names = branch_names(lock, gov.policy)
-            for role, branch in names.items():
+            for role, branch in standing_branches(lock, gov.policy).items():
                 try:
                     client.rest("GET", f"/repos/{org}/{repo}/branches/{branch}")
                 except GitHubError as exc:
@@ -731,12 +739,12 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
                         continue
                     full = client.rest("GET", f"/repos/{org}/{repo}/rulesets/{rs['id']}") or {}
                     include = ((full.get("conditions") or {}).get("ref_name") or {}).get("include") or []
-                    if f"refs/heads/{branch}" not in include:
+                    if role_ref(branch) not in include:
                         problems.append((f"ruleset {rs['name']} targets {', '.join(include) or 'nothing'}, but the "
                                          f"{role} branch is {branch} — {fix}", fix))
             except GitHubError as exc:
                 problems.append((f"rulesets unavailable ({exc.status}) — GitHub Free enforces rulesets only on "
-                                 f"public repos; set visibility: public in governance-{org}.yaml",
+                                 f"public repos; set visibility: public for {repo} in governance-{org}.yaml",
                                  f"set visibility: public for {repo} in governance-{org}.yaml"))
     else:
         problems.append(("not checked on GitHub (GITHUB_TOKEN not set)",
@@ -750,7 +758,7 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
         tips = _declared_tips(h)
         if checkout and checkout in tips:  # apply-harness moved the pin; it is not committed yet
             fix = pr_command(repo_path, ["prayog-skills"] + paths, lock=lock, integration=integration,
-                             item=f"PIN-{checkout[:7]}", message="chore: move the prayog-skills pin")
+                             item=f"PIN-{checkout[:7]}", message="harness: move the prayog-skills pin")
             problems.append((f"the prayog-skills pin moved to {checkout[:7]} and is not committed — land it "
                              f"through a pull request: {fix}", fix))
             paths = []
@@ -773,7 +781,8 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
         fix = f"git -C {repo_path} push"
         problems.append((f"{ahead.stdout.strip()} local commit(s) not pushed — {fix}", fix))
     if not problems:
-        print("  [✔] deciders bound to teams that can sign, each branch role's branch and ruleset, Issues on, clone clean")
+        print("  [✔] deciders bound to teams that can sign, each branch role's branch and ruleset, Issues on, teams "
+              "visible, agent identities without admin or bypass, clone clean")
         return ""
     for prob, _ in problems:
         print(f"  [✗] {prob}")
@@ -817,8 +826,14 @@ def _run_status(
         try:
             from launchpad.schema.governance import load_governance
             gov = load_governance(gov_path)
-        except SchemaError:
-            pass
+        except SchemaError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            client_id = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
+            flag = "--meta" if meta else f"--repo {repo_name}"
+            print_next_box([f"fix {gov_path.name} as the error says, then: "
+                            f"launchpad {'--client ' + client_id + ' ' if client_id else ''}status {flag}"])
+            report.error = str(exc)
+            return report.finish(1)
 
     sca_path = _find_config(cdir, "scaffold-*.yaml")
     if sca_path:
@@ -1013,6 +1028,9 @@ def _run_status(
         mark_ok = forge_ok and not forge_stale
         print(f"  [{_mark(mark_ok)}] Forge templates           ({forge_detail})")
 
+    if gov_ok:
+        _print_governance_section(gov, target)
+
     ref_fix = ""
     if clone_ok and profile and h and h.delivery_contract:
         ref_fix = _print_declared_ref_check(profile, repo_path, org, "--meta" if meta else f"--repo {target}",
@@ -1042,7 +1060,7 @@ def _run_status(
                 drift_detected = True
                 gate_drift = True
     if clone_ok and (repo_path / "REVIEWERS").is_file():
-        if _print_reviewer_teams_check(repo_path, org, target, {**((gov.policy if gov else {}) or {}), "_profile": gov.profile if gov else ""}):
+        if _print_reviewer_teams_check(repo_path, org, target, (gov.policy if gov else {}) or {}):
             drift_detected = True
             reviewer_drift = True
     gov_fix = ""

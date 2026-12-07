@@ -60,39 +60,115 @@ clients:
 ```yaml
 apiVersion: launchpad/v1
 kind: GovernanceConfig
-org: apex-common
+org: shop-co
 
 stack_profiles:             # Declare every stack you use (YAML SSOT — kit merges nothing)
-  meta-pm: Programme management & ADR meta repo
+  meta-pm: Programme management meta repo
   python-backend: Python / FastAPI microservice
-  go-backend: Go microservice   # extend as needed
+  nextjs-frontend: Next.js frontend
 
 teams:
-  - name: platform-core
-    description: Platform owners
-    privacy: closed         # "closed" | "secret"
+  - name: shop-eng
+    description: "Signs: design-decider, release-decider"
+    privacy: closed         # GitHub's value for a visible team; the contract wants visible teams
+    members: [ana, raj]
+  - name: shop-qa
+    privacy: closed
+    members: [lee]
 
 repos:
-  kola-meta:
+  shop-meta:
     stack: meta-pm          # Required. Must be a key in stack_profiles.
-    teams: [platform-core]  # Required. At least one team from teams[].
-    visibility: private     # "private" | "public" | "internal"
-    description: Control-plane
+    role: meta              # A contract repo role (repo_roles)
+    teams: [shop-eng]       # Required. At least one team from teams[].
+    visibility: public      # "private" | "public" | "internal"
+  shop-api:
+    stack: python-backend
+    role: service
+    teams: [shop-eng]
+    visibility: public
+    task_gate: code-owner           # what a task PR into feature/{id} needs
+    wave_signoff: label             # how a wave's closeout PR merges
+    required_checks:                # your CI's check names, per branch role
+      feature: [pytest, bandit]
+      integration: [pytest]
+    reviewers_extra:                # programme REVIEWERS lines after the contract's
+      - "src/payments/ @shop-qa blocking"
+
+# Programme-wide governance the contract declares
+agents:
+  - {login: shop-agent[bot], type: app, model: <model id>}
+autonomy:
+  sign:
+    prd: {'*': human}
+    spec: {'*': agent}
+    integrate: {'*': human, bug: agent}
+  review: {'*': agent}
+  verify: {'*': human}
+  accept: {'*': human}
+verifiers: shop-qa
+verify_independent: true
+kind_flows:
+  chore: {integrate_decider: housekeeping-decider}
+bypass:
+  - {type: org-admin}
+
+# launchpad mechanics
+decider_source: {type: generated}
 
 policy:
   default_branch: main
-  require_pr_reviews: 1
+  integration_branch: develop
 
 project_board:
   enabled: true
-  name: KOLA Board
+  name: Shop Board
   number: 3
-  url: https://github.com/orgs/apex-common/projects/3
+  url: https://github.com/orgs/shop-co/projects/3
 ```
 
-**Rules:**
-- `repos.<name>.stack` must exist in `stack_profiles`.
-- `repos.<name>.teams` must reference declared team names — prevents typos.
+### Where the keys come from
+
+The pinned delivery contract declares the governance keys in its lock
+(`governance:` in `delivery-contract.lock.json`): each key's scope (repo or
+programme), its values or shape, and its default. launchpad validates the file
+against that block and lists none of the delivery keys itself: a key the
+contract adds is read from the lock, and a contract key this launchpad cannot
+check refuses to load (install the launchpad release that pairs with the pin).
+Unknown keys are refused with the list of keys launchpad reads. A repo key at
+programme level is refused with "move it under repos.<name>".
+
+`launchpad onboard interview` asks every key below with its options and a
+recommendation, and writes each answer, even one equal to the default.
+
+### Per repo (`repos.<name>.…`)
+
+| Key | Options (from the lock) | Default | Meaning |
+|---|---|---|---|
+| `task_gate` | `task_gates.levels`: open, verified, reviewed, code-owner | reviewed | What a task PR into the feature branch needs (cumulative: verified = `task/verified` after the last push; reviewed = verified + an approval by a non-author person or an allowed agent; code-owner = verified + code-owner approval of every touched path). Enforced by the generated `policy-review` check. A meta repo has no task PRs. |
+| `wave_signoff` | `wave_signoff.options`: none, label, gate | none | How a wave's closeout PR (`{kind}/{id}-W{wave}` into feature) merges: none = required checks only; label = `wave/accepted` on the wave ticket; gate = the wave gate signs it. Never task rules. |
+| `required_checks` | `{branch-role: [check-name]}`, roles from `branches.roles` | {} | The programme's own CI checks that rulesets require on top of the contract's policy checks. |
+| `reviewers_extra` | REVIEWERS lines `path @owner blocking\|advisory` | [] | launchpad mechanics. Rendered after the contract's lines under a `# programme` marker; an owner that names a declared team becomes `@org/team`. A path the contract already owns is refused (the contract's line wins). No catch-all blocking. |
+
+### Programme
+
+| Key | Options | Default | Meaning |
+|---|---|---|---|
+| `agents` | `[{login, type, model}]`, type from `agents.types` (app, machine-user) | [] | The agent identities. Unlisted logins count as people (`agents.unlisted`). Agents never hold admin or bypass (`agents.forbidden_rights`); `status` checks both and that each identity exists. |
+| `autonomy` | `{sign: {<gate>\|'*': {<kind>\|'*': human\|agent}}, review\|verify\|accept: {<kind>\|'*': human\|agent}}` | `autonomy.default`: sign human, review agent, verify human, accept human | Who may do each act. human = only a person of the owning team; agent = a listed agent may also act. The most specific rule wins (gate, then kind, before `*`); unset acts fall back to the contract default. **With the default `verify: human` and `task_gate: reviewed`, every task PR waits for a person's `task/verified`;** an agent-only programme sets `verify: {'*': agent}`. The interview always asks this (`governance.autonomy.interview: ask`). |
+| `verifiers` | a team from `teams:`, or none | none | A team that verifies task PRs. |
+| `verify_independent` | true, false | true | The verifier is never an author of the task. |
+| `kind_flows` | `{kind: {flow, integrate_decider}}` | `kind_flows` | Override the flow (feature, shortcut, shortcut-if-single-task) or the integrate decider per building kind. Kinds that build nothing (flow none) cannot be overridden; the integrate gate always stays. |
+| `bypass` | `[{actor, type: team\|user\|integration\|org-admin, mode: always\|pull-request}]` (types and modes from the contract's shape) | [] | Declared ruleset bypass actors that `apply-rulesets` writes and never drops (launchpad#140). A team must be declared; org-admin takes no actor; an agent identity is refused. Launchpad's own pin move needs none: it goes through the `harness` gate as `harness/PIN-<sha>`. |
+| `repo_visibility` | — (`preflight: launchpad`) | required | Not a setting: launchpad checks the requirement (public-repo-or-paid-plan) in `init-client`, `apply-rulesets` and `status`. |
+| `decider_source` | `{type: generated}` or `{type: app-token, secret: <NAME>}` | generated | launchpad mechanics. How the generated policy checks know decider team members: a list launchpad writes into `.github/prayog/policy.json` (drift-checked by `status`), or a GitHub App token kept in a repo secret. |
+
+### Checks
+
+- `repos.<name>.stack` must exist in `stack_profiles`; `repos.<name>.teams` must reference declared team names.
+- Teams are visible (`teams.visibility` in the lock): `privacy: secret` is refused, and `status` flags a secret team on GitHub with the `gh api` fix.
+- `init-client`, `apply-rulesets` and `status` refuse a private repo in an org on GitHub Free: rulesets are not enforced there, so every gate would be advisory. Fix: `visibility: public`, or upgrade the org.
+- `status` shows each repo's task-gate level and what a task PR needs, its wave sign-off and required checks, the flow per kind, autonomy, agents, verifiers, bypass and the decider source.
 
 Declare stacks, harness profiles, and scaffold blocks in YAML — the kit does not
 inject a built-in stack list. See [docs/stacks.md](stacks.md).

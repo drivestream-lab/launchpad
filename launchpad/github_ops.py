@@ -10,7 +10,6 @@ from typing import Any
 from urllib.parse import quote
 
 from launchpad.github_client import GitHubClient, GitHubError
-from launchpad.v3.ruleset import merge_status_check_apps
 
 def github_issue_state(derived: str) -> str:
     """A board ticket's derived state → GitHub `open` or `closed` (contract board.closed)."""
@@ -615,16 +614,10 @@ def ensure_ruleset(
             print(f"  ✔  ruleset created: {name} (id={created.get('id') if isinstance(created, dict) else ''})")
         else:
             print(f"  Updating ruleset: {org}/{repo} {name!r} (id={existing_id})")
-            payload = body
-            current = client.rest(
-                "GET", f"/repos/{org}/{repo}/rulesets/{existing_id}"
-            )
-            if isinstance(current, dict):
-                payload = merge_status_check_apps(body, current)
             client.rest(
                 "PUT",
                 f"/repos/{org}/{repo}/rulesets/{existing_id}",
-                json_body=payload,
+                json_body=body,
             )
             print(f"  ✔  ruleset updated: {name}")
     except GitHubError as exc:

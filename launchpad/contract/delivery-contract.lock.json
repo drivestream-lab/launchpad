@@ -29,19 +29,29 @@
       ],
       "judge": "review-spec"
     },
-    "implement": {
+    "build": {
       "personas": [
         "software-engineer",
         "code-reviewer",
         "quality-engineer",
-        "security-engineer"
+        "security-engineer",
+        "tech-lead"
       ],
       "skills": [
-        "build-wave",
-        "review-code",
-        "close-wave"
+        "build-task",
+        "review-change"
       ],
-      "judge": "review-code"
+      "judge": "review-change"
+    },
+    "integrate": {
+      "personas": [
+        "tech-lead",
+        "software-engineer",
+        "quality-engineer"
+      ],
+      "skills": [
+        "close-wave"
+      ]
     },
     "ops": {
       "personas": [
@@ -103,12 +113,16 @@
     "prd-escalation": {
       "lane": "pm",
       "owner": "product-manager",
-      "ask": "always"
+      "ask": "always",
+      "escalation": true,
+      "mention": "intent-decider"
     },
     "spec-escalation": {
       "lane": "spec",
       "owner": "tech-lead",
-      "ask": "always"
+      "ask": "always",
+      "escalation": true,
+      "mention": "design-decider"
     },
     "user-visible": {
       "lane": "pm",
@@ -151,24 +165,45 @@
       "ask": "on-fail"
     },
     "task-scope": {
-      "lane": "implement",
+      "lane": "build",
       "owner": "software-engineer",
       "ask": "on-fail"
     },
     "acceptance-change": {
-      "lane": "implement",
+      "lane": "build",
       "owner": "quality-engineer",
       "ask": "always"
     },
     "test-evidence": {
-      "lane": "implement",
+      "lane": "build",
       "owner": "quality-engineer",
       "ask": "on-fail"
     },
     "security-handling": {
-      "lane": "implement",
+      "lane": "build",
       "owner": "security-engineer",
       "ask": "on-fail"
+    },
+    "spec-change": {
+      "lane": "build",
+      "owner": "tech-lead",
+      "ask": "always",
+      "escalation": true,
+      "mention": "design-decider"
+    },
+    "blocked": {
+      "lane": "build",
+      "owner": "tech-lead",
+      "ask": "always",
+      "escalation": true,
+      "mention": "design-decider"
+    },
+    "reclassify": {
+      "lane": "pm",
+      "owner": "product-manager",
+      "ask": "always",
+      "escalation": true,
+      "mention": "intent-decider"
     }
   },
   "manifest": {
@@ -372,6 +407,17 @@
       "judge_mode": [
         "new-chat",
         "sub-agent"
+      ],
+      "act": [
+        "code",
+        "review",
+        "verify",
+        "sign",
+        "accept"
+      ],
+      "actor_type": [
+        "human",
+        "agent"
       ]
     }
   },
@@ -406,11 +452,13 @@
     "contract-version",
     "skill",
     "skill-version",
-    "profile",
     "kind",
     "repo",
     "role",
     "lane",
+    "act",
+    "actor",
+    "actor-type",
     "model"
   ],
   "question_fields": [
@@ -427,15 +475,18 @@
     "kind"
   ],
   "skills": {
-    "build-wave": {
-      "lane": "implement",
+    "build-task": {
+      "lane": "build",
       "outcomes": {
-        "pass": "review-code",
+        "pass": "task-pr-action",
+        "shortcut": "close-wave",
+        "needs-input": "build-task",
         "failed": "stop"
       },
       "produces": [
         "code-change",
-        "tests"
+        "tests",
+        "task-record"
       ]
     },
     "check-stale": {
@@ -446,11 +497,15 @@
       }
     },
     "close-wave": {
-      "lane": "implement",
+      "lane": "integrate",
       "outcomes": {
-        "pass": "wave-pr-action",
+        "pass": "closeout-pr-action",
+        "shortcut": "task-pr-action",
         "failed": "stop"
-      }
+      },
+      "produces": [
+        "closeout"
+      ]
     },
     "commit-workspace": {
       "lane": "ops",
@@ -482,11 +537,11 @@
       "lane": "ops",
       "outcomes": {}
     },
-    "review-code": {
-      "lane": "implement",
+    "review-change": {
+      "lane": "build",
       "outcomes": {
-        "pass": "close-wave",
-        "findings": "build-wave",
+        "pass": "task",
+        "findings": "build-task",
         "failed": "stop"
       }
     },
@@ -606,27 +661,27 @@
     "readiness-report": {
       "path": "docs/readiness/{id}/report.md",
       "lifecycle": "walk-time",
-      "drop-at": "prd-gate"
+      "drop-at": "prd"
     },
     "question-log": {
       "path": "docs/readiness/{id}/questions.md",
       "lifecycle": "walk-time",
-      "drop-at": "prd-gate"
+      "drop-at": "prd"
     },
     "grounding-report": {
       "path": "docs/grounding/{id}/report.md",
       "lifecycle": "walk-time",
-      "drop-at": "spec-gate"
+      "drop-at": "spec"
     },
     "grounding-questions": {
       "path": "docs/grounding/{id}/questions.md",
       "lifecycle": "walk-time",
-      "drop-at": "spec-gate"
+      "drop-at": "spec"
     },
     "grounding-prd": {
       "path": "docs/grounding/{id}/prd.md",
       "lifecycle": "walk-time",
-      "drop-at": "spec-gate"
+      "drop-at": "spec"
     },
     "finding": {
       "path": "docs/spike/{id}.md",
@@ -636,12 +691,12 @@
     "spec-questions": {
       "path": "docs/spec/{id}/questions.md",
       "lifecycle": "walk-time",
-      "drop-at": "spec-gate"
+      "drop-at": "spec"
     },
     "spec-review": {
       "path": "docs/spec/{id}/review.md",
       "lifecycle": "walk-time",
-      "drop-at": "spec-gate"
+      "drop-at": "spec"
     },
     "adr": {
       "path": "{adr_dir}/adr-{nnnn}-{slug}.md",
@@ -651,27 +706,27 @@
     "test-cases": {
       "path": "docs/spec/{id}/test-cases.md",
       "lifecycle": "walk-time",
-      "drop-at": "last-wave"
+      "drop-at": "integrate"
     },
     "spec": {
       "path": "docs/spec/{id}/spec.md",
       "lifecycle": "walk-time",
-      "drop-at": "last-wave"
+      "drop-at": "integrate"
     },
     "work-manifest": {
       "path": "docs/spec/{id}/manifest.yaml",
       "lifecycle": "walk-time",
-      "drop-at": "last-wave"
+      "drop-at": "integrate"
     },
     "migration-plan": {
       "path": "docs/migration/{id}.md",
       "lifecycle": "walk-time",
-      "drop-at": "last-wave"
+      "drop-at": "integrate"
     },
     "tests": {
       "path": "tests/acceptance/{id}/",
       "lifecycle": "walk-time",
-      "drop-at": "last-wave"
+      "drop-at": "integrate"
     },
     "domain-tests": {
       "path": "tests/acceptance/{area}/",
@@ -686,6 +741,21 @@
     "quarantine": {
       "path": "tests/quarantine.yaml",
       "lifecycle": "keep-on-integration",
+      "drop-at": null
+    },
+    "task-record": {
+      "path": "docs/spec/{id}/tasks/{task}.md",
+      "lifecycle": "walk-time",
+      "drop-at": "integrate"
+    },
+    "closeout": {
+      "path": "docs/spec/{id}/closeout/W{wave}.md",
+      "lifecycle": "walk-time",
+      "drop-at": "integrate"
+    },
+    "intake": {
+      "path": "github-issue",
+      "lifecycle": "evidence-off-tree",
       "drop-at": null
     },
     "code-change": {
@@ -888,29 +958,48 @@
         "failed": "stop"
       },
       "forge": {
-        "commit_workspace": "required"
+        "commit_workspace": "required",
+        "sync_board": "required"
       }
     },
     "spike-record": {
       "type": "gate",
-      "decider": "intent-decider",
-      "skill": "sign-gate",
       "outcomes": {
         "pass": "stop",
         "skipped": "stop"
       },
-      "blocking": false
+      "decider": "intent-decider",
+      "merge": "none",
+      "blocking": false,
+      "skill": "sign-gate"
     },
-    "rollout": {
+    "harness": {
       "type": "gate",
-      "decider": "release-decider",
-      "merge": "service-into-release",
-      "skill": "sign-gate",
       "outcomes": {
         "pass": "stop",
         "failed": "stop"
       },
-      "blocking": true
+      "decider": "housekeeping-decider",
+      "merge": {
+        "from": "work",
+        "into": "integration"
+      },
+      "blocking": true,
+      "skill": "sign-gate"
+    },
+    "rollout": {
+      "type": "gate",
+      "outcomes": {
+        "pass": "stop",
+        "failed": "stop"
+      },
+      "decider": "release-decider",
+      "merge": {
+        "from": "integration",
+        "into": "release"
+      },
+      "blocking": true,
+      "skill": "sign-gate"
     },
     "write-outline": {
       "type": "skill",
@@ -928,13 +1017,14 @@
     },
     "outline": {
       "type": "gate",
-      "decider": "intent-decider",
-      "skill": "sign-gate",
       "outcomes": {
         "pass": "write-prd",
         "skipped": "write-prd"
       },
-      "blocking": false
+      "decider": "intent-decider",
+      "merge": "none",
+      "blocking": false,
+      "skill": "sign-gate"
     },
     "write-prd": {
       "type": "skill",
@@ -967,7 +1057,8 @@
       },
       "loop": {
         "max-rounds": 5,
-        "on-exhausted": "escalate"
+        "on-exhausted": "escalate",
+        "kind": "prd-escalation"
       },
       "handoff_from": "readiness-report",
       "validator": "readiness_lint.py",
@@ -993,14 +1084,17 @@
     },
     "prd": {
       "type": "gate",
-      "decider": "intent-decider",
-      "merge": "meta-into-integration",
-      "skill": "sign-gate",
       "outcomes": {
         "pass": "ground-prd",
         "failed": "stop"
       },
+      "decider": "intent-decider",
+      "merge": {
+        "from": "work",
+        "into": "integration"
+      },
       "blocking": true,
+      "skill": "sign-gate",
       "validator": "prd_gate.py",
       "forge": {
         "sync_board": "required"
@@ -1059,7 +1153,8 @@
       },
       "loop": {
         "max-rounds": 5,
-        "on-exhausted": "escalate"
+        "on-exhausted": "escalate",
+        "kind": "spec-escalation"
       },
       "handoff_from": "spec-review",
       "validator": "review_lint.py",
@@ -1085,61 +1180,106 @@
     },
     "spec": {
       "type": "gate",
-      "decider": "design-decider",
-      "merge": "service-into-integration",
-      "skill": "sign-gate",
       "outcomes": {
-        "pass": "build-wave",
+        "pass": "build-task",
         "failed": "stop"
       },
+      "decider": "design-decider",
+      "merge": {
+        "from": "work",
+        "into": "integration"
+      },
       "blocking": true,
+      "skill": "sign-gate",
       "validator": "spec_gate.py",
       "forge": {
         "sync_board": "required"
       }
     },
-    "build-wave": {
+    "build-task": {
       "type": "skill",
-      "lane": "implement",
+      "lane": "build",
       "outcomes": {
-        "pass": "review-code",
+        "pass": "task-pr-action",
+        "shortcut": "close-wave",
+        "needs-input": "build-task",
         "failed": "stop"
       },
+      "handoff_from": "task-record",
+      "validator": "task_lint.py",
       "forge": {
         "commit_workspace": "required"
       }
     },
-    "review-code": {
-      "type": "skill",
-      "lane": "implement",
+    "task-pr-action": {
+      "type": "external-action",
       "outcomes": {
-        "pass": "close-wave",
-        "findings": "build-wave",
+        "pass": "review-change",
+        "failed": "stop"
+      },
+      "forge": {
+        "sync_board": "required",
+        "action": "open_pr",
+        "requires": [
+          "title",
+          "head_ref",
+          "base_ref"
+        ]
+      }
+    },
+    "review-change": {
+      "type": "skill",
+      "lane": "build",
+      "outcomes": {
+        "pass": "task",
+        "findings": "build-task",
         "failed": "stop"
       },
       "forge": {
         "commit_workspace": "optional"
       }
     },
-    "close-wave": {
-      "type": "skill",
-      "lane": "implement",
+    "task": {
+      "type": "gate",
       "outcomes": {
-        "pass": "wave-pr-action",
+        "pass": "build-task",
+        "wave-done": "close-wave",
+        "shortcut": "integrate",
+        "findings": "build-task",
         "failed": "stop"
       },
+      "decider": "none",
+      "merge": {
+        "from": "task",
+        "into": "feature"
+      },
+      "blocking": true,
+      "validator": "task_gate.py",
+      "forge": {
+        "sync_board": "required"
+      }
+    },
+    "close-wave": {
+      "type": "skill",
+      "lane": "integrate",
+      "outcomes": {
+        "pass": "closeout-pr-action",
+        "shortcut": "task-pr-action",
+        "failed": "stop"
+      },
+      "handoff_from": "closeout",
+      "validator": "closeout_lint.py",
       "forge": {
         "commit_workspace": "required"
       }
     },
-    "wave-pr-action": {
+    "closeout-pr-action": {
       "type": "external-action",
       "outcomes": {
         "pass": "wave",
         "failed": "stop"
       },
       "forge": {
-        "sync_board": "required",
         "action": "open_pr",
         "revise_labels": [
           "wave/revised"
@@ -1153,40 +1293,91 @@
     },
     "wave": {
       "type": "gate",
-      "decider": "release-decider",
-      "merge": "service-into-integration",
-      "skill": "sign-gate",
       "outcomes": {
-        "pass": "release",
-        "findings": "build-wave",
+        "pass": "build-task",
+        "last-wave": "integrate-pr-action",
+        "findings": "build-task",
         "failed": "stop"
       },
+      "decider": "design-decider",
+      "merge": {
+        "from": "closeout",
+        "into": "feature"
+      },
       "blocking": true,
+      "skill": "sign-gate",
+      "validator": "wave_gate.py",
+      "forge": {
+        "sync_board": "required"
+      }
+    },
+    "integrate-pr-action": {
+      "type": "external-action",
+      "outcomes": {
+        "pass": "integrate",
+        "failed": "stop"
+      },
+      "forge": {
+        "action": "open_pr",
+        "revise_labels": [
+          "integrate/revised"
+        ],
+        "requires": [
+          "title",
+          "head_ref",
+          "base_ref"
+        ]
+      }
+    },
+    "integrate": {
+      "type": "gate",
+      "outcomes": {
+        "pass": "release",
+        "findings": "build-task",
+        "failed": "stop"
+      },
+      "decider": "release-decider",
+      "merge": {
+        "from": "feature",
+        "into": "integration"
+      },
+      "blocking": true,
+      "skill": "sign-gate",
+      "validator": "integrate_gate.py",
       "forge": {
         "sync_board": "required"
       }
     },
     "release": {
       "type": "gate",
-      "decider": "release-decider",
-      "merge": "any-into-release",
-      "skill": "sign-gate",
       "outcomes": {
         "pass": "closure",
         "failed": "stop"
       },
-      "blocking": true
+      "decider": "release-decider",
+      "merge": {
+        "from": "integration",
+        "into": "release"
+      },
+      "blocking": true,
+      "skill": "sign-gate",
+      "forge": {
+        "sync_board": "required"
+      }
     },
     "closure": {
       "type": "gate",
-      "decider": "housekeeping-decider",
-      "merge": "any-into-integration",
-      "skill": "sign-gate",
       "outcomes": {
         "pass": "stop",
         "failed": "stop"
       },
+      "decider": "housekeeping-decider",
+      "merge": {
+        "from": "work",
+        "into": "integration"
+      },
       "blocking": true,
+      "skill": "sign-gate",
       "forge": {
         "sync_board": "required"
       }
@@ -1239,11 +1430,562 @@
       "type": "stop"
     }
   },
+  "gates": {
+    "outline": {
+      "class": "intent",
+      "decider": "intent-decider",
+      "blocking": false,
+      "repo_role": "meta",
+      "merge": "none",
+      "signs": [
+        "outline"
+      ],
+      "profiles": [
+        "meta-pm"
+      ]
+    },
+    "prd": {
+      "class": "intent",
+      "decider": "intent-decider",
+      "blocking": true,
+      "repo_role": "meta",
+      "merge": {
+        "from": "work",
+        "into": "integration"
+      },
+      "signs": [
+        "prd"
+      ],
+      "script": "prd_gate.py",
+      "enforced_by": "policy-gate",
+      "labels": true,
+      "profiles": [
+        "meta-pm"
+      ]
+    },
+    "spec": {
+      "class": "design",
+      "decider": "design-decider",
+      "blocking": true,
+      "repo_role": "service",
+      "merge": {
+        "from": "work",
+        "into": "integration"
+      },
+      "signs": [
+        "spec",
+        "work-manifest",
+        "test-cases",
+        "adr"
+      ],
+      "upstream": "prd",
+      "script": "spec_gate.py",
+      "enforced_by": "policy-gate",
+      "labels": true,
+      "profiles": [
+        "app"
+      ]
+    },
+    "task": {
+      "class": "verification",
+      "decider": "none",
+      "level_from": "task_gates",
+      "blocking": true,
+      "repo_role": "service",
+      "merge": {
+        "from": "task",
+        "into": "feature"
+      },
+      "signs": [
+        "task-record"
+      ],
+      "upstream": "spec",
+      "script": "task_gate.py",
+      "enforced_by": "policy-review",
+      "profiles": [
+        "app"
+      ]
+    },
+    "wave": {
+      "class": "verification",
+      "decider": "design-decider",
+      "optional_by": "wave_signoff",
+      "blocking": true,
+      "repo_role": "service",
+      "merge": {
+        "from": "closeout",
+        "into": "feature"
+      },
+      "signs": [
+        "closeout"
+      ],
+      "upstream": "spec",
+      "script": "wave_gate.py",
+      "enforced_by": "policy-gate",
+      "labels": true,
+      "profiles": [
+        "app"
+      ]
+    },
+    "integrate": {
+      "class": "verification",
+      "decider": "release-decider",
+      "decider_from": "kind_flows.integrate_decider",
+      "blocking": true,
+      "repo_role": "service",
+      "merge": {
+        "from": "feature",
+        "into": "integration"
+      },
+      "signs": [
+        "closeout"
+      ],
+      "upstream": "spec",
+      "script": "integrate_gate.py",
+      "enforced_by": "policy-gate",
+      "up_to_date": "required",
+      "labels": true,
+      "profiles": [
+        "app"
+      ]
+    },
+    "release": {
+      "class": "verification",
+      "decider": "release-decider",
+      "blocking": true,
+      "repo_role": "any",
+      "merge": {
+        "from": "integration",
+        "into": "release"
+      },
+      "signs": [],
+      "upstream": "integrate",
+      "enforced_by": "policy-gate",
+      "evidence": "required",
+      "labels": true,
+      "profiles": [
+        "app"
+      ]
+    },
+    "rollout": {
+      "class": "verification",
+      "decider": "release-decider",
+      "blocking": true,
+      "repo_role": "service",
+      "merge": {
+        "from": "integration",
+        "into": "release"
+      },
+      "signs": [],
+      "upstream": "release",
+      "enforced_by": "policy-gate",
+      "evidence": "required",
+      "labels": true,
+      "profiles": [
+        "app"
+      ]
+    },
+    "closure": {
+      "class": "housekeeping",
+      "decider": "housekeeping-decider",
+      "blocking": true,
+      "repo_role": "any",
+      "merge": {
+        "from": "work",
+        "into": "integration"
+      },
+      "signs": [],
+      "enforced_by": "policy-gate",
+      "labels": true,
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    "harness": {
+      "class": "housekeeping",
+      "decider": "housekeeping-decider",
+      "blocking": true,
+      "repo_role": "any",
+      "merge": {
+        "from": "work",
+        "into": "integration"
+      },
+      "signs": [],
+      "enforced_by": "policy-gate",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    "spike-record": {
+      "class": "intent",
+      "decider": "intent-decider",
+      "blocking": false,
+      "repo_role": "meta",
+      "merge": "none",
+      "signs": [
+        "finding"
+      ],
+      "profiles": [
+        "meta-pm"
+      ]
+    }
+  },
+  "kind_flows": {
+    "initiative": {
+      "flow": "feature",
+      "integrate_decider": "release-decider",
+      "done_at": "closure"
+    },
+    "harness": {
+      "flow": "none",
+      "done_at": "harness"
+    },
+    "enhancement": {
+      "flow": "feature",
+      "integrate_decider": "release-decider",
+      "done_at": "integrate"
+    },
+    "bug": {
+      "flow": "shortcut-if-single-task",
+      "integrate_decider": "release-decider",
+      "done_at": "integrate"
+    },
+    "incident-fix": {
+      "flow": "shortcut",
+      "integrate_decider": "release-decider",
+      "done_at": "integrate"
+    },
+    "chore": {
+      "flow": "shortcut-if-single-task",
+      "integrate_decider": "release-decider",
+      "done_at": "integrate"
+    },
+    "spike": {
+      "flow": "none",
+      "done_at": "spike-record"
+    },
+    "rollout": {
+      "flow": "none",
+      "done_at": "rollout"
+    },
+    "data-migration": {
+      "flow": "feature",
+      "integrate_decider": "release-decider",
+      "done_at": "integrate"
+    },
+    "deprecation": {
+      "flow": "feature",
+      "integrate_decider": "release-decider",
+      "done_at": "integrate"
+    }
+  },
+  "task_gates": {
+    "default": "reviewed",
+    "levels": {
+      "open": {
+        "needs": []
+      },
+      "verified": {
+        "needs": [
+          "verified"
+        ]
+      },
+      "reviewed": {
+        "needs": [
+          "verified",
+          "approval"
+        ]
+      },
+      "code-owner": {
+        "needs": [
+          "verified",
+          "code-owner-approval"
+        ]
+      }
+    },
+    "guarded_paths": [
+      {
+        "path": ".github/",
+        "decider": "release-decider"
+      }
+    ]
+  },
+  "independence": {
+    "per": "task",
+    "authors": [
+      "opener",
+      "commit-authors"
+    ],
+    "reviewer": "not-an-author",
+    "verifier": "not-an-author",
+    "verify_independent_default": true
+  },
+  "wave_signoff": {
+    "default": "none",
+    "options": [
+      "none",
+      "label",
+      "gate"
+    ],
+    "label": "wave/accepted",
+    "gate": "wave",
+    "closeout_pr": {
+      "none": {
+        "needs": [
+          "required-checks"
+        ]
+      },
+      "label": {
+        "needs": [
+          "required-checks",
+          "wave/accepted"
+        ],
+        "checked_by": "policy-gate"
+      },
+      "gate": {
+        "needs": [
+          "required-checks",
+          "wave"
+        ],
+        "checked_by": "policy-gate"
+      }
+    }
+  },
+  "agents": {
+    "types": [
+      "app",
+      "machine-user"
+    ],
+    "fields": [
+      "login",
+      "type",
+      "model"
+    ],
+    "unlisted": "human",
+    "forbidden_rights": [
+      "admin",
+      "bypass"
+    ]
+  },
+  "autonomy": {
+    "values": [
+      "human",
+      "agent"
+    ],
+    "acts": [
+      "sign",
+      "review",
+      "verify",
+      "accept"
+    ],
+    "default": {
+      "sign": {
+        "*": {
+          "*": "human"
+        }
+      },
+      "review": {
+        "*": "agent"
+      },
+      "verify": {
+        "*": "human"
+      },
+      "accept": {
+        "*": "human"
+      }
+    }
+  },
+  "receipts": {
+    "checks": [
+      "attestation",
+      "digests",
+      "dropped"
+    ],
+    "on_missing": "stop",
+    "repair": "/sign-gate {gate} {id} --repair"
+  },
+  "stops": {
+    "comment": "required",
+    "mention": "owning-team",
+    "record": "stop",
+    "board_state": "blocked",
+    "resume": "fix-and-resume"
+  },
+  "hold": {
+    "label": "hold",
+    "checked": [
+      "start",
+      "before-forge-action"
+    ]
+  },
+  "teams": {
+    "visibility": "visible"
+  },
+  "governance": {
+    "task_gate": {
+      "scope": "repo",
+      "values": "task_gates.levels",
+      "default": "reviewed"
+    },
+    "wave_signoff": {
+      "scope": "repo",
+      "values": "wave_signoff.options",
+      "default": "none"
+    },
+    "required_checks": {
+      "scope": "repo",
+      "shape": "branch-role: [check-name]",
+      "default": {}
+    },
+    "verify_independent": {
+      "scope": "programme",
+      "values": [
+        true,
+        false
+      ],
+      "default": true
+    },
+    "kind_flows": {
+      "scope": "programme",
+      "shape": "kind: {flow, integrate_decider}",
+      "default": "kind_flows"
+    },
+    "agents": {
+      "scope": "programme",
+      "shape": "[{login, type, model}]",
+      "default": []
+    },
+    "autonomy": {
+      "scope": "programme",
+      "shape": "act-or-gate: {kind-or-*: human|agent}",
+      "default": "autonomy.default",
+      "interview": "ask"
+    },
+    "verifiers": {
+      "scope": "programme",
+      "shape": "team",
+      "default": "none"
+    },
+    "bypass": {
+      "scope": "programme",
+      "shape": "[{actor, type: team|user|integration|org-admin, mode: always|pull-request}]",
+      "default": []
+    },
+    "repo_visibility": {
+      "scope": "programme",
+      "requirement": "public-repo-or-paid-plan",
+      "default": "required",
+      "preflight": "launchpad"
+    }
+  },
+  "records": {
+    "attestation": [
+      "item",
+      "kind",
+      "gate",
+      "repo",
+      "pull-request",
+      "head",
+      "facts-head",
+      "digests",
+      "artifact-paths",
+      "upstream-heads",
+      "stamp"
+    ],
+    "brief": [
+      "question",
+      "options",
+      "recommendation",
+      "evidence",
+      "untrusted-marked"
+    ],
+    "question": [
+      "question",
+      "scenario",
+      "example",
+      "recommendation",
+      "options",
+      "raiser",
+      "blocks",
+      "answer",
+      "round",
+      "applies-to",
+      "kind"
+    ],
+    "deployment": [
+      "commit",
+      "environment",
+      "started-at",
+      "finished-at",
+      "result"
+    ],
+    "incident": [
+      "detected-at",
+      "restored-at",
+      "severity",
+      "caused-by"
+    ],
+    "task-context": [
+      "prd-sections",
+      "spec-sections",
+      "adrs",
+      "code-paths"
+    ],
+    "learning": [
+      "id",
+      "source-event",
+      "artifact",
+      "skill",
+      "skill-version",
+      "category",
+      "evidence",
+      "human-artifact"
+    ],
+    "stop": [
+      "item",
+      "step",
+      "finding",
+      "next",
+      "mention",
+      "actor",
+      "actor-type",
+      "at",
+      "status"
+    ],
+    "task-record": [
+      "task",
+      "cases",
+      "files",
+      "commits",
+      "deviations"
+    ],
+    "closeout": [
+      "repo",
+      "wave",
+      "reqs",
+      "tasks",
+      "risks"
+    ],
+    "online-signal": [
+      "skill",
+      "skill-version",
+      "kind",
+      "repo",
+      "model",
+      "first-pass",
+      "fix-rounds",
+      "question-rounds",
+      "stale",
+      "escaped-defect"
+    ]
+  },
   "skill_roles": {
-    "build-wave": "software-engineer",
-    "close-wave": "software-engineer",
+    "build-task": "software-engineer",
+    "close-wave": "tech-lead",
     "ground-prd": "tech-lead",
-    "review-code": "code-reviewer",
+    "review-change": "code-reviewer",
     "review-spec": "tech-lead",
     "run-readiness": "product-manager",
     "triage-item": "product-manager",
@@ -1443,28 +2185,28 @@
     }
   },
   "drop_points": {
+    "closure": {
+      "node": "closure",
+      "outcome": "pass"
+    },
+    "integrate": {
+      "node": "integrate",
+      "outcome": "pass"
+    },
+    "prd": {
+      "node": "prd",
+      "outcome": "pass"
+    },
+    "spec": {
+      "node": "spec",
+      "outcome": "pass"
+    },
     "promote": {
       "node": "write-prd",
       "outcome": "promoted"
     },
-    "prd-gate": {
-      "node": "prd",
-      "outcome": "pass"
-    },
-    "spec-gate": {
-      "node": "spec",
-      "outcome": "pass"
-    },
-    "last-wave": {
-      "node": "wave",
-      "outcome": "pass"
-    },
     "harvest": {
       "node": "review-learnings",
-      "outcome": "pass"
-    },
-    "closure": {
-      "node": "closure",
       "outcome": "pass"
     }
   },
@@ -1480,16 +2222,23 @@
     "release-decider",
     "housekeeping-decider"
   ],
-  "enforcement_profiles": [
-    "mandate",
-    "github"
-  ],
   "branches": {
     "roles": {
       "integration": {
         "default": "develop",
         "accepts": [
-          "work"
+          "work",
+          "feature"
+        ],
+        "accepts_shortcut": [
+          "task"
+        ]
+      },
+      "feature": {
+        "default": "feature/{id}",
+        "accepts": [
+          "task",
+          "closeout"
         ]
       },
       "release": {
@@ -1499,7 +2248,15 @@
         ]
       }
     },
-    "work": "{kind}/{id}"
+    "work": "{kind}/{id}",
+    "feature": "feature/{id}",
+    "task": "{kind}/{id}-{task}",
+    "closeout": "{kind}/{id}-W{wave}",
+    "delete_on_merge": [
+      "task",
+      "closeout",
+      "feature"
+    ]
   },
   "repo_layout": {
     "meta": {
@@ -1644,37 +2401,217 @@
         "merge"
       ],
       "required_pull_request": true,
+      "required_approvals": 0,
+      "require_code_owner_reviews": false,
       "dismiss_stale_reviews": true,
       "block_force_push": true,
       "block_deletion": true,
-      "require_up_to_date": false,
       "enforcement": "active",
-      "bypass": [],
-      "role_checks": {
-        "integration": [
-          "policy-branch-name"
+      "bypass": []
+    },
+    "roles": {
+      "integration": {
+        "checks": [
+          "policy-branch-name",
+          "policy-merge-source",
+          "policy-gate",
+          "policy-review",
+          "policy-audit"
         ],
-        "release": [
-          "policy-merge-source"
-        ]
+        "require_up_to_date": true,
+        "merge_queue": "optional"
+      },
+      "feature": {
+        "checks": [
+          "policy-branch-name",
+          "policy-merge-source",
+          "policy-gate",
+          "policy-review"
+        ],
+        "require_up_to_date": false,
+        "block_deletion": false
+      },
+      "release": {
+        "checks": [
+          "policy-merge-source",
+          "policy-gate",
+          "policy-audit"
+        ],
+        "require_up_to_date": true
       }
+    }
+  },
+  "policy_checks": {
+    "policy-branch-name": {
+      "reads": [
+        "head-ref"
+      ],
+      "passes": "the head branch matches a branch kind the base role accepts (branches)"
     },
-    "github": {
-      "required_approvals": 1,
-      "require_code_owner_reviews": true,
-      "required_status_checks": []
+    "policy-merge-source": {
+      "reads": [
+        "head-ref",
+        "base-ref",
+        "kind_flows"
+      ],
+      "passes": "the head's branch kind is in the base role's accepts, or accepts_shortcut for a shortcut kind flow"
     },
-    "mandate": {
-      "required_approvals": 0,
-      "require_code_owner_reviews": false,
-      "required_status_checks": [
-        "mandate/gate-decision"
+    "policy-review": {
+      "applies_to": "task",
+      "posted_by": "policy",
+      "reads": [
+        "reviews",
+        "labels",
+        "attestations",
+        "commits",
+        "files",
+        "policy-json"
+      ],
+      "passes": "the repo's task gate level's needs are met on the current head (task_gates, guarded_paths, independence)"
+    },
+    "policy-gate": {
+      "applies_to": [
+        "prd",
+        "spec",
+        "wave",
+        "integrate",
+        "release",
+        "rollout",
+        "closure",
+        "harness"
+      ],
+      "posted_by": "policy",
+      "reads": [
+        "reviews",
+        "attestations",
+        "commits",
+        "files",
+        "policy-json",
+        "audit-findings"
+      ],
+      "passes": "an approval on the current head by a decider of the gate (policy.json gates.<gate>.deciders), or an accepted attestation (records.attestation.accept); guarded_paths met; digests match; the upstream receipt is present; and no open policy-audit finding on the head branch"
+    },
+    "policy-audit": {
+      "applies_to": [
+        "integration",
+        "feature"
+      ],
+      "posted_by": [
+        "policy-audit",
+        "policy"
+      ],
+      "reads": [
+        "pushes",
+        "merged-pull-requests",
+        "commit-statuses",
+        "workflow-runs"
+      ],
+      "passes": "every commit pushed to an integration or feature branch arrived through a merged pull request whose policy status passed on its head with provenance; a finding opens an issue with a NEXT line (repair with /sign-gate --repair, or revert). On a pull request into integration or release the evaluator posts the head branch's audit result (n/a for a head that is not an audited branch)"
+    }
+  },
+  "generated_workflows": {
+    "policy": {
+      "file": ".github/workflows/policy.yml",
+      "triggers": {
+        "pull_request_target": [
+          "opened",
+          "synchronize",
+          "reopened",
+          "labeled",
+          "unlabeled",
+          "edited",
+          "ready_for_review"
+        ],
+        "issue_comment": [
+          "created",
+          "edited",
+          "deleted"
+        ],
+        "workflow_run": {
+          "workflows": [
+            "policy-trigger"
+          ],
+          "types": [
+            "completed"
+          ]
+        }
+      },
+      "permissions": {
+        "contents": "read",
+        "pull-requests": "write",
+        "issues": "write",
+        "statuses": "write"
+      },
+      "checks_out_pr_code": false,
+      "posts": [
+        "policy-review",
+        "policy-gate",
+        "policy-audit"
+      ],
+      "removes_on_synchronize": [
+        "task/verified"
+      ]
+    },
+    "policy-trigger": {
+      "file": ".github/workflows/policy-trigger.yml",
+      "triggers": {
+        "pull_request_review": [
+          "submitted",
+          "dismissed",
+          "edited"
+        ]
+      },
+      "permissions": {}
+    },
+    "policy-audit": {
+      "file": ".github/workflows/policy-audit.yml",
+      "triggers": {
+        "push": [
+          "integration",
+          "feature"
+        ]
+      },
+      "permissions": {
+        "contents": "read",
+        "pull-requests": "read",
+        "issues": "write",
+        "statuses": "write"
+      },
+      "posts": [
+        "policy-audit"
       ]
     }
   },
-  "reviewer_met_by": {
-    "github": "code-owner-review",
-    "mandate": "decider-attestation"
+  "provenance": {
+    "creator": "github-actions[bot]",
+    "workflow": ".github/workflows/policy.yml",
+    "events": [
+      "pull_request_target",
+      "issue_comment",
+      "workflow_run"
+    ]
+  },
+  "decider_source": {
+    "default": "policy-json",
+    "options": [
+      "policy-json",
+      "app-token"
+    ],
+    "app_token_secret": "PRAYOG_POLICY_TOKEN",
+    "drift_check": "launchpad-status"
+  },
+  "policy_json": {
+    "path": ".github/prayog/policy.json",
+    "read_at": "base-ref",
+    "shape": {
+      "task_gate": "a task_gates level",
+      "independent": "governance verify_independent",
+      "wave_signoff": "a wave_signoff option",
+      "verified_label": "task/verified",
+      "guarded_paths": "[{path, deciders: [login]}]",
+      "owners": "[{path, deciders: [login]}] \u2014 the code-owner map, from github.reviewers",
+      "gates": "{<gate>: {decider_team: slug, deciders: [login], attesters: [login]}}"
+    }
   },
   "decision_kinds_lanes": {
     "shape": "pm",
@@ -1694,10 +2631,13 @@
     "adr": "spec",
     "test-policy": "spec",
     "wave-split": "spec",
-    "task-scope": "implement",
-    "acceptance-change": "implement",
-    "test-evidence": "implement",
-    "security-handling": "implement"
+    "task-scope": "build",
+    "acceptance-change": "build",
+    "test-evidence": "build",
+    "security-handling": "build",
+    "spec-change": "build",
+    "blocked": "build",
+    "reclassify": "pm"
   },
   "forge_actions": [
     "commit_workspace",
@@ -1706,6 +2646,7 @@
   ],
   "kinds": [
     "initiative",
+    "harness",
     "enhancement",
     "bug",
     "incident-fix",
@@ -1715,6 +2656,746 @@
     "data-migration",
     "deprecation"
   ],
+  "kind_graphs": {
+    "initiative": [
+      {
+        "block": "step",
+        "skill": "write-outline",
+        "role": "product-manager",
+        "produces": [
+          "outline"
+        ],
+        "next": "outline"
+      },
+      {
+        "block": "gate",
+        "id": "outline",
+        "next": "write-prd"
+      },
+      {
+        "block": "step",
+        "skill": "write-prd",
+        "role": "product-manager",
+        "produces": [
+          "prd-candidate",
+          "prd"
+        ],
+        "next": "run-readiness"
+      },
+      {
+        "block": "review",
+        "skill": "run-readiness",
+        "role": "product-manager",
+        "answers": "product-manager",
+        "produces": [
+          "readiness-report",
+          "question-log"
+        ],
+        "next": "prd"
+      },
+      {
+        "block": "gate",
+        "id": "prd",
+        "next": "per-repo"
+      },
+      {
+        "block": "parallel",
+        "id": "per-repo",
+        "of": "repo",
+        "next": "release",
+        "body": [
+          {
+            "block": "review",
+            "skill": "ground-prd",
+            "role": "tech-lead",
+            "produces": [
+              "grounding-report",
+              "grounding-questions",
+              "grounding-prd"
+            ],
+            "next": "write-spec"
+          },
+          {
+            "block": "step",
+            "skill": "write-spec",
+            "role": "tech-lead",
+            "produces": [
+              "spec",
+              "work-manifest",
+              "spec-questions",
+              "adr"
+            ],
+            "next": "write-tests"
+          },
+          {
+            "block": "step",
+            "skill": "write-tests",
+            "role": "quality-engineer",
+            "produces": [
+              "test-cases"
+            ],
+            "next": "review-spec"
+          },
+          {
+            "block": "review",
+            "skill": "review-spec",
+            "role": "tech-lead",
+            "decision": "tech-review",
+            "next": "spec"
+          },
+          {
+            "block": "gate",
+            "id": "spec",
+            "next": "wave-loop"
+          },
+          {
+            "block": "loop",
+            "id": "wave-loop",
+            "of": "wave",
+            "next": "integrate",
+            "body": [
+              {
+                "block": "parallel",
+                "id": "task-loop",
+                "of": "task",
+                "next": "close-wave",
+                "body": [
+                  {
+                    "block": "step",
+                    "skill": "build-task",
+                    "role": "software-engineer",
+                    "produces": [
+                      "code-change",
+                      "tests",
+                      "task-record"
+                    ],
+                    "next": "review-change"
+                  },
+                  {
+                    "block": "review",
+                    "skill": "review-change",
+                    "role": "code-reviewer",
+                    "next": "task"
+                  },
+                  {
+                    "block": "gate",
+                    "id": "task"
+                  }
+                ]
+              },
+              {
+                "block": "step",
+                "skill": "close-wave",
+                "role": "tech-lead",
+                "produces": [
+                  "closeout"
+                ],
+                "next": "wave"
+              },
+              {
+                "block": "gate",
+                "id": "wave"
+              }
+            ]
+          },
+          {
+            "block": "gate",
+            "id": "integrate"
+          }
+        ]
+      },
+      {
+        "block": "gate",
+        "id": "release",
+        "next": "closure"
+      },
+      {
+        "block": "gate",
+        "id": "closure",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "initiative-complete"
+      }
+    ],
+    "enhancement": [
+      {
+        "block": "review",
+        "skill": "triage-item",
+        "role": "product-manager",
+        "next": "ground-prd"
+      },
+      {
+        "block": "review",
+        "skill": "ground-prd",
+        "role": "tech-lead",
+        "produces": [
+          "grounding-report",
+          "grounding-questions",
+          "grounding-prd"
+        ],
+        "next": "write-spec"
+      },
+      {
+        "block": "step",
+        "skill": "write-spec",
+        "role": "tech-lead",
+        "produces": [
+          "spec",
+          "work-manifest",
+          "spec-questions",
+          "adr"
+        ],
+        "next": "write-tests"
+      },
+      {
+        "block": "step",
+        "skill": "write-tests",
+        "role": "quality-engineer",
+        "produces": [
+          "test-cases"
+        ],
+        "next": "review-spec"
+      },
+      {
+        "block": "review",
+        "skill": "review-spec",
+        "role": "tech-lead",
+        "decision": "tech-review",
+        "next": "spec"
+      },
+      {
+        "block": "gate",
+        "id": "spec",
+        "next": "wave-loop"
+      },
+      {
+        "block": "loop",
+        "id": "wave-loop",
+        "of": "wave",
+        "next": "integrate",
+        "body": [
+          {
+            "block": "parallel",
+            "id": "task-loop",
+            "of": "task",
+            "next": "close-wave",
+            "body": [
+              {
+                "block": "step",
+                "skill": "build-task",
+                "role": "software-engineer",
+                "produces": [
+                  "code-change",
+                  "tests",
+                  "task-record"
+                ],
+                "next": "review-change"
+              },
+              {
+                "block": "review",
+                "skill": "review-change",
+                "role": "code-reviewer",
+                "next": "task"
+              },
+              {
+                "block": "gate",
+                "id": "task"
+              }
+            ]
+          },
+          {
+            "block": "step",
+            "skill": "close-wave",
+            "role": "tech-lead",
+            "produces": [
+              "closeout"
+            ],
+            "next": "wave"
+          },
+          {
+            "block": "gate",
+            "id": "wave"
+          }
+        ]
+      },
+      {
+        "block": "gate",
+        "id": "integrate",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "enhancement-complete"
+      }
+    ],
+    "bug": [
+      {
+        "block": "review",
+        "skill": "triage-item",
+        "role": "product-manager",
+        "next": "write-tests"
+      },
+      {
+        "block": "step",
+        "skill": "write-tests",
+        "role": "quality-engineer",
+        "produces": [
+          "test-cases"
+        ],
+        "next": "write-spec"
+      },
+      {
+        "block": "step",
+        "skill": "write-spec",
+        "role": "tech-lead",
+        "produces": [
+          "spec",
+          "work-manifest",
+          "spec-questions",
+          "adr"
+        ],
+        "next": "review-spec"
+      },
+      {
+        "block": "review",
+        "skill": "review-spec",
+        "role": "tech-lead",
+        "decision": "tech-review",
+        "next": "spec"
+      },
+      {
+        "block": "gate",
+        "id": "spec",
+        "next": "wave-loop"
+      },
+      {
+        "block": "loop",
+        "id": "wave-loop",
+        "of": "wave",
+        "next": "integrate",
+        "body": [
+          {
+            "block": "parallel",
+            "id": "task-loop",
+            "of": "task",
+            "next": "close-wave",
+            "body": [
+              {
+                "block": "step",
+                "skill": "build-task",
+                "role": "software-engineer",
+                "produces": [
+                  "code-change",
+                  "tests",
+                  "task-record"
+                ],
+                "next": "review-change"
+              },
+              {
+                "block": "review",
+                "skill": "review-change",
+                "role": "code-reviewer",
+                "next": "task"
+              },
+              {
+                "block": "gate",
+                "id": "task"
+              }
+            ]
+          },
+          {
+            "block": "step",
+            "skill": "close-wave",
+            "role": "tech-lead",
+            "produces": [
+              "closeout"
+            ],
+            "next": "wave"
+          },
+          {
+            "block": "gate",
+            "id": "wave"
+          }
+        ]
+      },
+      {
+        "block": "gate",
+        "id": "integrate",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "bug-complete"
+      }
+    ],
+    "chore": [
+      {
+        "block": "review",
+        "skill": "triage-item",
+        "role": "product-manager",
+        "next": "wave-loop"
+      },
+      {
+        "block": "loop",
+        "id": "wave-loop",
+        "of": "wave",
+        "next": "integrate",
+        "body": [
+          {
+            "block": "parallel",
+            "id": "task-loop",
+            "of": "task",
+            "next": "close-wave",
+            "body": [
+              {
+                "block": "step",
+                "skill": "build-task",
+                "role": "software-engineer",
+                "produces": [
+                  "code-change",
+                  "tests",
+                  "task-record"
+                ],
+                "next": "review-change"
+              },
+              {
+                "block": "review",
+                "skill": "review-change",
+                "role": "code-reviewer",
+                "next": "task"
+              },
+              {
+                "block": "gate",
+                "id": "task"
+              }
+            ]
+          },
+          {
+            "block": "step",
+            "skill": "close-wave",
+            "role": "tech-lead",
+            "produces": [
+              "closeout"
+            ],
+            "next": "wave"
+          },
+          {
+            "block": "gate",
+            "id": "wave"
+          }
+        ]
+      },
+      {
+        "block": "gate",
+        "id": "integrate",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "chore-complete"
+      }
+    ],
+    "harness": [
+      {
+        "block": "gate",
+        "id": "harness",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "harness-complete"
+      }
+    ],
+    "spike": [
+      {
+        "block": "review",
+        "skill": "triage-item",
+        "role": "product-manager",
+        "next": "spike-record"
+      },
+      {
+        "block": "gate",
+        "id": "spike-record",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "spike-complete"
+      }
+    ],
+    "incident-fix": [
+      {
+        "block": "review",
+        "skill": "triage-item",
+        "role": "product-manager",
+        "next": "write-tests"
+      },
+      {
+        "block": "step",
+        "skill": "write-tests",
+        "role": "quality-engineer",
+        "produces": [
+          "test-cases"
+        ],
+        "next": "wave-loop"
+      },
+      {
+        "block": "loop",
+        "id": "wave-loop",
+        "of": "wave",
+        "next": "integrate",
+        "body": [
+          {
+            "block": "parallel",
+            "id": "task-loop",
+            "of": "task",
+            "next": "close-wave",
+            "body": [
+              {
+                "block": "step",
+                "skill": "build-task",
+                "role": "software-engineer",
+                "produces": [
+                  "code-change",
+                  "tests",
+                  "task-record"
+                ],
+                "next": "review-change"
+              },
+              {
+                "block": "review",
+                "skill": "review-change",
+                "role": "code-reviewer",
+                "next": "task"
+              },
+              {
+                "block": "gate",
+                "id": "task"
+              }
+            ]
+          },
+          {
+            "block": "step",
+            "skill": "close-wave",
+            "role": "tech-lead",
+            "produces": [
+              "closeout"
+            ],
+            "next": "wave"
+          },
+          {
+            "block": "gate",
+            "id": "wave"
+          }
+        ]
+      },
+      {
+        "block": "gate",
+        "id": "integrate",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "incident-fix-complete"
+      }
+    ],
+    "rollout": [
+      {
+        "block": "review",
+        "skill": "triage-item",
+        "role": "product-manager",
+        "next": "rollout"
+      },
+      {
+        "block": "gate",
+        "id": "rollout",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "rollout-complete"
+      }
+    ],
+    "data-migration": [
+      {
+        "block": "review",
+        "skill": "triage-item",
+        "role": "product-manager",
+        "next": "write-spec"
+      },
+      {
+        "block": "step",
+        "skill": "write-spec",
+        "role": "tech-lead",
+        "produces": [
+          "spec",
+          "work-manifest",
+          "migration-plan"
+        ],
+        "next": "spec"
+      },
+      {
+        "block": "gate",
+        "id": "spec",
+        "next": "wave-loop"
+      },
+      {
+        "block": "loop",
+        "id": "wave-loop",
+        "of": "wave",
+        "next": "integrate",
+        "body": [
+          {
+            "block": "parallel",
+            "id": "task-loop",
+            "of": "task",
+            "next": "close-wave",
+            "body": [
+              {
+                "block": "step",
+                "skill": "build-task",
+                "role": "software-engineer",
+                "produces": [
+                  "code-change",
+                  "tests",
+                  "task-record"
+                ],
+                "next": "review-change"
+              },
+              {
+                "block": "review",
+                "skill": "review-change",
+                "role": "code-reviewer",
+                "next": "task"
+              },
+              {
+                "block": "gate",
+                "id": "task"
+              }
+            ]
+          },
+          {
+            "block": "step",
+            "skill": "close-wave",
+            "role": "tech-lead",
+            "produces": [
+              "closeout"
+            ],
+            "next": "wave"
+          },
+          {
+            "block": "gate",
+            "id": "wave"
+          }
+        ]
+      },
+      {
+        "block": "gate",
+        "id": "integrate",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "data-migration-complete"
+      }
+    ],
+    "deprecation": [
+      {
+        "block": "review",
+        "skill": "triage-item",
+        "role": "product-manager",
+        "next": "write-spec"
+      },
+      {
+        "block": "step",
+        "skill": "write-spec",
+        "role": "tech-lead",
+        "produces": [
+          "spec",
+          "work-manifest",
+          "spec-questions",
+          "adr"
+        ],
+        "next": "spec"
+      },
+      {
+        "block": "gate",
+        "id": "spec",
+        "next": "wave-loop"
+      },
+      {
+        "block": "loop",
+        "id": "wave-loop",
+        "of": "wave",
+        "next": "integrate",
+        "body": [
+          {
+            "block": "parallel",
+            "id": "task-loop",
+            "of": "task",
+            "next": "close-wave",
+            "body": [
+              {
+                "block": "step",
+                "skill": "build-task",
+                "role": "software-engineer",
+                "produces": [
+                  "code-change",
+                  "tests",
+                  "task-record"
+                ],
+                "next": "review-change"
+              },
+              {
+                "block": "review",
+                "skill": "review-change",
+                "role": "code-reviewer",
+                "next": "task"
+              },
+              {
+                "block": "gate",
+                "id": "task"
+              }
+            ]
+          },
+          {
+            "block": "step",
+            "skill": "close-wave",
+            "role": "tech-lead",
+            "produces": [
+              "closeout"
+            ],
+            "next": "wave"
+          },
+          {
+            "block": "gate",
+            "id": "wave"
+          }
+        ]
+      },
+      {
+        "block": "gate",
+        "id": "integrate",
+        "next": "stop"
+      },
+      {
+        "block": "stop",
+        "id": "stop",
+        "reason": "deprecation-complete"
+      }
+    ]
+  },
   "attributes": [
     "security",
     "performance",
@@ -1726,6 +3407,9 @@
       "name": "prd/approved",
       "color": "0E8A16",
       "description": "prd gate approved on the current head",
+      "type": "projection",
+      "set_by": "sign-gate",
+      "target": "pr",
       "profiles": [
         "meta-pm"
       ]
@@ -1734,6 +3418,9 @@
       "name": "prd/revised",
       "color": "FBCA04",
       "description": "prd revised; re-approval required",
+      "type": "projection",
+      "set_by": "open-pr",
+      "target": "pr",
       "profiles": [
         "meta-pm"
       ]
@@ -1742,6 +3429,9 @@
       "name": "prd/stale",
       "color": "E99695",
       "description": "prd approval is stale",
+      "type": "projection",
+      "set_by": "check-stale",
+      "target": "pr",
       "profiles": [
         "meta-pm"
       ]
@@ -1750,6 +3440,9 @@
       "name": "spec/approved",
       "color": "0E8A16",
       "description": "spec gate approved on the current head",
+      "type": "projection",
+      "set_by": "sign-gate",
+      "target": "pr",
       "profiles": [
         "app"
       ]
@@ -1758,6 +3451,9 @@
       "name": "spec/revised",
       "color": "FBCA04",
       "description": "spec revised; re-approval required",
+      "type": "projection",
+      "set_by": "open-pr",
+      "target": "pr",
       "profiles": [
         "app"
       ]
@@ -1766,6 +3462,9 @@
       "name": "spec/stale",
       "color": "E99695",
       "description": "spec approval is stale",
+      "type": "projection",
+      "set_by": "check-stale",
+      "target": "pr",
       "profiles": [
         "app"
       ]
@@ -1774,6 +3473,9 @@
       "name": "wave/approved",
       "color": "0E8A16",
       "description": "wave gate approved on the current head",
+      "type": "projection",
+      "set_by": "sign-gate",
+      "target": "pr",
       "profiles": [
         "app"
       ]
@@ -1782,6 +3484,9 @@
       "name": "wave/revised",
       "color": "FBCA04",
       "description": "wave revised; re-approval required",
+      "type": "projection",
+      "set_by": "open-pr",
+      "target": "pr",
       "profiles": [
         "app"
       ]
@@ -1790,6 +3495,42 @@
       "name": "wave/stale",
       "color": "E99695",
       "description": "wave approval is stale",
+      "type": "projection",
+      "set_by": "check-stale",
+      "target": "pr",
+      "profiles": [
+        "app"
+      ]
+    },
+    {
+      "name": "integrate/approved",
+      "color": "0E8A16",
+      "description": "integrate gate approved on the current head",
+      "type": "projection",
+      "set_by": "sign-gate",
+      "target": "pr",
+      "profiles": [
+        "app"
+      ]
+    },
+    {
+      "name": "integrate/revised",
+      "color": "FBCA04",
+      "description": "integrate revised; re-approval required",
+      "type": "projection",
+      "set_by": "open-pr",
+      "target": "pr",
+      "profiles": [
+        "app"
+      ]
+    },
+    {
+      "name": "integrate/stale",
+      "color": "E99695",
+      "description": "integrate approval is stale",
+      "type": "projection",
+      "set_by": "check-stale",
+      "target": "pr",
       "profiles": [
         "app"
       ]
@@ -1798,6 +3539,9 @@
       "name": "release/approved",
       "color": "0E8A16",
       "description": "release gate approved on the current head",
+      "type": "projection",
+      "set_by": "sign-gate",
+      "target": "pr",
       "profiles": [
         "app"
       ]
@@ -1806,6 +3550,9 @@
       "name": "release/revised",
       "color": "FBCA04",
       "description": "release revised; re-approval required",
+      "type": "projection",
+      "set_by": "open-pr",
+      "target": "pr",
       "profiles": [
         "app"
       ]
@@ -1814,6 +3561,9 @@
       "name": "release/stale",
       "color": "E99695",
       "description": "release approval is stale",
+      "type": "projection",
+      "set_by": "check-stale",
+      "target": "pr",
       "profiles": [
         "app"
       ]
@@ -1822,6 +3572,9 @@
       "name": "rollout/approved",
       "color": "0E8A16",
       "description": "rollout step approved on the current head",
+      "type": "projection",
+      "set_by": "sign-gate",
+      "target": "pr",
       "profiles": [
         "app"
       ]
@@ -1830,6 +3583,9 @@
       "name": "rollout/revised",
       "color": "FBCA04",
       "description": "rollout revised; re-approval required",
+      "type": "projection",
+      "set_by": "open-pr",
+      "target": "pr",
       "profiles": [
         "app"
       ]
@@ -1838,6 +3594,9 @@
       "name": "rollout/stale",
       "color": "E99695",
       "description": "rollout approval is stale",
+      "type": "projection",
+      "set_by": "check-stale",
+      "target": "pr",
       "profiles": [
         "app"
       ]
@@ -1846,6 +3605,9 @@
       "name": "closure/approved",
       "color": "0E8A16",
       "description": "closure gate approved on the current head",
+      "type": "projection",
+      "set_by": "sign-gate",
+      "target": "pr",
       "profiles": [
         "meta-pm",
         "app"
@@ -1855,6 +3617,9 @@
       "name": "closure/revised",
       "color": "FBCA04",
       "description": "closure revised; re-approval required",
+      "type": "projection",
+      "set_by": "open-pr",
+      "target": "pr",
       "profiles": [
         "meta-pm",
         "app"
@@ -1864,6 +3629,9 @@
       "name": "closure/stale",
       "color": "E99695",
       "description": "closure approval is stale",
+      "type": "projection",
+      "set_by": "check-stale",
+      "target": "pr",
       "profiles": [
         "meta-pm",
         "app"
@@ -1873,6 +3641,21 @@
       "name": "kind/initiative",
       "color": "BFD4F2",
       "description": "kind initiative",
+      "type": "source",
+      "set_by": "triage-item",
+      "target": "item",
+      "profiles": [
+        "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "kind/harness",
+      "color": "BFD4F2",
+      "description": "kind harness",
+      "type": "source",
+      "set_by": "launchpad",
+      "target": "pr",
       "profiles": [
         "meta-pm",
         "app"
@@ -1882,6 +3665,9 @@
       "name": "kind/enhancement",
       "color": "BFD4F2",
       "description": "kind enhancement",
+      "type": "source",
+      "set_by": "triage-item",
+      "target": "item",
       "profiles": [
         "meta-pm",
         "app"
@@ -1891,6 +3677,9 @@
       "name": "kind/bug",
       "color": "BFD4F2",
       "description": "kind bug",
+      "type": "source",
+      "set_by": "triage-item",
+      "target": "item",
       "profiles": [
         "meta-pm",
         "app"
@@ -1900,6 +3689,9 @@
       "name": "kind/incident-fix",
       "color": "BFD4F2",
       "description": "kind incident-fix",
+      "type": "source",
+      "set_by": "triage-item",
+      "target": "item",
       "profiles": [
         "meta-pm",
         "app"
@@ -1909,6 +3701,9 @@
       "name": "kind/chore",
       "color": "BFD4F2",
       "description": "kind chore",
+      "type": "source",
+      "set_by": "triage-item",
+      "target": "item",
       "profiles": [
         "meta-pm",
         "app"
@@ -1918,6 +3713,9 @@
       "name": "kind/spike",
       "color": "BFD4F2",
       "description": "kind spike",
+      "type": "source",
+      "set_by": "triage-item",
+      "target": "item",
       "profiles": [
         "meta-pm",
         "app"
@@ -1927,6 +3725,9 @@
       "name": "kind/rollout",
       "color": "BFD4F2",
       "description": "kind rollout",
+      "type": "source",
+      "set_by": "triage-item",
+      "target": "item",
       "profiles": [
         "meta-pm",
         "app"
@@ -1936,6 +3737,9 @@
       "name": "kind/data-migration",
       "color": "BFD4F2",
       "description": "kind data-migration",
+      "type": "source",
+      "set_by": "triage-item",
+      "target": "item",
       "profiles": [
         "meta-pm",
         "app"
@@ -1945,6 +3749,9 @@
       "name": "kind/deprecation",
       "color": "BFD4F2",
       "description": "kind deprecation",
+      "type": "source",
+      "set_by": "triage-item",
+      "target": "item",
       "profiles": [
         "meta-pm",
         "app"
@@ -1954,6 +3761,9 @@
       "name": "attr/security",
       "color": "D4C5F9",
       "description": "attribute security",
+      "type": "source",
+      "set_by": "triage-item",
+      "target": "item",
       "profiles": [
         "meta-pm",
         "app"
@@ -1963,6 +3773,9 @@
       "name": "attr/performance",
       "color": "D4C5F9",
       "description": "attribute performance",
+      "type": "source",
+      "set_by": "triage-item",
+      "target": "item",
       "profiles": [
         "meta-pm",
         "app"
@@ -1972,6 +3785,9 @@
       "name": "attr/infrastructure",
       "color": "D4C5F9",
       "description": "attribute infrastructure",
+      "type": "source",
+      "set_by": "triage-item",
+      "target": "item",
       "profiles": [
         "meta-pm",
         "app"
@@ -1981,6 +3797,9 @@
       "name": "attr/docs",
       "color": "D4C5F9",
       "description": "attribute docs",
+      "type": "source",
+      "set_by": "triage-item",
+      "target": "item",
       "profiles": [
         "meta-pm",
         "app"
@@ -1989,18 +3808,45 @@
     {
       "name": "hold",
       "color": "D73A4A",
-      "description": "recorded blocking no from a holder or scoped reviewer",
+      "description": "pauses the item; skills check it at start and before each forge action",
+      "type": "source",
+      "set_by": "anyone",
+      "target": "item",
       "profiles": [
         "meta-pm",
+        "app"
+      ]
+    },
+    {
+      "name": "task/verified",
+      "color": "0E8A16",
+      "description": "verified by the identity that applied it; removed on any push",
+      "type": "source",
+      "set_by": "verify",
+      "cleared_by": "policy",
+      "target": "pr",
+      "profiles": [
+        "app"
+      ]
+    },
+    {
+      "name": "wave/accepted",
+      "color": "0E8A16",
+      "description": "wave accepted (wave_signoff label)",
+      "type": "source",
+      "set_by": "accept",
+      "target": "wave",
+      "profiles": [
         "app"
       ]
     }
   ],
   "board": {
     "tickets": {
-      "initiative": {
+      "item": {
         "repo_role": "meta",
-        "source": "prd",
+        "source": "intake",
+        "adopt": "intake",
         "key": "{id}",
         "title": "{id}: {title}",
         "labels": [
@@ -2010,15 +3856,27 @@
       "wave": {
         "repo_role": "service",
         "source": "work-manifest",
-        "key": "{id}/W{wave}",
+        "key": "{id}/{repo}/W{wave}",
         "title": "{id} wave {wave}: {repo}",
-        "parent": "initiative",
+        "parent": "item",
         "body": "tasks"
+      },
+      "task": {
+        "repo_role": "service",
+        "source": "work-manifest",
+        "key": "{id}/{repo}/{task}",
+        "title": "{id} {repo} {task}: {title}",
+        "parent": "wave",
+        "link": "task-pr",
+        "attributes": [
+          "verified"
+        ]
       }
     },
     "states": [
       "planned",
       "in-progress",
+      "blocked",
       "done",
       "stopped"
     ],
@@ -2026,56 +3884,25 @@
       "done",
       "stopped"
     ],
+    "blocked_by": "stop",
     "derive": {
-      "initiative": {
+      "item": {
+        "triage-item": "planned",
         "prd": "planned",
         "spec": "in-progress",
-        "closure": "done"
+        "integrate": "in-progress",
+        "release": "in-progress"
       },
       "wave": {
         "spec": "planned",
-        "wave-pr-action": "in-progress",
+        "task-pr-action": "in-progress",
         "wave": "done"
+      },
+      "task": {
+        "spec": "planned",
+        "task-pr-action": "in-progress",
+        "task": "done"
       }
-    }
-  },
-  "review_roles": {
-    "prd": {
-      "role": "intent-decider",
-      "profiles": [
-        "meta-pm"
-      ]
-    },
-    "spec": {
-      "role": "design-decider",
-      "profiles": [
-        "app"
-      ]
-    },
-    "wave": {
-      "role": "release-decider",
-      "profiles": [
-        "app"
-      ]
-    },
-    "release": {
-      "role": "release-decider",
-      "profiles": [
-        "app"
-      ]
-    },
-    "rollout": {
-      "role": "release-decider",
-      "profiles": [
-        "app"
-      ]
-    },
-    "closure": {
-      "role": "housekeeping-decider",
-      "profiles": [
-        "meta-pm",
-        "app"
-      ]
     }
   }
 }

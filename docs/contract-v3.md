@@ -26,14 +26,17 @@ App repo: same four apply commands with `--repo <name>`.
 `programme.yaml` has no `workspace:` key. Workspace lives in `clients.yaml`.
 `init-client --force` is rejected with a hint — it is not `apply-scaffold --force`.
 
-## Profiles
+## Rulesets and governance
 
-| `governance` profile | Ruleset `sdd-governed` |
-|---|---|
-| `github` | CODEOWNERS + 1 approval, merge-commit only. Must **not** require `mandate/gate-decision`. |
-| `mandate` | Same, plus Mandate App check `mandate/gate-decision` with the recorded App id. |
+One ruleset per contract branch role (`sdd-governed-integration`, `-feature`,
+`-release`) from the contract's `rulesets`: merge-commit only, native approvals
+0, the role's policy checks, plus the repo's `required_checks` from governance.
+Enforcement profiles are gone in rc.8: who signs, reviews, verifies and accepts
+is governance `autonomy`, and the task-gate level is `task_gate` per repo (see
+[SCHEMA.md](SCHEMA.md#governanceconfig)).
 
-GitHub Free cannot attach rulesets to **private** repos — use public, or Team.
+GitHub Free cannot enforce rulesets on **private** repos — use public, or Team;
+launchpad refuses it with that fix.
 
 ## Skills after apply-harness
 

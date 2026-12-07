@@ -523,8 +523,8 @@ def _seed_v3_governed(
     profile_name: str,
     role: str,
     labels: list[dict[str, str]],
-    enforcement_profile: str,
     apply: bool,
+    reviewers_extra: list[str] | None = None,
     org: str = "",
     delivery_roles: dict[str, str] | None = None,
     known_teams: set[str] | None = None,
@@ -544,7 +544,8 @@ def _seed_v3_governed(
                                      + ("not written" if apply else "would not be written") + ":\n"
                                      + "\n".join(f"    {u}" for u in undeclared))
         entries = parse_reviewers(render_reviewers(
-            lock, role, org=org, delivery_roles=delivery_roles or {}, known_teams=known_teams))
+            lock, role, org=org, delivery_roles=delivery_roles or {}, known_teams=known_teams,
+            extra=reviewers_extra))
         problems = team_checker(entries)
         if problems:  # the dry run refuses exactly as apply would
             lines = "\n".join(f"    {p}" for p in problems)
@@ -554,12 +555,12 @@ def _seed_v3_governed(
     reviewers_file = repo_path / "REVIEWERS"
     removed = removed_lines(reviewers_file.read_text(encoding="utf-8"), render_reviewers(
         load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL), role, org=org, delivery_roles=delivery_roles or {},
-        known_teams=known_teams)) if reviewers_file.is_file() else []
+        known_teams=known_teams, extra=reviewers_extra)) if reviewers_file.is_file() else []
     planned = seed_governed_repo(
         repo_path,
         role=role,
         labels=labels,
-        enforcement_profile=enforcement_profile,
+        reviewers_extra=reviewers_extra,
         stack_profile=profile_name,
         apply=apply,
         org=org,
@@ -571,7 +572,7 @@ def _seed_v3_governed(
         prefix = "    [dry-run] " if not apply else "  ✔  "
         print(f"{prefix}v3 {key}  →  {rel}")
     if removed:
-        print(f"{'    [dry-run] ' if not apply else '  !  '}{removal_row(removed, apply=apply)}")
+        print(f"{'    [dry-run] ' if not apply else '  !  '}{removal_row(removed, apply=apply, org=org, repo=repo_path.name)}")
 
 
 def _refusal_next(message: str, meta: bool, target: str, org: str = "<org>") -> str:
@@ -595,7 +596,7 @@ def _refusal_next(message: str, meta: bool, target: str, org: str = "<org>") -> 
     return f"{lp}init-client --meta --apply   then: {lp}apply-harness {flag} --apply"
 
 
-def _github_team_checker(org: str, repo: str, profile: str = "", delivery_roles: dict | None = None):
+def _github_team_checker(org: str, repo: str, delivery_roles: dict | None = None):
     """Check blocking reviewer teams against GitHub (Mandate L1); no token is a problem, not a pass."""
     def check(entries) -> list[str]:
         if not (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")):
@@ -603,10 +604,9 @@ def _github_team_checker(org: str, repo: str, profile: str = "", delivery_roles:
         from launchpad.github_client import GitHubClient
         with GitHubClient(dry_run=False) as client:
             lock = load_lock()
-            met_by = (lock.get("reviewer_met_by") or {}).get(profile, "code-owner-review")
-            problems = check_reviewer_teams(client, org, repo, entries, met_by)
+            problems = check_reviewer_teams(client, org, repo, entries)
             return problems + [p for p in check_decider_teams(client, org, repo, delivery_roles or {},
-                                                               list(lock.get("deciders") or []), met_by)
+                                                               list(lock.get("deciders") or []))
                                if p.split(": ", 1)[-1] not in {q.split(": ", 1)[-1] for q in problems}]
     return check
 
@@ -679,7 +679,7 @@ def _apply_harness_to_repo(
     apply: bool = False,
     meta_templates: Path | None = None,
     repo_role: str = "",
-    enforcement_profile: str = "",
+    reviewers_extra: list[str] | None = None,
     delivery_roles: dict[str, str] | None = None,
     known_teams: set[str] | None = None,
     branch_policy: dict | None = None,
@@ -847,13 +847,13 @@ def _apply_harness_to_repo(
                 profile_name=profile_name,
                 role=repo_role,
                 labels=v3_labels,
-                enforcement_profile=enforcement_profile,
+                reviewers_extra=reviewers_extra,
                 apply=False,
                 org=org,
                 delivery_roles=delivery_roles,
                 known_teams=known_teams,
                 pin_ref=agent_skills_ref or None,
-                team_checker=_github_team_checker(org, target, enforcement_profile, delivery_roles),
+                team_checker=_github_team_checker(org, target, delivery_roles),
             )
         except ReviewersError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
@@ -985,13 +985,13 @@ def _apply_harness_to_repo(
             profile_name=profile_name,
             role=repo_role,
             labels=v3_labels,
-            enforcement_profile=enforcement_profile,
+            reviewers_extra=reviewers_extra,
             apply=True,
             org=org,
             delivery_roles=delivery_roles,
             known_teams=known_teams,
             pin_ref=agent_skills_ref or None,
-            team_checker=_github_team_checker(org, target, enforcement_profile, delivery_roles),
+            team_checker=_github_team_checker(org, target, delivery_roles),
         )
     except (ReviewersError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
@@ -1142,7 +1142,7 @@ def _run_apply_harness(
             apply=apply,
             meta_templates=cdir / "templates",
             repo_role=repo_role,
-            enforcement_profile=gov.profile,
+            reviewers_extra=gov.reviewers_extra(target),
             delivery_roles=h.delivery_roles,
             known_teams=set(gov.team_names),
             branch_policy=gov.policy,
@@ -1174,7 +1174,7 @@ def _run_apply_harness(
                                   "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
             item = f"PIN-{tip}" if "prayog-skills" in changed and tip else None
             next_steps.insert(0, pr_command(repo_path, changed, lock=lock, integration=integration,
-                                            item=item, message="chore: sync harness and delivery workflows"))
+                                            item=item, message="harness: sync harness and delivery workflows"))
             if "REVIEWERS" in changed:
                 head = subprocess.run(["git", "show", "HEAD:REVIEWERS"], cwd=repo_path,
                                       capture_output=True, text=True).stdout

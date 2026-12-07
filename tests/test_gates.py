@@ -71,24 +71,6 @@ def test_ensure_label_updates_drift() -> None:
     assert client.calls[-1][0] == "PATCH"
 
 
-def test_ensure_ruleset_fails_when_get_existing_fails() -> None:
-    body = {"name": "sdd-governed", "rules": []}
-    client = FakeClient(
-        [
-            [{"id": 9, "name": "sdd-governed"}],
-            GitHubError("read failed", status=500),
-        ]
-    )
-    with pytest.raises(GitHubError, match="read failed"):
-        ensure_ruleset(
-            client,  # type: ignore[arg-type]
-            "org",
-            "repo",
-            body,
-        )
-    assert not any(method == "PUT" for method, _path, _body in client.calls)
-
-
 def test_team_repo_permission_reads_the_team_repo_listing() -> None:
     # GitHub's single-repo endpoint answers 204 with no body; the listing carries role_name (FG-09)
     client = FakeClient([[{"name": "other", "role_name": "read"},

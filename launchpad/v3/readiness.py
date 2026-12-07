@@ -11,7 +11,7 @@ from launchpad.v3.contract import load_lock
 from launchpad.v3.folders import artifact_layout
 from launchpad.v3.pin import PIN_CONTRACT, recorded_pin_ref
 from launchpad.v3.reviewers import ReviewersError, generate_codeowners, parse_reviewers
-from launchpad.v3.ruleset import MANDATE_GATE_CHECK, V2_LABELS, ruleset_payload
+from launchpad.v3.ruleset import V2_LABELS, ruleset_payload
 
 GITHUB_VERIFY_MARKERS = (
     "workflow_dispatch",
@@ -38,11 +38,9 @@ def check_governed_readiness(
     *,
     role: str,
     expected_labels: list[str],
-    enforcement_profile: str,
     tracker: dict[str, Any] | None = None,
     declared_role: str = "",
     stack_profile: str = "",
-    status_check_apps: dict[str, int] | None = None,
 ) -> list[str]:
     """Return named gaps. Empty list means the repo is ready."""
     errors: list[str] = []
@@ -82,32 +80,26 @@ def check_governed_readiness(
         if not (repo_path / rel).is_file():
             _missing(rel, errors)
 
-    if enforcement_profile == "mandate":
-        if verify_path.is_file():
-            _missing("mandate-verify caller (must not seed under mandate)", errors)
-        if deploy_path.is_file():
-            _missing("deploy pipeline (must not seed under mandate)", errors)
+    if not verify_path.is_file():
+        _missing("mandate-verify caller", errors)
     else:
-        if not verify_path.is_file():
-            _missing("mandate-verify caller", errors)
-        else:
-            text = verify_path.read_text(encoding="utf-8")
-            for marker in FORBIDDEN_VERIFY_MARKERS:
-                if marker in text:
-                    _missing(f"mandate-verify caller (must not call {marker})", errors)
-                    break
-            for marker in GITHUB_VERIFY_MARKERS:
-                if marker not in text:
-                    _missing(f"mandate-verify caller ({marker})", errors)
-                    break
+        text = verify_path.read_text(encoding="utf-8")
+        for marker in FORBIDDEN_VERIFY_MARKERS:
+            if marker in text:
+                _missing(f"mandate-verify caller (must not call {marker})", errors)
+                break
+        for marker in GITHUB_VERIFY_MARKERS:
+            if marker not in text:
+                _missing(f"mandate-verify caller ({marker})", errors)
+                break
 
-        if not deploy_path.is_file():
-            _missing("deploy pipeline", errors)
-        else:
-            text = deploy_path.read_text(encoding="utf-8")
-            for field in DEPLOY_FIELDS:
-                if field not in text:
-                    _missing(f"deploy pipeline ({field})", errors)
+    if not deploy_path.is_file():
+        _missing("deploy pipeline", errors)
+    else:
+        text = deploy_path.read_text(encoding="utf-8")
+        for field in DEPLOY_FIELDS:
+            if field not in text:
+                _missing(f"deploy pipeline ({field})", errors)
 
     if not pin_path.is_file():
         _missing("v3 pin", errors)
@@ -121,11 +113,6 @@ def check_governed_readiness(
             _missing("v3 pin (ref)", errors)
         elif not recorded_pin_ref(ref):
             _missing("v3 pin (ref must be the recorded tag or local_sha)", errors)
-
-    if enforcement_profile == "mandate":
-        apps = status_check_apps or {}
-        if MANDATE_GATE_CHECK not in apps:
-            _missing(f"status_check_apps {MANDATE_GATE_CHECK}", errors)
 
     if not labels_path.is_file():
         _missing("labels", errors)
@@ -148,22 +135,23 @@ def check_governed_readiness(
     if not ruleset_path.is_file():
         _missing("governed ruleset", errors)
     else:
-        got = yaml.safe_load(ruleset_path.read_text(encoding="utf-8")) or {}
-        want = ruleset_payload(enforcement_profile, load_lock(repo_path / "prayog-skills"))
-        if got.get("bypass"):
-            _missing("governed ruleset (bypass must be empty)", errors)
-        if got.get("merge_method") != want.get("merge_method"):
-            _missing("governed ruleset (merge_method)", errors)
-        if got.get("enforcement") != "active":
-            _missing("governed ruleset (enforcement)", errors)
-        if enforcement_profile == "mandate" and "mandate/gate-decision" not in (
-            got.get("required_status_checks") or []
-        ):
-            _missing("governed ruleset (mandate/gate-decision)", errors)
-        if enforcement_profile == "github" and "mandate/gate-decision" in (
-            got.get("required_status_checks") or []
-        ):
-            _missing("governed ruleset (github profile must not require mandate/gate-decision)", errors)
+        got_all = yaml.safe_load(ruleset_path.read_text(encoding="utf-8")) or {}
+        lock = load_lock(repo_path / "prayog-skills")
+        for branch_role in lock["rulesets"]["roles"]:
+            got = got_all.get(branch_role)
+            if not isinstance(got, dict):
+                _missing(f"governed ruleset ({branch_role})", errors)
+                continue
+            want = ruleset_payload(branch_role, lock)
+            if got.get("bypass"):
+                _missing(f"governed ruleset ({branch_role}: bypass must be empty)", errors)
+            if got.get("merge_method") != want.get("merge_method"):
+                _missing(f"governed ruleset ({branch_role}: merge_method)", errors)
+            if got.get("enforcement") != "active":
+                _missing(f"governed ruleset ({branch_role}: enforcement)", errors)
+            gone = [c for c in want["required_status_checks"] if c not in (got.get("required_status_checks") or [])]
+            if gone:
+                _missing(f"governed ruleset ({branch_role}: checks {', '.join(gone)})", errors)
 
     if not declared_role:
         _missing("repo role", errors)
@@ -174,7 +162,5 @@ def check_governed_readiness(
     tracker = tracker or {}
     if not tracker.get("kind"):
         _missing("tracker", errors)
-    if enforcement_profile not in ("mandate", "github"):
-        _missing("enforcement profile", errors)
 
     return errors

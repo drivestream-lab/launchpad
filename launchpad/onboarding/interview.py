@@ -5,9 +5,14 @@ Flow:
   2. The channel (stable | pre-release) and the prayog-skills ref to pin (default:
      the recorded pin for that channel), then one team
      per decider the pinned delivery contract names, and each team's members
-  3. Creates <workspace>/<slug>-meta/config/ with all 5 YAML files
-  4. Patches ~/.config/launchpad/clients.yaml with path + workspace
-  5. Writes env.d/<slug>.env stub; prints NEXT
+  3. The governance the contract declares (`governance:` in the lock), each
+     with its options and a recommendation: task gate, wave sign-off,
+     required checks, agent identities, autonomy (always asked — never
+     applied silently), verifiers, independence, kind flows, bypass actors,
+     decider source, extra REVIEWERS lines
+  4. Creates <workspace>/<slug>-meta/config/ with all 5 YAML files
+  5. Patches ~/.config/launchpad/clients.yaml with path + workspace
+  6. Writes env.d/<slug>.env stub; prints NEXT
 
 prayog-skills decides the delivery: the deciders come from the contract lock
 shipped with launchpad, never from this file. The programme answers only who
@@ -100,15 +105,25 @@ def _team_desc(team: str, delivery_roles: dict[str, str]) -> str:
     return "Signs: " + ", ".join(signs) if signs else ""
 
 
+def _yaml_block(data: dict[str, Any]) -> str:
+    return yaml.safe_dump(data, sort_keys=False, default_flow_style=None, width=100).rstrip("\n")
+
+
 def _render_governance(org: str, meta_repo: str, *, delivery_roles: dict[str, str],
-                       members: dict[str, list[str]], programme: str = "", profile: str = "github",
-                       visibility: str = "public") -> str:
+                       members: dict[str, list[str]], programme: str = "", visibility: str = "public",
+                       governance: dict[str, Any] | None = None, repo_settings: dict[str, Any] | None = None,
+                       app_settings: dict[str, Any] | None = None) -> str:
+    """governance-<org>.yaml. `governance` holds the programme keys, `repo_settings` the meta repo's own
+    keys, `app_settings` the per-repo answers for app repos (written into the Day-N repo example)."""
     import json
     programme = programme or org
     teams = list(dict.fromkeys(delivery_roles.values()))
     team_block = "".join(
         f"  - name: {t}\n    description: \"{_team_desc(t, delivery_roles)}\"\n    privacy: closed\n"
         f"    members: {json.dumps(members.get(t) or [])}\n" for t in teams)
+    meta_extra = "".join(f"    {line}\n" for line in _yaml_block(repo_settings).splitlines()) if repo_settings else ""
+    app_example = "".join(f"  #   {line}\n" for line in _yaml_block(app_settings).splitlines()) if app_settings else ""
+    programme_block = (_yaml_block(governance) + "\n") if governance else ""
     return f"""\
 apiVersion: launchpad/v1
 kind: GovernanceConfig
@@ -125,8 +140,8 @@ stack_profiles:
   # terraform-iac: Terraform infrastructure-as-code
 
 # One team per decider of the pinned delivery contract (delivery_roles in the
-# harness config binds them); init-client creates each team, adds its members
-# and grants it write access on the repos that list it.
+# harness config binds them); init-client creates each team (visible, as the
+# contract asks), adds its members and grants it write access on the repos that list it.
 teams:
 {team_block}
 repos:
@@ -136,11 +151,17 @@ repos:
     teams: [{', '.join(teams)}]
     visibility: {visibility}
     description: "Meta repo of {programme}"
-
-# Enforcement profile (from the contract's enforcement_profiles): github —
-# GitHub enforces the contract's rulesets; mandate — Mandate decides gates.
-profile: {profile}
-
+{meta_extra}
+  # ─── Day N — an app repo, with the task gate and wave sign-off you chose ──
+  # <repo-name>:
+  #   stack: python-backend
+  #   role: service
+  #   teams: [{', '.join(teams)}]
+  #   visibility: {visibility}
+{app_example}
+# Governance the delivery contract declares (docs/SCHEMA.md lists each key,
+# its options and its default). The interview asked each one.
+{programme_block}
 # Branch names for the contract's branch roles (integration, release). Branch
 # rules come from the contract's rulesets (launchpad apply-rulesets).
 policy:
@@ -275,6 +296,201 @@ services:
 """
 
 
+# ─── Governance questions (from the contract's governance: block) ───────────
+
+
+def _ask_choice(label: str, options: list[str], default: str, *, input_fn, out) -> str:
+    while True:
+        value = _ask(f"{label} ({' | '.join(options)})", default, input_fn=input_fn, out=out)
+        if value in options:
+            return value
+        out.write(f"    One of: {', '.join(options)}\n")
+
+
+def _ask_list(label: str, *, input_fn, out) -> list[str]:
+    raw = _ask(label, "none", required=False, input_fn=input_fn, out=out)
+    return [] if raw.strip().lower() in ("", "none") else [x.strip() for x in raw.split(",") if x.strip()]
+
+
+def _parse_agent(text: str, types: list[str]) -> dict[str, str] | None:
+    parts = [p.strip() for p in text.split(":", 2)]
+    if len(parts) != 3 or parts[1] not in types or not parts[0] or not parts[2]:
+        return None
+    return {"login": parts[0].lstrip("@"), "type": parts[1], "model": parts[2]}
+
+
+def _parse_bypass(text: str, teams: list[str], types: list[str]) -> dict[str, str] | None:
+    """`org-admin` or `<type>:<actor>` → a governance bypass entry (types from the contract's shape)."""
+    kind, _, actor = text.partition(":")
+    if kind not in types or (kind == "org-admin") == bool(actor) or (kind == "team" and actor not in teams):
+        return None
+    return {"type": kind, **({"actor": actor} if actor else {})}
+
+
+def ask_governance(lock: dict[str, Any], *, teams: list[str], org: str, input_fn=None,
+                   out: TextIO = sys.stdout) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """Ask every governance key the contract declares, with its options and a recommendation.
+
+    Returns (programme keys, meta repo keys, app repo keys). Nothing is applied silently: each answer
+    is asked, and written to the governance file even when it equals the contract default."""
+    from launchpad.schema.governance import (DECIDER_SOURCES, contract_default, contract_keys, gate_keyed,
+                                             unknown_contract_keys)
+    gone = unknown_contract_keys(lock)
+    if gone:
+        raise SystemExit(f"the pinned contract declares governance keys this launchpad does not know "
+                         f"({', '.join(gone)}) — install the launchpad release that pairs with it")
+    spec = lock.get("governance") or {}
+    programme: dict[str, Any] = {}
+    meta: dict[str, Any] = {}
+    app: dict[str, Any] = {}
+    out.write("\n  ── Governance ─────────────────────────────────────────────────\n")
+    out.write("  Each answer goes into governance-<org>.yaml; change it there later (docs/SCHEMA.md).\n")
+
+    if "task_gate" in spec:
+        levels = (lock.get("task_gates") or {}).get("levels") or {}
+        out.write("\n  Task gate (task_gate) — what a task pull request into an app repo's feature branch needs:\n")
+        for level, rule in levels.items():
+            out.write(f"    {level:<11} {', '.join(rule.get('needs') or []) or 'required checks only'}\n")
+        default = contract_default(lock, "task_gate")
+        out.write(f"  Recommended: {default}. Set per app repo (repos.<name>.task_gate).\n")
+        app["task_gate"] = _ask_choice("Task gate for app repos", list(levels), default, input_fn=input_fn, out=out)
+
+    if "wave_signoff" in spec:
+        ws = lock.get("wave_signoff") or {}
+        out.write(f"\n  Wave sign-off (wave_signoff) — how a wave's closeout PR merges: none (required checks only), label "
+                  f"({ws.get('label')} on the wave ticket), gate (the {ws.get('gate')} gate signs it).\n")
+        default = contract_default(lock, "wave_signoff")
+        out.write(f"  Recommended: {default}; choose label or gate for a checkpoint per wave.\n")
+        app["wave_signoff"] = _ask_choice("Wave sign-off for app repos", list(ws.get("options") or []), default,
+                                          input_fn=input_fn, out=out)
+
+    if "required_checks" in spec:
+        roles = list((lock.get("branches") or {}).get("roles") or {})
+        out.write("\n  Required checks (required_checks) — the names your own CI posts (e.g. pytest, bandit) that must pass before a\n"
+                  "  merge, on top of the contract's policy checks. Comma-separated per branch role; none for none.\n"
+                  "  Recommended: your test job at least. Set per repo (repos.<name>.required_checks).\n")
+        checks = {r: _ask_list(f"Required checks into {r}", input_fn=input_fn, out=out) for r in roles}
+        checks = {r: c for r, c in checks.items() if c}
+        if checks:
+            meta["required_checks"] = checks
+            app["required_checks"] = checks
+
+    if "agents" in spec:
+        types = list((lock.get("agents") or {}).get("types") or [])
+        out.write(f"\n  Agent identities (agents) — GitHub logins your agents act as ({' | '.join(types)}). Unlisted logins\n"
+                  "  count as people. Agents never hold admin or bypass. Write login:type:model, comma-separated;\n"
+                  "  an app's login is <app-slug>[bot]. Recommended: list every agent; none if people do everything.\n")
+        while True:
+            raw = _ask_list("Agent identities", input_fn=input_fn, out=out)
+            agents = [_parse_agent(a, types) for a in raw]
+            if all(agents):
+                break
+            out.write(f"    Write login:type:model with type one of {', '.join(types)} (e.g. shop-agent[bot]:app:<model>)\n")
+        programme["agents"] = agents
+
+    if "autonomy" in spec:
+        au = lock.get("autonomy") or {}
+        values, default = list(au.get("values") or []), au.get("default") or {}
+        out.write("\n  Autonomy (autonomy) — who may do each act: human (only a person of the owning team) or agent (a listed\n"
+                  "  agent may also act). The contract default is sign: human, review: agent, verify: human,\n"
+                  "  accept: human. With verify: human and task gate reviewed, EVERY task pull request waits for\n"
+                  "  a person to add the verified label; an agent-only programme sets verify: agent.\n"
+                  "  Per gate and per kind rules go in governance autonomy: later.\n")
+        if not programme.get("agents"):
+            out.write("  No agents are listed, so 'agent' lets nobody extra act. Recommended: human for every act.\n")
+        else:
+            out.write("  Recommended: the contract default; verify: agent only if no person verifies.\n")
+        answers: dict[str, Any] = {}
+        for act in au.get("acts") or []:
+            rule = default.get(act) or {}
+            if gate_keyed(lock, act):
+                rec = str((rule.get("*") or {}).get("*") or values[0])
+                answers[act] = {"*": {"*": _ask_choice(f"{act} (every gate)", values, rec, input_fn=input_fn, out=out)}}
+            else:
+                rec = str(rule.get("*") or values[0])
+                answers[act] = {"*": _ask_choice(act, values, rec, input_fn=input_fn, out=out)}
+        programme["autonomy"] = answers
+
+    if "verifiers" in spec:
+        out.write("\n  Verifiers (verifiers) — a team that verifies task PRs (adds the verified label), or none: any person of\n"
+                  "  the owning teams may. Recommended: none, unless a QA team verifies.\n")
+        programme["verifiers"] = _ask_choice("Verifier team", ["none", *teams], "none", input_fn=input_fn, out=out)
+
+    if "verify_independent" in spec:
+        default = contract_default(lock, "verify_independent")
+        out.write("\n  Independence (verify_independent) — the verifier is never an author of the task (the reviewer never is).\n"
+                  f"  Recommended: {str(default).lower()}.\n")
+        programme["verify_independent"] = _ask_choice(
+            "Verifier must not be an author", ["true", "false"], str(default).lower(), input_fn=input_fn,
+            out=out) == "true"
+
+    if "kind_flows" in spec:
+        flows = lock.get("kind_flows") or {}
+        building = [k for k, f in flows.items() if f.get("integrate_decider")]
+        out.write("\n  Kind flows (kind_flows) — how each kind of item merges, and who signs its integrate gate:\n")
+        for k in building:
+            out.write(f"    {k:<16} {flows[k]['flow']:<26} integrate: {flows[k]['integrate_decider']}\n")
+        out.write("  Recommended: keep the contract's flows (override per kind in governance kind_flows: later).\n")
+        if _ask_choice("Keep the contract's kind flows", ["yes", "no"], "yes", input_fn=input_fn, out=out) == "no":
+            options = sorted({flows[k]["flow"] for k in building})
+            deciders = list(lock.get("deciders") or [])
+            overrides: dict[str, Any] = {}
+            for k in building:
+                flow = _ask_choice(f"{k} flow", options, flows[k]["flow"], input_fn=input_fn, out=out)
+                decider = _ask_choice(f"{k} integrate decider", deciders, flows[k]["integrate_decider"],
+                                      input_fn=input_fn, out=out)
+                change = {**({"flow": flow} if flow != flows[k]["flow"] else {}),
+                          **({"integrate_decider": decider} if decider != flows[k]["integrate_decider"] else {})}
+                if change:
+                    overrides[k] = change
+            if overrides:
+                programme["kind_flows"] = overrides
+
+    if "bypass" in spec:
+        from launchpad.schema.governance import shape_options
+        types = shape_options(str(spec["bypass"].get("shape") or ""), "type")
+        forms = ", ".join("org-admin" if t == "org-admin" else f"{t}:<{'slug' if t != 'user' else 'login'}>"
+                          for t in types)
+        out.write("\n  Ruleset bypass (bypass) — actors that may merge past the rulesets (apply-rulesets writes them\n"
+                  f"  and never drops them): {forms}. Agents never bypass. Launchpad's own pin move goes through\n"
+                  "  the harness gate, so it needs none. Recommended: none.\n")
+        while True:
+            raw = _ask_list("Bypass actors", input_fn=input_fn, out=out)
+            bypass = [_parse_bypass(b, teams, types) for b in raw]
+            if all(bypass):
+                break
+            out.write(f"    Write {forms.replace('team:<slug>', 'team:<one of ' + ', '.join(teams) + '>')}\n")
+        if bypass:
+            programme["bypass"] = bypass
+
+    out.write("\n  Decider source (decider_source) — how the generated policy checks know who is in each decider team:\n"
+              "  generated (launchpad writes the list into .github/prayog/policy.json and status checks it\n"
+              "  against the teams) or app-token (the checks read the teams with a GitHub App token kept in a\n"
+              "  repo secret). Recommended: generated.\n")
+    source = _ask_choice("Decider source", list(DECIDER_SOURCES), DECIDER_SOURCES[0], input_fn=input_fn, out=out)
+    if source != DECIDER_SOURCES[0]:
+        while True:
+            secret = _ask("App token secret name", "POLICY_APP_TOKEN", input_fn=input_fn, out=out)
+            if re.fullmatch(r"[A-Z_][A-Z0-9_]*", secret):
+                break
+            out.write("    An Actions secret name: A-Z, 0-9, _\n")
+        programme["decider_source"] = {"type": source, "secret": secret}
+
+    out.write("\n  Extra REVIEWERS lines (reviewers_extra) for the meta repo — owners the contract does not name, written after the\n"
+              "  contract's lines (the contract wins on the same path): 'path @owner blocking|advisory',\n"
+              "  comma-separated (owner: a team above or a login). Recommended: none.\n")
+    from launchpad.v3.reviewers import ENTRY_RE
+    while True:
+        extra = _ask_list("Extra REVIEWERS lines", input_fn=input_fn, out=out)
+        bad = [e for e in extra if not ENTRY_RE.fullmatch(" ".join(e.split()))]
+        if not bad:
+            break
+        out.write(f"    Not REVIEWERS lines: {bad} (write 'path @owner blocking|advisory')\n")
+    if extra:
+        meta["reviewers_extra"] = [" ".join(e.split()) for e in extra]
+    return programme, meta, app
+
+
 # ─── Registry helpers ────────────────────────────────────────────────────────
 
 
@@ -396,17 +612,8 @@ def run_interview(
     for d in deciders(lock):
         delivery_roles[d] = _ask_slug(f"Team for {d}", f"{slug}-{d.removesuffix('-decider')}",
                                       input_fn=input_fn, out=out)
-    profiles = list(lock["enforcement_profiles"])
-    out.write(f"\n  Enforcement profile ({' | '.join(profiles)}): github — GitHub enforces the contract's\n")
-    out.write("  rulesets; mandate — the Mandate app decides gates (needs its app id in governance).\n")
-    while True:
-        profile = _ask("Enforcement profile", "github" if "github" in profiles else profiles[0],
-                       input_fn=input_fn, out=out)
-        if profile in profiles:
-            break
-        out.write(f"    One of: {', '.join(profiles)}\n")
-    out.write("\n  Repo visibility. GitHub Free enforces branch rulesets only on public repos;\n")
-    out.write("  choose private only on a paid plan.\n")
+    out.write("\n  Repo visibility. GitHub Free enforces branch rulesets only on public repos, so on a free\n")
+    out.write("  plan every gate of a private repo would be advisory; choose private only on a paid plan.\n")
     while True:
         visibility = _ask("Repo visibility (public | private | internal)", "public", input_fn=input_fn, out=out)
         if visibility in ("public", "private", "internal"):
@@ -424,6 +631,9 @@ def run_interview(
                 break
             out.write(f"    Not GitHub logins: {bad or raw!r}\n")
 
+    governance, meta_settings, app_settings = ask_governance(
+        lock, teams=list(dict.fromkeys(delivery_roles.values())), org=org, input_fn=input_fn, out=out)
+
     meta_repo = f"{slug}-meta"
     workspace_path = Path(workspace).expanduser().resolve()
     meta_path = workspace_path / meta_repo
@@ -440,7 +650,13 @@ def run_interview(
         out.write(f"  {d + ':':<23}{t}  ({', '.join(members[t])})\n")
     out.write(f"  channel:         {channel}\n")
     out.write(f"  prayog skills:   ref: {ref}\n")
-    out.write(f"  profile:         {profile}\n")
+    for key in ("task_gate", "wave_signoff"):
+        if key in app_settings:
+            out.write(f"  {key.replace('_', ' ') + ':':<17}{app_settings[key]}  (app repos)\n")
+    for act, rule in (governance.get("autonomy") or {}).items():
+        who = rule.get("*")
+        out.write(f"  {act + ':':<17}{who.get('*') if isinstance(who, dict) else who}\n")
+    out.write(f"  agents:          {', '.join(a['login'] for a in governance.get('agents') or []) or 'none'}\n")
     out.write(f"  visibility:      {visibility}\n")
     out.write(f"  workspace:       {workspace_path}\n")
     out.write(f"  local path:      {meta_path}\n")
@@ -452,7 +668,7 @@ def run_interview(
         "programme.yaml": _render_programme(slug, programme, org, meta_repo),
         f"governance-{org}.yaml": _render_governance(
             org, meta_repo, delivery_roles=delivery_roles, members=members, programme=programme,
-            profile=profile, visibility=visibility
+            visibility=visibility, governance=governance, repo_settings=meta_settings, app_settings=app_settings,
         ),
         f"harness-{org}.yaml": _render_harness(
             org, contract=contract, delivery_roles=delivery_roles, ref=ref, meta_repo=meta_repo, channel=channel

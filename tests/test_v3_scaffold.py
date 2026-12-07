@@ -19,12 +19,7 @@ from launchpad.v3.reviewers import (
     parse_reviewers,
     render_reviewers,
 )
-from launchpad.v3.ruleset import (
-    github_ruleset_body,
-    merge_status_check_apps,
-    require_mandate_check_app,
-    ruleset_payload,
-)
+from launchpad.v3.ruleset import github_ruleset_body, github_rulesets, ruleset_payload
 from launchpad.v3.scaffold import seed_governed_repo
 
 V3 = Path(__file__).resolve().parent / "fixtures" / "prayog-skills-v3"
@@ -44,18 +39,12 @@ def _labels(profile: str) -> list[str]:
     return [item["name"] for item in labels]
 
 
-def _ready(
-    tmp_path: Path,
-    role: str = "service",
-    *,
-    enforcement_profile: str = "github",
-) -> Path:
+def _ready(tmp_path: Path, role: str = "service") -> Path:
     profile = "meta-pm" if role == "meta" else "python-backend"
     seed_governed_repo(
         tmp_path,
         role=role,
         labels=_labels(profile),
-        enforcement_profile=enforcement_profile,
         apply=True,
         org="drivestream-lab",
         delivery_roles=SEED_ROLES,
@@ -110,60 +99,33 @@ def test_deleting_blocking_entry_removes_codeowners_line():
     assert "src/payments/** @security-engineer" not in generate_codeowners(after)
 
 
-def test_ruleset_payload_mandate_and_github():
-    mandate = ruleset_payload("mandate")
-    github = ruleset_payload("github")
-    assert mandate["bypass"] == []
-    assert mandate["merge_method"] == "merge-commit-only"
-    assert "mandate/gate-decision" in mandate["required_status_checks"]
-    assert github["required_status_checks"] == []
-    assert github["required_approvals"] == 1
-    assert github["require_code_owner_reviews"] is True
-    assert github["allowed_merge_methods"] == ["merge"]
-    body = github_ruleset_body("github")
-    pr_rule = next(item for item in body["rules"] if item["type"] == "pull_request")
-    assert pr_rule["parameters"]["allowed_merge_methods"] == ["merge"]
-    assert pr_rule["parameters"]["require_code_owner_review"] is True
-    assert pr_rule["parameters"]["required_approving_review_count"] == 1
+def test_ruleset_per_branch_role_from_the_contract():
+    lock = load_lock()
+    for role, spec in lock["rulesets"]["roles"].items():
+        payload = ruleset_payload(role)
+        assert payload["bypass"] == []
+        assert payload["merge_method"] == "merge-commit-only"
+        assert payload["required_approvals"] == 0 and payload["require_code_owner_reviews"] is False
+        assert payload["required_status_checks"] == spec["checks"]
+    with pytest.raises(ValueError, match="unknown branch role"):
+        ruleset_payload("github")
+    body = github_ruleset_body("feature", refs=["feature/{id}"])
+    assert body["conditions"]["ref_name"]["include"] == ["refs/heads/feature/*"]
     assert body["bypass_actors"] == []
-    assert not any(item["type"] == "required_status_checks" for item in body["rules"])
+    assert not any(r["type"] == "deletion" for r in body["rules"])  # feature branches delete on merge
+    pr_rule = next(item for item in body["rules"] if item["type"] == "pull_request")
+    assert pr_rule["parameters"]["required_approving_review_count"] == 0
+    assert "mandate/gate-decision" not in str(body)
 
 
-
-
-def test_github_ruleset_body_binds_optional_app():
-    body = github_ruleset_body(
-        "mandate", check_apps={"mandate/gate-decision": 4242}
-    )
-    checks_rule = next(
-        item for item in body["rules"] if item["type"] == "required_status_checks"
-    )
-    checks = checks_rule["parameters"]["required_status_checks"]
-    assert checks == [{"context": "mandate/gate-decision", "integration_id": 4242}]
-
-
-def test_merge_status_check_apps_keeps_existing_integration_id():
-    body = github_ruleset_body("mandate")
-    existing = {
-        "rules": [
-            {
-                "type": "required_status_checks",
-                "parameters": {
-                    "required_status_checks": [
-                        {"context": "mandate/gate-decision", "integration_id": 99}
-                    ]
-                },
-            }
-        ]
-    }
-    merged = merge_status_check_apps(body, existing)
-    checks_rule = next(
-        item for item in merged["rules"] if item["type"] == "required_status_checks"
-    )
-    assert checks_rule["parameters"]["required_status_checks"] == [
-        {"context": "mandate/gate-decision", "integration_id": 99}
-    ]
-
+def test_rulesets_add_the_programmes_required_checks_per_role():
+    bodies = github_rulesets({"integration": "develop", "feature": "feature/{id}"},
+                             extra_checks={"feature": ["pytest", "policy-review"]})
+    checks = {b["name"]: [c["context"] for r in b["rules"] if r["type"] == "required_status_checks"
+                          for c in r["parameters"]["required_status_checks"]] for b in bodies}
+    assert checks["sdd-governed-feature"][-1] == "pytest"
+    assert checks["sdd-governed-feature"].count("policy-review") == 1
+    assert "pytest" not in checks["sdd-governed-integration"]
 
 
 def test_profile_scoped_labels_are_not_the_full_vocabulary():
@@ -183,7 +145,6 @@ def test_seed_without_labels_fails_closed(tmp_path: Path):
             tmp_path,
             role="service",
             labels=[],
-            enforcement_profile="github",
             apply=True,
             org="drivestream-lab",
             delivery_roles=SEED_ROLES,
@@ -197,7 +158,6 @@ def test_seeded_github_service_repo_is_ready(tmp_path: Path):
         repo,
         role="service",
         expected_labels=_labels("python-backend"),
-        enforcement_profile="github",
         tracker=TRACKER,
         declared_role="service",
         stack_profile="python-backend",
@@ -216,23 +176,6 @@ def test_seeded_github_service_repo_is_ready(tmp_path: Path):
     assert ".slice(0, 140)" in deploy
 
 
-def test_seeded_mandate_repo_skips_verify_and_deploy(tmp_path: Path):
-    repo = _ready(tmp_path, "service", enforcement_profile="mandate")
-    errors = check_governed_readiness(
-        repo,
-        role="service",
-        expected_labels=_labels("python-backend"),
-        enforcement_profile="mandate",
-        tracker=TRACKER,
-        declared_role="service",
-        stack_profile="python-backend",
-        status_check_apps={"mandate/gate-decision": 4242},
-    )
-    assert errors == []
-    assert not (repo / ".github/workflows/mandate-verify.yml").is_file()
-    assert not (repo / ".github/workflows/deploy-stub.yml").is_file()
-
-
 def test_readiness_rejects_branch_pin(tmp_path: Path):
     repo = _ready(tmp_path, "service")
     pin = repo / ".harness-pin.yaml"
@@ -249,7 +192,6 @@ def test_readiness_rejects_branch_pin(tmp_path: Path):
         repo,
         role="service",
         expected_labels=_labels("python-backend"),
-        enforcement_profile="github",
         tracker=TRACKER,
         declared_role="service",
         stack_profile="python-backend",
@@ -258,21 +200,18 @@ def test_readiness_rejects_branch_pin(tmp_path: Path):
 
 
 def test_seeded_meta_repo_has_meta_folders(tmp_path: Path):
-    repo = _ready(tmp_path, "meta", enforcement_profile="mandate")
+    repo = _ready(tmp_path, "meta")
     errors = check_governed_readiness(
         repo,
         role="meta",
         expected_labels=_labels("meta-pm"),
-        enforcement_profile="mandate",
         tracker=TRACKER,
         declared_role="meta",
         stack_profile="meta-pm",
-        status_check_apps={"mandate/gate-decision": 4242},
     )
     assert errors == []
     assert (repo / "docs/prd").is_dir()
     assert not (repo / "tests/quarantine.yaml").is_file()
-    assert not (repo / ".github/workflows/mandate-verify.yml").is_file()
 
 
 def test_seed_does_not_restore_deleted_item_papers(tmp_path: Path):
@@ -295,7 +234,6 @@ def test_seed_does_not_restore_deleted_item_papers(tmp_path: Path):
         tmp_path,
         role="meta",
         expected_labels=_labels("meta-pm"),
-        enforcement_profile="github",
         tracker=TRACKER,
         declared_role="meta",
         stack_profile="meta-pm",
@@ -329,7 +267,6 @@ def test_readiness_names_the_missing_item(tmp_path: Path, gone: str, named: str)
         repo,
         role="service",
         expected_labels=_labels("python-backend"),
-        enforcement_profile="github",
         tracker=TRACKER,
         declared_role="service",
         stack_profile="python-backend",
@@ -350,7 +287,6 @@ def test_removing_one_label_is_named(tmp_path: Path):
         repo,
         role="service",
         expected_labels=_labels("python-backend"),
-        enforcement_profile="github",
         tracker=TRACKER,
         declared_role="service",
         stack_profile="python-backend",
@@ -358,76 +294,34 @@ def test_removing_one_label_is_named(tmp_path: Path):
     assert any("label hold" in item for item in errors)
 
 
-def test_v2_governance_fixtures_still_load():
+def test_day1_governance_fixture_loads():
     from launchpad.schema.governance import load_governance
 
     gov = load_governance(Path(__file__).parent / "fixtures" / "schema" / "governance-day1.yaml")
     assert gov.repos["kola-meta"].role == ""
-    assert gov.profile == ""
     assert gov.tracker == {}
 
 
-def test_governance_v3_fields():
-    gov = GovernanceSchema(
-        {
-            "org": "drivestream-lab",
-            "profile": "mandate",
-            "status_check_apps": {"mandate/gate-decision": 4242},
-            "tracker": {"kind": "github", "project": "sandbox"},
-            "stack_profiles": {"meta-pm": "meta", "python-backend": "svc"},
-            "teams": [{"name": "platform-engineer"}],
-            "repos": {
-                "mandate-sandbox-meta": {
-                    "stack": "meta-pm",
-                    "role": "meta",
-                    "teams": ["platform-engineer"],
-                }
-            },
-        }
-    )
-    assert gov.profile == "mandate"
-    assert gov.status_check_apps == {"mandate/gate-decision": 4242}
-    assert gov.tracker["kind"] == "github"
-    assert gov.repos["mandate-sandbox-meta"].role == "meta"
+def test_governance_refuses_the_retired_enforcement_profile():
+    with pytest.raises(SchemaError, match="unknown keys: profile, status_check_apps"):
+        GovernanceSchema({"org": "acme", "profile": "github", "status_check_apps": {}})
 
 
-def test_require_mandate_check_app_fails_when_missing():
-    with pytest.raises(ValueError, match="status_check_apps"):
-        require_mandate_check_app("mandate", {})
-    require_mandate_check_app("github", {})
-    require_mandate_check_app("mandate", {"mandate/gate-decision": 4242})
-
-
-def test_mandate_readiness_names_missing_app(tmp_path: Path):
-    repo = _ready(tmp_path, "service", enforcement_profile="mandate")
-    errors = check_governed_readiness(
-        repo,
-        role="service",
-        expected_labels=_labels("python-backend"),
-        enforcement_profile="mandate",
-        tracker=TRACKER,
-        declared_role="service",
-        stack_profile="python-backend",
-    )
-    assert any("status_check_apps mandate/gate-decision" in item for item in errors)
-
-
-def test_github_readiness_rejects_mandate_check(tmp_path: Path):
-    repo = _ready(tmp_path, "service", enforcement_profile="github")
+def test_readiness_names_a_missing_contract_check(tmp_path: Path):
+    repo = _ready(tmp_path, "service")
     ruleset = repo / ".launchpad" / "ruleset.yaml"
     raw = yaml.safe_load(ruleset.read_text(encoding="utf-8")) or {}
-    raw["required_status_checks"] = ["mandate/gate-decision"]
+    raw["integration"]["required_status_checks"] = ["policy-branch-name"]
     ruleset.write_text(yaml.safe_dump(raw), encoding="utf-8")
     errors = check_governed_readiness(
         repo,
         role="service",
         expected_labels=_labels("python-backend"),
-        enforcement_profile="github",
         tracker=TRACKER,
         declared_role="service",
         stack_profile="python-backend",
     )
-    assert any("must not require mandate/gate-decision" in item for item in errors)
+    assert any("integration: checks" in item and "policy-gate" in item for item in errors)
 
 
 def test_readiness_rejects_sha_other_than_local_sha(tmp_path: Path):
@@ -446,7 +340,6 @@ def test_readiness_rejects_sha_other_than_local_sha(tmp_path: Path):
         repo,
         role="service",
         expected_labels=_labels("python-backend"),
-        enforcement_profile="github",
         tracker=TRACKER,
         declared_role="service",
         stack_profile="python-backend",

@@ -74,10 +74,7 @@ def test_every_decider_team_is_checked_not_only_blocking_reviewers() -> None:
     roles = {"intent-decider": "intent", "housekeeping-decider": "housekeeping"}
     probs = team_check.check_decider_teams(gh, "o", "r", roles, ["intent-decider", "housekeeping-decider"])
     assert len(probs) == 1 and probs[0].startswith("housekeeping-decider:") and "no members" in probs[0]
-    # mandate: the attestation meets the line, so the team need only exist
-    assert team_check.check_decider_teams(gh, "o", "r", roles, list(roles), "decider-attestation") == []
-    missing = team_check.check_decider_teams(gh, "o", "r", {"intent-decider": "nosuch"}, ["intent-decider"],
-                                             "decider-attestation")
+    missing = team_check.check_decider_teams(gh, "o", "r", {"intent-decider": "nosuch"}, ["intent-decider"])
     assert len(missing) == 1 and "does not exist" in missing[0]
     unbound = team_check.check_decider_teams(gh, "o", "r", {}, ["closure-x"])
     assert len(unbound) == 1 and "delivery_roles" in unbound[0]
@@ -161,6 +158,7 @@ def test_landing_changes_is_a_pull_request_into_integration(tmp_path) -> None:
     assert re.match(work_branch_regex(lock), branch), branch
     assert "git add prayog-skills AGENTS.md" in cmd and "--base develop" in cmd and "<" not in cmd
     assert "git push -u origin " + branch in cmd
+    assert branch == "harness/PIN-7fdf7d0"  # launchpad#140: the contract's harness kind, not chore
 
 
 def test_every_printed_command_names_the_client(monkeypatch, capsys) -> None:
@@ -296,3 +294,75 @@ def test_a_stale_forge_template_names_force_everywhere(tmp_path, capsys, monkeyp
         out = capsys.readouterr().out
         assert "stale  .github/pull_request_template.md" in out
         assert "launchpad apply-forge-templates --meta --apply --force" in out.replace("║", " ").replace("\n", " ")
+
+
+def test_a_governance_refusal_names_the_fix_and_status_stops_on_it(tmp_path, capsys, monkeypatch) -> None:
+    """rc.8 governance: an invalid governance file is a refusal with its fix and a NEXT, never a silent ✗ row."""
+    from launchpad.commands.status import run_status
+
+    monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
+    cfg = tmp_path / "config"
+    cfg.mkdir()
+    (cfg / "programme.yaml").write_text("programme: Shop\norg: acme\n", encoding="utf-8")
+    (cfg / "governance-acme.yaml").write_text(
+        "org: acme\nstack_profiles: {p: p}\nteams: [{name: t}]\n"
+        "repos: {shop-api: {stack: p, teams: [t], task_gate: strict}}\n", encoding="utf-8")
+    assert run_status(repo_name="shop-api", config_dir=cfg, workspace=tmp_path) == 1
+    out = capsys.readouterr()
+    assert "task_gate='strict' is invalid" in out.err and "Fix: use one of: open | verified | reviewed" in out.err
+    assert "NEXT" in out.out and "governance-acme.yaml" in out.out
+
+
+def test_the_interview_asks_autonomy_and_explains_verify(tmp_path, monkeypatch) -> None:
+    """governance.autonomy.interview: ask — the default verify: human is explained, never applied silently."""
+    from io import StringIO
+
+    from launchpad.onboarding.interview import ask_governance
+    from launchpad.v3.contract import load_lock
+
+    lock = load_lock()
+    prompts: list[str] = []
+    out = StringIO()
+    ask_governance(lock, teams=["t"], org="acme", input_fn=lambda p: prompts.append(p) or "", out=out)
+    asked = " ".join(prompts)
+    for act in lock["autonomy"]["acts"]:
+        assert f"  {act}" in asked, f"autonomy act {act} not asked"
+    text = out.getvalue()
+    asked_keys = [k for k, spec in lock["governance"].items() if spec.get("preflight") != "launchpad"]
+    for key in [*asked_keys, "decider_source", "reviewers_extra"]:  # preflight keys are checks, not answers
+        assert f"({key})" in text, f"governance key {key} not asked"
+    assert "EVERY task pull request waits for" in text and "verify: agent" in text
+    assert "Recommended:" in text
+
+
+def test_a_private_repo_on_a_free_org_is_refused_with_the_fix(tmp_path, capsys, monkeypatch) -> None:
+    from launchpad.commands import apply_rulesets
+
+    cfg = tmp_path / "config"
+    cfg.mkdir()
+    (cfg / "programme.yaml").write_text("programme: Shop\norg: acme\nmeta_repo: shop-meta\n", encoding="utf-8")
+    (cfg / "governance-acme.yaml").write_text(
+        "org: acme\nstack_profiles: {p: p}\nteams: [{name: t}]\n"
+        "repos: {shop-api: {stack: p, teams: [t], visibility: private}}\n", encoding="utf-8")
+
+    class _Client:
+        def __init__(self, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def rest(self, method, path, **kw):
+            return {"plan": {"name": "free"}}
+
+    monkeypatch.setenv("GITHUB_TOKEN", "x")
+    monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
+    monkeypatch.setattr(apply_rulesets, "resolve_programme_workspace", lambda **kw: tmp_path)
+    monkeypatch.setattr("launchpad.github_client.GitHubClient", _Client)
+    assert apply_rulesets.run_apply_rulesets(repo_name="shop-api", config_dir=cfg) == 1
+    out = capsys.readouterr()
+    assert "every gate there would be advisory — set visibility: public" in out.err
+    assert "NEXT" in out.out and "launchpad apply-rulesets --repo shop-api" in out.out
