@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,52 @@ def work_branch(lock: dict[str, Any], kind: str, item: str) -> str:
     """`{kind}/{id}` from the contract, with an id that matches its item_id pattern."""
     item = re.sub(r"[^A-Za-z0-9-]", "", item)
     return str(lock["branches"]["work"]).replace("{kind}", kind).replace("{id}", item)
+
+
+def _git(repo_path: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=repo_path, capture_output=True, text=True).stdout
+
+
+def _worktrees(repo_path: Path) -> list[str]:
+    """Registered git worktrees inside the clone, as clone-relative paths (never the clone itself)."""
+    root = Path(repo_path).resolve()
+    found: list[str] = []
+    for line in _git(root, "worktree", "list", "--porcelain").splitlines():
+        if not line.startswith("worktree "):
+            continue
+        wt = Path(line[len("worktree "):]).resolve()
+        if wt != root and wt.is_relative_to(root):
+            found.append(wt.relative_to(root).as_posix())
+    return found
+
+
+def dirty_paths(repo_path: Path) -> list[str]:
+    """Uncommitted paths a person should land — registered git worktrees left out.
+
+    A worktree nested in the clone (e.g. `.worktrees/<name>`) shows up as an
+    untracked directory; committing it would commit another checkout, so it is
+    never listed, never shown and never put into a `git add`."""
+    trees = _worktrees(repo_path)
+
+    def is_tree(path: str) -> bool:
+        path = path.rstrip("/")
+        return any(path == t or path.startswith(t + "/") for t in trees)
+
+    def holds_tree(path: str) -> bool:
+        return path.endswith("/") and any(t.startswith(path) for t in trees)
+
+    paths: set[str] = set()
+    for line in _git(repo_path, "status", "--porcelain").splitlines():
+        path = line[3:].strip()
+        if not path or is_tree(path):
+            continue
+        if holds_tree(path):  # an untracked folder that also holds a worktree: list what else is in it
+            for sub in _git(repo_path, "status", "--porcelain", "--untracked-files=all", "--", path).splitlines():
+                if sub[3:].strip() and not is_tree(sub[3:].strip()):
+                    paths.add(sub[3:].strip())
+            continue
+        paths.add(path)
+    return sorted(paths)
 
 
 def pr_command(repo_path: Path, paths: list[str], *, lock: dict[str, Any], integration: str,

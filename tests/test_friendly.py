@@ -233,3 +233,51 @@ def test_launchpad_code_names_no_prayog_branch() -> None:
             for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
             if re.search(r"\bcontract-v\d\b", line)]
     assert not hits, hits
+
+
+def test_a_reviewers_removal_is_never_silent() -> None:
+    """#139: a regeneration that drops REVIEWERS lines names each one and how to keep it."""
+    from launchpad.v3.reviewers import removal_row, removed_lines
+
+    old = "docs/prd/ @o/pm blocking\ndocs/prd/ @o-bot blocking\n"
+    new = "docs/prd/ @o/pm blocking\n"
+    for apply in (False, True):
+        row = removal_row(removed_lines(old, new), apply=apply)
+        assert "docs/prd/ @o-bot blocking" in row and _has_fix(row), row
+
+
+def test_a_worktree_never_reaches_a_next(tmp_path) -> None:
+    """#139: a nested git worktree is not a change to land — never in a ✗ row, a NEXT or a git add."""
+    import subprocess
+
+    from launchpad.v3.pr_hint import dirty_paths
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "develop")
+    git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
+    git("worktree", "add", "-q", ".worktrees/w", "-b", "w")
+    assert dirty_paths(tmp_path) == []
+
+
+def test_a_stale_forge_template_names_force_everywhere(tmp_path, capsys, monkeypatch) -> None:
+    """#139: the dry run and the apply say what status says — stale, and the --force that fixes it."""
+    from launchpad.commands.apply_forge_templates import run_apply_forge_templates
+
+    monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
+    fixtures = ROOT / "tests" / "fixtures" / "forge_config"
+    cdir = tmp_path / "config"
+    cdir.mkdir()
+    for name in ("programme.yaml", "governance-example-org.yaml"):
+        (cdir / name).write_text((fixtures / name).read_text(encoding="utf-8"), encoding="utf-8")
+    repo = tmp_path / "example-meta"
+    (repo / ".git").mkdir(parents=True)
+    run_apply_forge_templates(meta=True, apply=True, config_dir=cdir, workspace=tmp_path)
+    (repo / ".github" / "pull_request_template.md").write_text("edited\n", encoding="utf-8")
+    for apply in (False, True):
+        capsys.readouterr()
+        run_apply_forge_templates(meta=True, apply=apply, config_dir=cdir, workspace=tmp_path)
+        out = capsys.readouterr().out
+        assert "stale  .github/pull_request_template.md" in out
+        assert "launchpad apply-forge-templates --meta --apply --force" in out.replace("║", " ").replace("\n", " ")

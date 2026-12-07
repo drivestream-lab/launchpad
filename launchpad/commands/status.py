@@ -38,13 +38,7 @@ from packaging.version import InvalidVersion, Version
 
 from launchpad import __version__
 from launchpad import github_ops
-from launchpad.forge.templates.render import (
-    build_render_context,
-    forge_templates_present,
-    get_layout,
-    kit_templates_dir,
-    render_template,
-)
+from launchpad.forge.templates.render import build_render_context, forge_plan, get_layout
 from launchpad.harness.community_skills import community_skill_names
 from launchpad.clients import resolve_programme_workspace
 from launchpad.output import CommandReport
@@ -437,39 +431,18 @@ def _harness_materialized_ok(repo_path: Path, profile_name: str, profile: Any) -
     return all_runtime_skills_present(repo_path, expected, profile.skill_runtimes)
 
 
-def _forge_templates_ok(repo_path: Path, *, is_meta: bool, provider: str = "github") -> bool:
-    if provider != "github":
-        return True
+def _forge_state(repo_path: Path, *, is_meta: bool, gov: Any, prog: Any, provider: str) -> tuple[list[str], list[str]]:
+    """(missing, stale) forge files — the same plan apply-forge-templates prints."""
+    from launchpad.v3.contract import ContractError, load_lock
+    if gov is None or prog is None:
+        missing = [e.dest_rel for e in get_layout(provider, is_meta=is_meta) if not (repo_path / e.dest_rel).is_file()]
+        return missing, []
     try:
-        entries = get_layout(provider, is_meta=is_meta)
-    except (NotImplementedError, ValueError):
-        return True
-    return forge_templates_present(repo_path, entries)
-
-
-def _forge_templates_stale(
-    repo_path: Path,
-    *,
-    is_meta: bool,
-    gov: Any,
-    prog: Any,
-    provider: str = "github",
-) -> bool:
-    """True when on-disk forge templates differ from kit + governance render."""
-    if provider != "github" or not forge_templates_present(
-        repo_path, get_layout(provider, is_meta=is_meta)
-    ):
-        return False
-    context = build_render_context(gov, prog)
-    for entry in get_layout(provider, is_meta=is_meta):
-        dest = repo_path / entry.dest_rel
-        src = kit_templates_dir() / entry.kit_name
-        if not src.is_file() or not dest.is_file():
-            continue
-        expected = render_template(src.read_text(encoding="utf-8"), context)
-        if dest.read_text(encoding="utf-8") != expected:
-            return True
-    return False
+        lock = load_lock(repo_path / "prayog-skills")
+    except ContractError:
+        lock = None
+    plan = forge_plan(repo_path, is_meta=is_meta, provider=provider, context=build_render_context(gov, prog), lock=lock)
+    return [f.rel for f in plan if f.state == "missing"], [f.rel for f in plan if f.state == "stale"]
 
 
 def _print_materialized_skills_check(profile_name: str, repo_path: Path, profile: Any) -> bool:
@@ -766,10 +739,9 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
     else:
         problems.append(("not checked on GitHub (GITHUB_TOKEN not set)",
                          f"add GITHUB_TOKEN to ~/.config/launchpad/env.d/<client>.env, then {lp}doctor"))
-    from launchpad.v3.pr_hint import pr_command
+    from launchpad.v3.pr_hint import dirty_paths, pr_command
     integration = branch_names(lock, gov.policy).get("integration", "develop")
-    dirty = subprocess.run(["git", "status", "--porcelain"], cwd=repo_path, capture_output=True, text=True).stdout
-    paths = sorted({ln[3:].strip() for ln in dirty.splitlines() if ln.strip()})
+    paths = dirty_paths(repo_path)
     if "prayog-skills" in paths:
         paths.remove("prayog-skills")
         checkout = _git_out(repo_path / "prayog-skills", "rev-parse", "HEAD")
@@ -791,7 +763,7 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
         paths = []
     if paths:
         shown = " ".join(paths[:6]) + (" …" if len(paths) > 6 else "")
-        fix = pr_command(repo_path, paths[:6], lock=lock, integration=integration)
+        fix = pr_command(repo_path, paths, lock=lock, integration=integration)
         problems.append((f"uncommitted changes in the clone: {shown} — land them through a pull request "
                          f"({integration} takes pull requests only): {fix}", fix))
     ahead = subprocess.run(["git", "rev-list", "--count", "@{u}..HEAD"], cwd=repo_path, capture_output=True, text=True)
@@ -1022,20 +994,12 @@ def _run_status(
         forge_detail = "gitlab layout not yet supported (planned v0.6)"
         forge_ok = True
     else:
-        is_meta_repo = meta
-        forge_ok = _forge_templates_ok(repo_path, is_meta=is_meta_repo, provider=forge_provider)
-        if forge_ok and gov and prog:
-            forge_stale = _forge_templates_stale(
-                repo_path,
-                is_meta=is_meta_repo,
-                gov=gov,
-                prog=prog,
-                provider=forge_provider,
-            )
-        if not forge_ok:
-            forge_detail = "missing — run apply-forge-templates --apply"
-        elif forge_stale:
-            forge_detail = "stale — run apply-forge-templates --apply --force"
+        missing, stale = _forge_state(repo_path, is_meta=meta, gov=gov, prog=prog, provider=forge_provider)
+        forge_ok, forge_stale = not missing, bool(stale)
+        if missing:
+            forge_detail = f"missing: {', '.join(missing)} — run apply-forge-templates --apply"
+        elif stale:
+            forge_detail = f"stale: {', '.join(stale)} — run apply-forge-templates --apply --force"
         else:
             forge_detail = "present"
 
