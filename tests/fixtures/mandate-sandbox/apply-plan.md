@@ -2,7 +2,7 @@
 
 Recorded this slice. Live apply used `prayog-skills v3.0.0-rc.1` and
 `launchpad v0.5.40-rc.1` (plus pin-name fix `e4c0781`). The kit pin is now
-`v3.0.0-rc.6` / `v0.5.40-rc.6`. Mandate-sandbox is re-applied with rc.6 through launchpad.
+`v3.0.0-rc.7` / `v0.5.40-rc.7`. Mandate-sandbox is re-applied with rc.7 through launchpad.
 
 Repos: `drivestream-lab/mandate-sandbox-meta` (role meta) and
 `drivestream-lab/mandate-sandbox-svc` (role service). App id **5832609**
@@ -25,7 +25,7 @@ Fixes before the run:
 
 Steps (dry-run each Launchpad command, then `--apply`):
 
-1. Pin both repos to `sdd-delivery/v3` at the recorded tag (`v3.0.0-rc.6`).
+1. Pin both repos to `sdd-delivery/v3` at the recorded tag (`v3.0.0-rc.7`).
 2. `init-client` then `apply-harness` (pin, REVIEWERS, CODEOWNERS, folders).
    Commit on a branch in each clone, PR to `develop`, merge. Do not seed
    mandate-verify / deploy under the mandate profile.

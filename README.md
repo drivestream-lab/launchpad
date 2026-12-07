@@ -7,8 +7,8 @@ where **specs are truth**, **agents have a pinned constitution**, and **factory 
 the configured environment** — gitflow, project board, constitution submodules,
 and agent skills. The pinned Prayog contract defines delivery-stage semantics.
 
-**v3 (this branch):** pin prayog-skills **`v3.0.0-rc.6`**. Kit tag
-**`v0.5.40-rc.6`**. Walk: [docs/contract-v3.md](docs/contract-v3.md).
+**v3 (this branch):** pin prayog-skills **`v3.0.0-rc.7`**. Kit tag
+**`v0.5.40-rc.7`**. Walk: [docs/contract-v3.md](docs/contract-v3.md).
 Came from v2: [docs/v2-to-v3.md](docs/v2-to-v3.md).
 
 ---

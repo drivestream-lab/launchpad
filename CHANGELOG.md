@@ -13,6 +13,13 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+## [0.5.40-rc.7] — 2026-12-07
+
+Pre-release on `contract-v3` (not `main`) for v3 programmes only
+(sdd-delivery/v3). Pins prayog-skills **`v3.0.0-rc.7`**; the shipped contract
+lock is synced from that tag. Programmes on v2 stay on launchpad v0.5.38 with
+prayog-skills v0.5.x — `main` and the Latest release are unchanged.
+
 ### Changed — a prayog pin is a tag or a branch
 
 - A bare commit SHA (or a floating `latest`) as the prayog-skills ref is
