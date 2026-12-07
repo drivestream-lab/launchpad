@@ -1,0 +1,7 @@
+# Release notes only: names of our own sandboxes and walk programmes that the
+# release script refuses in notes, on top of tests/programme-terms.txt. One
+# term per line, case-insensitive, whole word. Lines starting with # are comments.
+ramu-kaka
+ramu_kaka
+lemon
+mandate-sandbox
