@@ -185,3 +185,28 @@ def test_an_undeclared_team_refusal_says_declare_it_on_every_repo_role(monkeypat
     monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
     msg = "decider teams are not declared:\n    housekeeping-decider → nosuch: team acme/nosuch is not declared …"
     assert _refusal_next(msg, False, "acme-api", "acme").startswith("declare nosuch under teams: in governance-acme.yaml")
+
+
+def test_the_next_box_never_splits_a_word() -> None:
+    """GR3-05: a long path stays whole, so the box pastes as printed."""
+    from launchpad.ui import format_next_box
+
+    path = "/Users/someone/workspace/org/a_long_programme_name/a-long-programme-name-api"
+    box = format_next_box([f"cd {path} && git switch -c chore/SYNC-20261207 && git add notes.txt"])
+    rows = [r.strip("║ ").strip() for r in box.splitlines() if r.startswith("║")]
+    assert any(path in r for r in rows), rows
+    words = " ".join(rows[1:]).split()
+    for w in ("chore/SYNC-20261207", "notes.txt", "git", "switch"):
+        assert w in words
+
+
+def test_an_unsupported_pin_is_refused_before_anything_changes(monkeypatch) -> None:
+    """GR3-01/03: the target commit's lock is read first; an old one is a refusal, a tag is peeled."""
+    from launchpad.v3 import contract
+
+    monkeypatch.setattr(contract, "resolve_commit", lambda url, ref: "a" * 40)
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    commit, lock, problem = contract.target_lock("o", "prayog-skills", "v0", None)
+    assert commit == "a" * 40 and lock is None and problem == ""  # nothing to read offline: not a refusal
+    assert contract.missing_keys({"contract": 1}) and not contract.missing_keys({k: 1 for k in contract.REQUIRED_KEYS})

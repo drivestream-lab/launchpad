@@ -68,3 +68,15 @@ def render_v3_harness_pin(*, profile: str, role: str, ref: str | None = None) ->
         "  repo: drivestream-lab/prayog-skills\n"
         f"  ref: {pin_ref}\n"
     )
+
+
+def supported_pin() -> str:
+    """The prayog ref whose contract lock this launchpad ships — the only pin it may recommend.
+
+    The pin decision records a release ref and the ref its shipped lock was synced from; until a
+    release syncs the lock from the tag, those differ, and the lock's ref is what this build reads."""
+    try:
+        d = load_pin_decision()
+    except FileNotFoundError:
+        return ""
+    return str(d.get("lock_ref") or d.get("ref") or "").strip()
