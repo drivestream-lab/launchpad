@@ -149,13 +149,17 @@ def test_landing_changes_is_a_pull_request_into_integration(tmp_path) -> None:
     import re
 
     from launchpad.v3.contract import load_lock
-    from launchpad.v3.policies import work_branch_regex
+    from launchpad.v3.policy_eval import classify
     from launchpad.v3.pr_hint import pr_command
 
     lock = load_lock()
     cmd = pr_command(tmp_path, ["prayog-skills", "AGENTS.md"], lock=lock, integration="develop", item="PIN-7fdf7d0")
     branch = re.search(r"git switch -c (\S+)", cmd).group(1)
-    assert re.match(work_branch_regex(lock), branch), branch
+    cfg = {"branches": {"integration": "develop", "release": "main", "feature": lock["branches"]["feature"],
+                        **{k: lock["branches"][k] for k in ("work", "task", "closeout")}},
+           "item_id": lock["item_id"]["pattern"], "task_id": lock["ids"]["artifact"]["TSK"]["format"],
+           "kinds": lock["kinds"]}
+    assert (classify(branch, cfg) or {}).get("type") == "work", branch
     assert "git add prayog-skills AGENTS.md" in cmd and "--base develop" in cmd and "<" not in cmd
     assert "git push -u origin " + branch in cmd
     assert branch == "harness/PIN-7fdf7d0"  # launchpad#140: the contract's harness kind, not chore
@@ -366,3 +370,101 @@ def test_a_private_repo_on_a_free_org_is_refused_with_the_fix(tmp_path, capsys, 
     out = capsys.readouterr()
     assert "every gate there would be advisory — set visibility: public" in out.err
     assert "NEXT" in out.out and "launchpad apply-rulesets --repo shop-api" in out.out
+
+
+def _rulesets_config(tmp_path, bypass: str) -> Path:
+    cfg = tmp_path / "config"
+    cfg.mkdir()
+    (cfg / "programme.yaml").write_text("programme: Shop\norg: acme\nmeta_repo: shop-meta\n", encoding="utf-8")
+    (cfg / "governance-acme.yaml").write_text(
+        "org: acme\nstack_profiles: {p: p}\nteams: [{name: t}]\n"
+        f"repos: {{shop-api: {{stack: p, teams: [t], visibility: public}}}}\nbypass: {bypass}\n", encoding="utf-8")
+    return cfg
+
+
+def test_a_single_user_bypass_is_refused_with_the_fix(tmp_path, capsys, monkeypatch) -> None:
+    """launchpad#140: GitHub repo rulesets cannot exempt one user; the refusal says to use a team."""
+    from launchpad.commands import apply_rulesets
+
+    monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
+    cfg = _rulesets_config(tmp_path, "[{type: user, actor: alice}]")
+    assert apply_rulesets.run_apply_rulesets(repo_name="shop-api", config_dir=cfg, apply=True) == 1
+    out = capsys.readouterr()
+    assert _has_fix(out.err.split("ERROR: ", 1)[1]), out.err
+    assert "put alice in a team" in out.err
+    box = " ".join(out.out.replace("║", " ").split())
+    assert "NEXT" in box and "governance-acme.yaml" in box and "launchpad apply-rulesets" in box
+
+
+def test_an_unresolvable_bypass_team_names_the_fix(tmp_path, capsys, monkeypatch) -> None:
+    from launchpad.commands import apply_rulesets
+
+    class _Client:
+        def __init__(self, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def rest(self, method, path, **kw):
+            raise RuntimeError("404")
+
+    monkeypatch.setenv("GITHUB_TOKEN", "x")
+    monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
+    monkeypatch.setattr("launchpad.github_client.GitHubClient", _Client)
+    cfg = _rulesets_config(tmp_path, "[{type: team, actor: t}]")
+    assert apply_rulesets.run_apply_rulesets(repo_name="shop-api", config_dir=cfg) == 1
+    out = capsys.readouterr()
+    assert "team acme/t not found" in out.err and _has_fix(out.err.split("ERROR: ", 1)[1])
+    assert "NEXT" in out.out
+
+
+def test_apply_rulesets_dry_run_shows_pins_bypass_and_event_policies(tmp_path, capsys, monkeypatch) -> None:
+    from launchpad.commands import apply_rulesets
+
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
+    monkeypatch.setattr(apply_rulesets, "resolve_programme_workspace", lambda **kw: tmp_path)
+    cfg = _rulesets_config(tmp_path, "[]")
+    assert apply_rulesets.run_apply_rulesets(repo_name="shop-api", config_dir=cfg) == 0
+    out = capsys.readouterr().out
+    assert "policy-gate*" in out and "bypass: none" in out and "prayog-policy-check-events" in out
+    assert "launchpad apply-rulesets --repo shop-api --apply" in out.replace("║", " ")
+
+
+def test_every_policy_check_problem_names_its_fix() -> None:
+    """Each problem the evaluator reports says who acts next (the status description and the job summary)."""
+    from launchpad.v3 import policy_eval as pe
+    from test_policy_eval import FEATURE, TASK, cfg_for, facts
+
+    cfg = cfg_for(repo={"task_gate": "code-owner", "wave_signoff": "label"})
+    cases = [facts(TASK, FEATURE, files=[{"filename": ".github/x.yml", "status": "added"}]),
+             facts(FEATURE, "develop", open_findings=["policy-audit: ungated change on feature/x (abc1234)"]),
+             facts("initiative/INIT-SHOP-012-W1", FEATURE), facts("bug/INIT-SHOP-1-TSK-W1-01", "main")]
+    for f in cases:
+        for v in pe.evaluate(cfg, f):
+            if not v.ok:
+                assert v.needs, (v.context, v.why)
+
+
+def test_a_community_pin_failure_exits_1_with_a_next(tmp_path, monkeypatch) -> None:
+    """Honest exit codes: a community submodule that cannot be pinned is a failure, not a ✗ row and exit 0."""
+    from launchpad.harness import community_skills as cs
+
+    class _Spec:
+        submodule_rel, submodule_dir, url, skill = "skills/community/x", "x", "https://example.invalid/x", "x"
+
+    class _Profile:
+        community_skills = [_Spec()]
+        skill_runtimes: list = []
+
+    monkeypatch.setattr(cs, "pin_submodule", lambda *a, **k: False)
+    with pytest.raises(cs.CommunityPinError, match="could not be pinned"):
+        cs.install_community_skills(tmp_path, _Profile(), ["abc"], apply=True)
+    src = (ROOT / "launchpad" / "commands" / "apply_harness.py").read_text(encoding="utf-8")
+    handler = src.split("except CommunityPinError as exc:", 1)[1].split("return 1", 1)[0]
+    assert "print_next_box" in handler and "apply-harness" in handler

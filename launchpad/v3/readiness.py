@@ -10,23 +10,9 @@ import yaml
 from launchpad.v3.contract import load_lock
 from launchpad.v3.folders import artifact_layout
 from launchpad.v3.pin import PIN_CONTRACT, recorded_pin_ref
+from launchpad.v3.policies import BRANCH_CHECKS, EVALUATOR_PATH
 from launchpad.v3.reviewers import ReviewersError, generate_codeowners, parse_reviewers
 from launchpad.v3.ruleset import V2_LABELS, ruleset_payload
-
-GITHUB_VERIFY_MARKERS = (
-    "workflow_dispatch",
-    "github profile",
-)
-FORBIDDEN_VERIFY_MARKERS = (
-    "verify.yml@main",
-)
-DEPLOY_FIELDS = (
-    "commit",
-    "environment",
-    "started-at",
-    "finished-at",
-    "result",
-)
 
 
 def _missing(name: str, errors: list[str]) -> None:
@@ -46,8 +32,6 @@ def check_governed_readiness(
     errors: list[str] = []
     reviewers_path = repo_path / "REVIEWERS"
     codeowners_path = repo_path / ".github" / "CODEOWNERS"
-    verify_path = repo_path / ".github" / "workflows" / "mandate-verify.yml"
-    deploy_path = repo_path / ".github" / "workflows" / "deploy-stub.yml"
     pin_path = repo_path / ".harness-pin.yaml"
     labels_path = repo_path / ".launchpad" / "labels.yaml"
     ruleset_path = repo_path / ".launchpad" / "ruleset.yaml"
@@ -80,26 +64,13 @@ def check_governed_readiness(
         if not (repo_path / rel).is_file():
             _missing(rel, errors)
 
-    if not verify_path.is_file():
-        _missing("mandate-verify caller", errors)
-    else:
-        text = verify_path.read_text(encoding="utf-8")
-        for marker in FORBIDDEN_VERIFY_MARKERS:
-            if marker in text:
-                _missing(f"mandate-verify caller (must not call {marker})", errors)
-                break
-        for marker in GITHUB_VERIFY_MARKERS:
-            if marker not in text:
-                _missing(f"mandate-verify caller ({marker})", errors)
-                break
-
-    if not deploy_path.is_file():
-        _missing("deploy pipeline", errors)
-    else:
-        text = deploy_path.read_text(encoding="utf-8")
-        for field in DEPLOY_FIELDS:
-            if field not in text:
-                _missing(f"deploy pipeline ({field})", errors)
+    lock_ = load_lock(repo_path / "prayog-skills")
+    generated = [lock_["policy_json"]["path"], EVALUATOR_PATH,
+                 *[w["file"] for w in lock_["generated_workflows"].values()],
+                 *[f".github/workflows/{c}.yml" for c in BRANCH_CHECKS]]
+    for rel in generated:
+        if not (repo_path / rel).is_file():
+            _missing(f"generated policy check {rel}", errors)
 
     if not pin_path.is_file():
         _missing("v3 pin", errors)

@@ -44,7 +44,8 @@ _BASE_KEYS = ("apiVersion", "kind", "org", "stack_profiles", "teams", "repos", "
 _BASE_REPO_KEYS = ("stack", "teams", "visibility", "description", "role")
 
 # GitHub ruleset bypass_actors for each contract bypass type (governance bypass, launchpad#140)
-BYPASS_ACTOR_TYPES = {"team": "Team", "integration": "Integration", "org-admin": "OrganizationAdmin", "user": "User"}
+BYPASS_ACTOR_TYPES = {"team": "Team", "repository-role": "RepositoryRole", "integration": "Integration",
+                      "org-admin": "OrganizationAdmin"}
 BYPASS_GITHUB_MODES = {"always": "always", "pull-request": "pull_request"}
 # launchpad mechanics (not delivery rules): the decider source; per repo programme REVIEWERS lines
 DECIDER_SOURCES = ("generated", "app-token")
@@ -445,6 +446,12 @@ def _bypass(lock, key, spec, value, *, where, path, teams, agents=()):
     out: list[dict[str, str]] = []
     for i, entry in enumerate(value):
         w = f"{where}[{i}]"
+        if isinstance(entry, dict) and entry.get("type") == "user":
+            who = entry.get("actor") or "<login>"
+            raise SchemaError(f"{w}: GitHub repository rulesets cannot exempt a single user ({who}) — put {who} in a "
+                              f"team and declare it under bypass: as a team", path=path,
+                              hint=f"put {who} in a team and declare {{type: team, actor: <team>}}, "
+                                   f"or {{type: org-admin}} for org owners")
         if not isinstance(entry, dict) or entry.get("type") not in types or set(entry) - set(fields):
             raise SchemaError(f"{w} must be {{{', '.join(fields)}}}", path=path,
                               hint=f"type: {' | '.join(types)}; mode: {' | '.join(modes)}")
@@ -461,11 +468,11 @@ def _bypass(lock, key, spec, value, *, where, path, teams, agents=()):
         elif not actor:
             raise SchemaError(f"{w}: type {kind} needs an actor", path=path,
                               hint={"team": "name a team from teams:", "integration": "name the GitHub App slug",
-                                    "user": "name the GitHub login"}.get(kind, "name the actor"))
+                                    "repository-role": "name a repository role, e.g. maintain"}.get(kind, "name the actor"))
         if kind == "team" and actor not in teams:
             raise SchemaError(f"{w}: team {actor!r} is not declared under teams:", path=path,
                               hint="declare it under teams: first, or name a declared team")
-        if forbidden and kind in ("integration", "user") and ({actor, f"{actor}[bot]"} & agent_logins):
+        if forbidden and kind == "integration" and ({actor, f"{actor}[bot]"} & agent_logins):
             raise SchemaError(f"{w}: {actor} is an agent identity, and agents never hold bypass "
                               f"(agents.forbidden_rights)", path=path,
                               hint=f"remove {w}; agents merge through the policy checks like everyone else")

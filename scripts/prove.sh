@@ -47,14 +47,14 @@ check() {
 # Slice 0 — bootstrap
 check "scripts/prove.sh is executable" test -x scripts/prove.sh
 
-# Slice 4 — v3 factory: pin, labels, REVIEWERS/CODEOWNERS, folders, verify, deploy, readiness
+# Slice 4 — v3 factory: pin, labels, REVIEWERS/CODEOWNERS, folders, generated policy checks, readiness
 check "scripts/prove_factory.py is executable" test -x scripts/prove_factory.py
 check "v3 factory fixture and ruleset defaults" "$PYTHON" scripts/prove_factory.py
 
 # rc.7 — launchpad reads the delivery model from the pinned contract
 check "shipped contract lock matches the recorded pin" "$PYTHON" scripts/sync_contract_lock.py --check
 check "reviewer teams are checked against GitHub" "$PYTHON" -m pytest -q tests/test_v3_team_check.py tests/test_v3_contract_lock.py
-check "branch policies and rulesets come from the contract" "$PYTHON" -m pytest -q tests/test_v3_policies.py
+check "policy checks, rulesets and event policies come from the contract" "$PYTHON" -m pytest -q tests/test_v3_policies.py tests/test_policy_eval.py
 check "issue forms and board columns come from the contract" "$PYTHON" -m pytest -q tests/test_v3_forms_board.py
 
 # rc.2 slice 1 — v3human recorded config (no Mandate); rc.8 governance from the contract

@@ -112,9 +112,33 @@ def test_v3_seed_writes_governed_files(tmp_path) -> None:
     )
     assert (tmp_path / "REVIEWERS").is_file()
     assert (tmp_path / ".github" / "CODEOWNERS").is_file()
-    assert (tmp_path / ".github" / "workflows" / "mandate-verify.yml").is_file()
-    assert (tmp_path / ".github" / "workflows" / "deploy-stub.yml").is_file()
+    assert not (tmp_path / ".github" / "workflows" / "mandate-verify.yml").exists()
+    assert not (tmp_path / ".github" / "workflows" / "deploy-stub.yml").exists()
     assert (tmp_path / ".harness-pin.yaml").is_file()
+
+
+def test_v3_seed_writes_the_generated_policy_checks(tmp_path, monkeypatch) -> None:
+    import json
+
+    from launchpad.schema.governance import GovernanceSchema
+    from launchpad.v3.contract import load_lock
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    gov = GovernanceSchema({"org": "drivestream-lab", "stack_profiles": {"python-backend": "p"},
+                            "teams": [{"name": "v3live-owners", "members": ["owner"]}]}, lock=load_lock())
+    roles = {d: "v3live-owners" for d in ("intent-decider", "design-decider", "release-decider", "housekeeping-decider")}
+    kwargs = dict(delivery_contract="sdd-delivery/v3", profile_name="python-backend", role="service",
+                  labels=_profile_labels("python-backend"), org="drivestream-lab", delivery_roles=roles,
+                  known_teams={"v3live-owners"}, governance=gov)
+    _seed_v3_governed(tmp_path, apply=False, **kwargs)
+    assert not (tmp_path / ".github" / "workflows" / "policy.yml").exists()  # the dry run writes nothing
+    _seed_v3_governed(tmp_path, apply=True, **kwargs)
+    for rel in (".github/workflows/policy.yml", ".github/workflows/policy-trigger.yml",
+                ".github/workflows/policy-audit.yml", ".github/workflows/policy-branch-name.yml",
+                ".github/workflows/policy-merge-source.yml", ".github/prayog/policy_eval.py"):
+        assert (tmp_path / rel).is_file(), rel
+    cfg = json.loads((tmp_path / ".github" / "prayog" / "policy.json").read_text(encoding="utf-8"))
+    assert cfg["gates"]["integrate"]["deciders"] == ["owner"]  # declared members without a token
 
 
 def test_v3_seed_skipped_for_v2_contract(tmp_path) -> None:

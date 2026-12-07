@@ -227,13 +227,14 @@ class GitHubForgeProvider:
         return gh.list_labels(self.client, org, repo)
 
     def ensure_merge_commit_only(
-        self, org: str, repo: str, *, dry_run: bool | None = None
+        self, org: str, repo: str, *, delete_branch_on_merge: bool = False, dry_run: bool | None = None
     ) -> None:
         dr = self._effective_dry_run(dry_run)
         if dr:
-            print(f"  [dry-run] merge-commit-only: {org}/{repo}")
+            print(f"  [dry-run] merge-commit-only{', delete branch on merge' if delete_branch_on_merge else ''}: "
+                  f"{org}/{repo}")
             return
-        gh.ensure_merge_commit_only(self.client, org, repo)
+        gh.ensure_merge_commit_only(self.client, org, repo, delete_branch_on_merge=delete_branch_on_merge)
 
     def ensure_ruleset(
         self,

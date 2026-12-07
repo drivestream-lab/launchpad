@@ -556,18 +556,15 @@ def list_labels(client: GitHubClient, org: str, repo: str) -> list[str]:
     return names
 
 
-def ensure_merge_commit_only(client: GitHubClient, org: str, repo: str) -> None:
+def ensure_merge_commit_only(client: GitHubClient, org: str, repo: str, *,
+                             delete_branch_on_merge: bool = False) -> None:
+    """Merge commits only; delete the head branch on merge when the contract says so (branches.delete_on_merge)."""
     print(f"  Merge method: {org}/{repo} merge-commit-only")
-    client.rest(
-        "PATCH",
-        f"/repos/{org}/{repo}",
-        json_body={
-            "allow_merge_commit": True,
-            "allow_squash_merge": False,
-            "allow_rebase_merge": False,
-        },
-    )
-    print(f"  ✔  merge-commit-only: {org}/{repo}")
+    body = {"allow_merge_commit": True, "allow_squash_merge": False, "allow_rebase_merge": False}
+    if delete_branch_on_merge:
+        body["delete_branch_on_merge"] = True
+    client.rest("PATCH", f"/repos/{org}/{repo}", json_body=body)
+    print(f"  ✔  merge-commit-only{' + delete branch on merge' if delete_branch_on_merge else ''}: {org}/{repo}")
 
 
 def delete_ruleset_named(client: GitHubClient, org: str, repo: str, name: str) -> bool:

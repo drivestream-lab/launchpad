@@ -644,141 +644,173 @@
   },
   "artifacts": {
     "outline": {
+      "role": "meta",
       "path": "docs/outline/{id}.md",
       "lifecycle": "walk-time",
       "drop-at": "promote"
     },
     "prd": {
+      "role": "meta",
       "path": "docs/prd/{id}.md",
       "lifecycle": "walk-time",
-      "drop-at": "closure"
+      "drop-at": "closure",
+      "supersedes-field": "supersedes",
+      "superseded-drop-at": "prd"
     },
     "prd-candidate": {
+      "role": "meta",
       "path": "docs/prd/{id}/{n}.md",
       "lifecycle": "walk-time",
-      "drop-at": "promote"
+      "drop-at": "promote",
+      "n-max": 4
     },
     "readiness-report": {
+      "role": "meta",
       "path": "docs/readiness/{id}/report.md",
       "lifecycle": "walk-time",
       "drop-at": "prd"
     },
     "question-log": {
+      "role": "meta",
       "path": "docs/readiness/{id}/questions.md",
       "lifecycle": "walk-time",
       "drop-at": "prd"
     },
     "grounding-report": {
+      "role": "service",
       "path": "docs/grounding/{id}/report.md",
       "lifecycle": "walk-time",
       "drop-at": "spec"
     },
     "grounding-questions": {
+      "role": "service",
       "path": "docs/grounding/{id}/questions.md",
       "lifecycle": "walk-time",
       "drop-at": "spec"
     },
     "grounding-prd": {
+      "role": "service",
       "path": "docs/grounding/{id}/prd.md",
       "lifecycle": "walk-time",
       "drop-at": "spec"
     },
     "finding": {
+      "role": "meta",
       "path": "docs/spike/{id}.md",
       "lifecycle": "walk-time",
       "drop-at": "closure"
     },
     "spec-questions": {
+      "role": "service",
       "path": "docs/spec/{id}/questions.md",
       "lifecycle": "walk-time",
       "drop-at": "spec"
     },
     "spec-review": {
+      "role": "service",
       "path": "docs/spec/{id}/review.md",
       "lifecycle": "walk-time",
       "drop-at": "spec"
     },
     "adr": {
+      "role": "service",
       "path": "{adr_dir}/adr-{nnnn}-{slug}.md",
       "lifecycle": "keep-on-integration",
       "drop-at": null
     },
     "test-cases": {
+      "role": "service",
       "path": "docs/spec/{id}/test-cases.md",
       "lifecycle": "walk-time",
       "drop-at": "integrate"
     },
     "spec": {
+      "role": "service",
       "path": "docs/spec/{id}/spec.md",
       "lifecycle": "walk-time",
       "drop-at": "integrate"
     },
     "work-manifest": {
+      "role": "service",
       "path": "docs/spec/{id}/manifest.yaml",
       "lifecycle": "walk-time",
       "drop-at": "integrate"
     },
     "migration-plan": {
+      "role": "service",
       "path": "docs/migration/{id}.md",
       "lifecycle": "walk-time",
       "drop-at": "integrate"
     },
     "tests": {
+      "role": "service",
       "path": "tests/acceptance/{id}/",
       "lifecycle": "walk-time",
-      "drop-at": "integrate"
+      "drop-at": "integrate",
+      "fold-into": "domain-tests"
     },
     "domain-tests": {
+      "role": "service",
       "path": "tests/acceptance/{area}/",
       "lifecycle": "keep-on-integration",
       "drop-at": null
     },
     "learning-log": {
+      "role": "any",
       "path": "docs/records/{id}/learnings.yaml",
       "lifecycle": "walk-time",
       "drop-at": "harvest"
     },
     "quarantine": {
+      "role": "service",
       "path": "tests/quarantine.yaml",
       "lifecycle": "keep-on-integration",
       "drop-at": null
     },
     "task-record": {
+      "role": "service",
       "path": "docs/spec/{id}/tasks/{task}.md",
       "lifecycle": "walk-time",
       "drop-at": "integrate"
     },
     "closeout": {
+      "role": "service",
       "path": "docs/spec/{id}/closeout/W{wave}.md",
       "lifecycle": "walk-time",
       "drop-at": "integrate"
     },
     "intake": {
+      "role": "meta",
       "path": "github-issue",
       "lifecycle": "evidence-off-tree",
       "drop-at": null
     },
     "code-change": {
+      "role": "service",
       "path": "pull-request",
       "lifecycle": "evidence-off-tree",
       "drop-at": null
     },
     "evidence": {
+      "role": "service",
       "path": "mandate-verify-bundle",
       "lifecycle": "evidence-off-tree",
       "drop-at": null
     },
     "deployment": {
+      "role": "service",
       "path": "github-deployment",
       "lifecycle": "evidence-off-tree",
       "drop-at": null
     },
     "incident": {
+      "role": "service",
       "path": "docs/incident/{id}.md",
       "lifecycle": "keep-on-integration",
       "drop-at": null
     },
     "decision": {
+      "role": "any",
       "path": "pull-request",
       "lifecycle": "evidence-off-tree",
       "drop-at": null
@@ -1870,7 +1902,7 @@
     },
     "bypass": {
       "scope": "programme",
-      "shape": "[{actor, type: team|user|integration|org-admin, mode: always|pull-request}]",
+      "shape": "[{actor, type: team|repository-role|integration|org-admin, mode: always|pull-request}]",
       "default": []
     },
     "repo_visibility": {
@@ -2604,13 +2636,18 @@
     "path": ".github/prayog/policy.json",
     "read_at": "base-ref",
     "shape": {
+      "org": "the programme org",
       "task_gate": "a task_gates level",
       "independent": "governance verify_independent",
       "wave_signoff": "a wave_signoff option",
       "verified_label": "task/verified",
       "guarded_paths": "[{path, deciders: [login]}]",
       "owners": "[{path, deciders: [login]}] \u2014 the code-owner map, from github.reviewers",
-      "gates": "{<gate>: {decider_team: slug, deciders: [login], attesters: [login]}}"
+      "gates": "{<gate>: {decider_team: slug, deciders: [login], attesters: [login]}}",
+      "agents": "[login] \u2014 governance agents (any other identity is a person)",
+      "autonomy": "{sign|review|verify|accept: {<gate>|<kind>|*: human|agent}} \u2014 governance autonomy (sign: {<gate>: {<kind>|*: \u2026}})",
+      "verifiers": "[login] \u2014 the verifiers team, or absent",
+      "kind_flows": "{<kind>: {flow, integrate_decider}} \u2014 governance overrides of kind_flows"
     }
   },
   "decision_kinds_lanes": {

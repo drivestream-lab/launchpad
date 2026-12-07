@@ -373,8 +373,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--include-seeded-workflows",
         action="store_true",
         help=(
-            "Also remove kit-seeded workflow files (ci, policy-branch-name, "
-            "and policy-merge-source)"
+            "Also remove kit-seeded workflow files (ci and the generated policy "
+            "workflows)"
         ),
     )
     p.add_argument("--config-dir", default="", help="Override config/ dir (default: derived from clients.yaml)")

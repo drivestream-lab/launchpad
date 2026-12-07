@@ -1,58 +1,274 @@
-"""Branch policies and rulesets come from the pinned contract (rc.7 L4-L6)."""
+"""Generated policy checks come from the pinned contract and governance (#125-#130, #140)."""
 
 from __future__ import annotations
 
-import subprocess
+import json
 
 import pytest
+import yaml
 
+from launchpad.schema import SchemaError
+from launchpad.schema.governance import GovernanceSchema
 from launchpad.v3.contract import load_lock
-from launchpad.v3.policies import branch_names, render_branch_name_policy, render_merge_source_policy, work_branch_regex
-from launchpad.v3.ruleset import ruleset_payload
+from launchpad.v3.policies import (
+    EVALUATOR, EVENT_POLICY_ALLOW, EVENT_POLICY_REST, GITHUB_ACTIONS_APP_ID, actions_event_policies, branch_names,
+    decider_drift, drift, ensure_event_policies, event_policy_problems, generated_files, harness_pr_approval,
+    policy_config, pr_needs, standing_branches,
+)
+from launchpad.v3.reviewers import render_reviewers
+from launchpad.v3.ruleset import BypassError, github_rulesets, resolve_bypass, ruleset_drift, ruleset_payload
 
 LOCK = load_lock()
+ROLES = {"intent-decider": "shop-pm", "design-decider": "shop-arch", "release-decider": "shop-rel",
+         "housekeeping-decider": "shop-ops"}
+MEMBERS = {"shop-pm": ["pat"], "shop-arch": ["ana", "raj"], "shop-rel": ["rel"], "shop-ops": ["ops"],
+           "shop-qa": ["quinn"]}
 
 
-def _bash_match(regex: str, head: str) -> bool:
-    return subprocess.run(["bash", "-c", f'[[ "$0" =~ {regex} ]]', head]).returncode == 0
+def _gov(extra: dict | None = None, repo: dict | None = None) -> GovernanceSchema:
+    raw = {
+        "org": "acme",
+        "stack_profiles": {"meta-pm": "m", "python-backend": "p"},
+        "teams": [{"name": t, "members": m} for t, m in MEMBERS.items()],
+        "repos": {
+            "shop-meta": {"stack": "meta-pm", "role": "meta", "teams": ["shop-pm"]},
+            "shop-api": {"stack": "python-backend", "role": "service", "teams": ["shop-arch"], **(repo or {})},
+        },
+        **(extra or {}),
+    }
+    return GovernanceSchema(raw, lock=LOCK)
 
 
-@pytest.mark.parametrize("head, ok", [
-    ("initiative/INIT-ORANGE-023", True),
-    ("initiative/INIT-ORANGE-023-season-watch", True),
-    ("bug/checkout-v2", True),
-    ("spike/INIT-HK-001", True),
-    ("feature/INIT-ORANGE-023", False),
-    ("initiative/x", False),
-    ("develop", False),
-])
-def test_work_branches_follow_the_contract(head: str, ok: bool) -> None:
-    assert _bash_match(work_branch_regex(LOCK), head) is ok
+def _config(gov: GovernanceSchema, repo: str = "shop-api", role: str = "service") -> dict:
+    text = render_reviewers(LOCK, role, org="acme", delivery_roles=ROLES)
+    return policy_config(LOCK, gov, repo, repo_role=role, delivery_roles=ROLES, reviewers_text=text,
+                         members=lambda t: MEMBERS.get(t, []))
 
 
 def test_programme_names_its_branches() -> None:
-    from launchpad.v3.policies import standing_branches
-
     assert branch_names(LOCK, {}) == {"integration": "develop", "feature": "feature/{id}", "release": "main"}
     names = branch_names(LOCK, {"integration_branch": "integration", "default_branch": "trunk"})
     assert names == {"integration": "integration", "feature": "feature/{id}", "release": "trunk"}
     assert standing_branches(LOCK, {}) == {"integration": "develop", "release": "main"}
-    policy = render_branch_name_policy(LOCK, names)
-    assert "branches: [integration]" in policy and "integration|trunk)" in policy
-    merge = render_merge_source_policy(LOCK, names)
-    assert "branches: [trunk]" in merge and "integration) echo" in merge
-    for kind in LOCK["kinds"]:
-        assert kind in policy
 
 
-def test_rulesets_come_from_the_contract() -> None:
-    common = LOCK["rulesets"]["common"]
+def test_policy_json_has_the_contract_shape() -> None:
+    gov = _gov({"agents": [{"login": "shop-bot", "type": "machine-user", "model": "m1"}],
+                "autonomy": {"sign": {"integrate": {"*": "agent"}}}, "verifiers": "shop-qa"},
+               repo={"task_gate": "code-owner", "wave_signoff": "label"})
+    cfg = _config(gov)
+    for key in LOCK["policy_json"]["shape"]:
+        assert key in cfg, key
+    assert cfg["task_gate"] == "code-owner" and cfg["task_gate_needs"] == ["verified", "code-owner-approval"]
+    assert cfg["wave_signoff"] == "label" and cfg["independent"] is True
+    assert cfg["gates"]["integrate"]["decider_team"] == "shop-rel" and cfg["gates"]["integrate"]["deciders"] == ["rel"]
+    assert cfg["gates"]["integrate"]["attesters"] == ["shop-bot"]
+    assert cfg["gates"]["spec"]["attesters"] == []  # autonomy default: people sign
+    assert "prd" not in cfg["gates"] and "harness" in cfg["gates"]  # meta gate not on a service repo
+    assert cfg["guarded_paths"] == [{"path": ".github/", "decider_team": "shop-rel", "deciders": ["rel"]}]
+    assert {"path": "docs/spec/", "decider_team": "shop-arch", "deciders": ["ana", "raj"]} in cfg["owners"]
+    assert cfg["verifiers"] == ["quinn"] and cfg["agents"] == ["shop-bot"]
+    assert cfg["role_checks"]["feature"] == ["policy-gate", "policy-review"]
+    assert "policy-audit" in cfg["role_checks"]["integration"]
+    assert cfg["kind_gates"]["harness"] == ["harness"]
+    assert cfg["decider_source"] == {"type": "generated"}
+    assert cfg["org"] == "acme"
+    assert cfg["autonomy"]["sign"]["integrate"]["*"] == "agent" and cfg["autonomy"]["sign"]["spec"]["*"] == "human"
+    assert set(cfg["autonomy"]) == set(LOCK["autonomy"]["acts"]) and cfg["autonomy"]["review"]["*"] == "agent"
+    assert cfg["kind_flows"]["bug"] == {"flow": "shortcut-if-single-task", "integrate_decider": "release-decider"}
+    assert cfg["kind_flows"]["spike"] == {"flow": "none"}
+    assert "verifiers" not in _config(_gov())  # absent without a verifier team
+
+
+def test_integrate_decider_per_kind_comes_from_governance() -> None:
+    gov = _gov({"kind_flows": {"chore": {"integrate_decider": "housekeeping-decider"}}})
+    cfg = _config(gov)
+    assert cfg["gates"]["integrate"]["kinds"]["chore"] == {"decider_team": "shop-ops", "deciders": ["ops"]}
+
+
+def test_generated_workflows_follow_the_contract() -> None:
+    gov = _gov()
+    files = generated_files(LOCK, gov, _config(gov))
+    assert files[".github/prayog/policy_eval.py"] == EVALUATOR.read_text(encoding="utf-8")
+    assert json.loads(files[".github/prayog/policy.json"])["repo"] == "shop-api"
+    policy = yaml.safe_load(files[".github/workflows/policy.yml"])
+    on = policy[True]  # YAML 1.1 reads `on` as true
+    gen = LOCK["generated_workflows"]["policy"]
+    assert set(on) == set(gen["triggers"]) and "pull_request" not in on and "pull_request_review" not in on
+    assert on["pull_request_target"]["types"] == gen["triggers"]["pull_request_target"]
+    assert on["workflow_run"]["workflows"] == ["policy-trigger"]
+    assert policy["permissions"] == gen["permissions"]
+    steps = policy["jobs"]["evaluate"]["steps"]
+    assert steps[0]["with"]["ref"] == "${{ github.sha }}"  # the evaluator, never the PR head
+    assert steps[0]["with"]["sparse-checkout"] == ".github/prayog"
+    assert "evaluate" in steps[1]["run"]
+    trigger = yaml.safe_load(files[".github/workflows/policy-trigger.yml"])
+    assert trigger["permissions"] == {} and list(trigger[True]) == ["pull_request_review"]
+    audit = yaml.safe_load(files[".github/workflows/policy-audit.yml"])
+    assert audit[True]["push"]["branches"] == ["develop", "feature/**"]
+    for check, roles in (("policy-branch-name", ["develop", "feature/**"]),
+                         ("policy-merge-source", ["develop", "feature/**", "main"])):
+        wf = yaml.safe_load(files[f".github/workflows/{check}.yml"])
+        assert wf[True]["pull_request"]["branches"] == roles
+        assert list(wf["jobs"]) == [check]
+        assert wf["jobs"][check]["steps"][0]["with"]["ref"] == "${{ github.event.pull_request.base.sha }}"
+
+
+def test_app_token_secret_reaches_the_workflow() -> None:
+    gov = _gov({"decider_source": {"type": "app-token", "secret": "POLICY_APP_TOKEN"}})
+    files = generated_files(LOCK, gov, _config(gov))
+    assert "secrets.POLICY_APP_TOKEN" in files[".github/workflows/policy.yml"]
+    assert json.loads(files[".github/prayog/policy.json"])["decider_source"]["secret"] == "POLICY_APP_TOKEN"
+
+
+def test_drift_names_each_file(tmp_path) -> None:
+    gov = _gov()
+    files = generated_files(LOCK, gov, _config(gov))
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    assert drift(tmp_path, files) == []
+    (tmp_path / ".github/workflows/policy.yml").write_text("name: policy\n", encoding="utf-8")
+    (tmp_path / ".github/workflows/policy-trigger.yml").unlink()
+    assert drift(tmp_path, files) == [".github/workflows/policy.yml (differs)",
+                                      ".github/workflows/policy-trigger.yml (missing)"]
+
+
+def test_decider_drift_against_the_team() -> None:
+    cfg = _config(_gov())
+    live = json.loads(json.dumps(cfg))
+    live["gates"]["integrate"]["deciders"] = ["rel", "sam"]
+    assert decider_drift(cfg, cfg) == []
+    assert decider_drift(cfg, live) == ["gates.integrate: +sam"]
+
+
+def test_rulesets_pin_contract_checks_and_add_governance_checks() -> None:
+    bodies = github_rulesets(branch_names(LOCK, {}), lock=LOCK, extra_checks={"integration": ["pytest"]})
+    by_name = {b["name"]: b for b in bodies}
+    integration = by_name["sdd-governed-integration"]
+    checks = {c["context"]: c.get("integration_id") for r in integration["rules"]
+              if r["type"] == "required_status_checks" for c in r["parameters"]["required_status_checks"]}
+    assert checks["policy-review"] == checks["policy-gate"] == GITHUB_ACTIONS_APP_ID
+    assert checks["pytest"] is None  # the programme's CI posts it
+    assert integration["bypass_actors"] == []
+    feature = by_name["sdd-governed-feature"]
+    assert feature["conditions"]["ref_name"]["include"] == ["refs/heads/feature/*"]
+    assert not any(r["type"] == "deletion" for r in feature["rules"])  # feature branches are deleted on merge
     for role, spec in LOCK["rulesets"]["roles"].items():
         payload = ruleset_payload(role)
-        assert payload["required_approvals"] == common["required_approvals"]
-        assert payload["require_code_owner_reviews"] is common["require_code_owner_reviews"]
         assert payload["required_status_checks"] == spec["checks"]
-        assert payload["require_up_to_date"] is bool(spec.get("require_up_to_date"))
-        assert payload["allowed_merge_methods"] == ["merge"] and payload["merge_method"] == "merge-commit-only"
+        assert "mandate/gate-decision" not in payload["required_status_checks"]
     with pytest.raises(ValueError, match="unknown branch role"):
         ruleset_payload("gitlab")
+
+
+class _Rest:
+    def __init__(self, data: dict) -> None:
+        self.data, self.calls = data, []
+
+    def rest(self, method, path, **kwargs):
+        self.calls.append((method, path, kwargs.get("json_body")))
+        if method != "GET":
+            return {}
+        if path not in self.data:
+            raise RuntimeError(404)
+        return self.data[path]
+
+
+def test_bypass_resolves_actor_ids_and_refuses_a_user() -> None:
+    gov = _gov({"bypass": [{"type": "team", "actor": "shop-ops"}, {"type": "org-admin", "mode": "pull-request"},
+                           {"type": "integration", "actor": "release-app"}]})
+    rest = _Rest({"/orgs/acme/teams/shop-ops": {"id": 77}, "/apps/release-app": {"id": 9}})
+    assert resolve_bypass(rest, "acme", gov.bypass) == [
+        {"actor_id": 77, "actor_type": "Team", "bypass_mode": "always"},
+        {"actor_id": 1, "actor_type": "OrganizationAdmin", "bypass_mode": "pull_request"},
+        {"actor_id": 9, "actor_type": "Integration", "bypass_mode": "always"}]
+    with pytest.raises(SchemaError, match="cannot exempt a single user"):
+        _gov({"bypass": [{"type": "user", "actor": "alice"}]})
+    assert resolve_bypass(rest, "acme", _gov({"bypass": [{"type": "repository-role", "actor": "maintain"}]}).bypass) \
+        == [{"actor_id": 2, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
+    with pytest.raises(BypassError, match="not found .* — install the App"):
+        resolve_bypass(rest, "acme", _gov({"bypass": [{"type": "integration", "actor": "nope"}]}).bypass)
+
+
+def test_ruleset_drift_flags_undeclared_bypass_and_unpinned_checks() -> None:
+    want = github_rulesets({"integration": "develop"}, lock=LOCK)[0]
+    live = json.loads(json.dumps(want))
+    assert ruleset_drift(live, want) == []
+    live["bypass_actors"] = [{"actor_type": "Integration", "actor_id": 5, "bypass_mode": "always"}]
+    rule = next(r for r in live["rules"] if r["type"] == "required_status_checks")
+    for c in rule["parameters"]["required_status_checks"]:
+        c.pop("integration_id", None)
+    gaps = ruleset_drift(live, want)
+    assert any("undeclared bypass actors: Integration 5" in g for g in gaps)
+    assert any("does not pin" in g and "policy-gate" in g for g in gaps)
+
+
+def test_actions_event_policies_are_idempotent_by_name() -> None:
+    want = actions_event_policies(LOCK)
+    assert [p["name"] for p in want] == [EVENT_POLICY_ALLOW, EVENT_POLICY_REST]
+    allow = want[0]["rules"][0]["parameters"]["allowed_events"]
+    assert allow == ["pull_request_target", "issue_comment", "workflow_run"]
+    rest_events = want[1]["rules"][0]["parameters"]["allowed_events"]
+    assert "pull_request_target" not in rest_events and "workflow_call" in rest_events
+    assert want[1]["conditions"]["workflow_path"]["exclude"] == [".github/workflows/policy.yml"]
+    rest = _Rest({"/repos/acme/shop-api/actions/policies": {"total_count": 0, "policies": []}})
+    assert ensure_event_policies(rest, "acme", "shop-api", LOCK)[0].startswith("created")
+    assert [c[0] for c in rest.calls].count("POST") == 2
+    live = [{**want[0], "id": 1}, {**want[1], "id": 2, "enforcement": "evaluate"}]
+    rest = _Rest({"/repos/acme/shop-api/actions/policies": {"total_count": 2, "policies": live}})
+    assert ensure_event_policies(rest, "acme", "shop-api", LOCK) == [
+        f"Actions event policy {EVENT_POLICY_ALLOW} unchanged", f"updated Actions event policy {EVENT_POLICY_REST}"]
+    assert ("PUT", "/repos/acme/shop-api/actions/policies/2", want[1]) in rest.calls
+    assert event_policy_problems(live[:1], want) == [f"Actions event policy {EVENT_POLICY_REST} is missing"]
+
+
+def test_status_says_what_each_pull_request_needs() -> None:
+    gov = _gov({"agents": [{"login": "shop-bot", "type": "machine-user", "model": "m1"}],
+                "autonomy": {"sign": {"integrate": {"*": "agent"}}}},
+               repo={"task_gate": "reviewed", "wave_signoff": "label", "required_checks": {"integration": ["pytest"]}})
+    rows = pr_needs(LOCK, gov, "shop-api", "service", ROLES)
+    task = next(r for r in rows if r.startswith("task PR"))
+    assert "task/verified" in task and "approval on the head by a non-author" in task
+    assert any(r.startswith("closeout PR") and "wave/accepted" in r for r in rows)
+    integrate = next(r for r in rows if r.startswith("integrate PR"))
+    assert "feature/{id} → develop" in integrate and "shop-rel" in integrate and "shop-bot" in integrate
+    assert "up to date with develop" in integrate and "pytest" in integrate and "policy-audit" in integrate
+    assert any(r.startswith("harness PR") and "shop-ops" in r for r in rows)
+    assert rows[-1].startswith("every PR") and "shop-rel" in rows[-1]
+    meta = pr_needs(LOCK, gov, "shop-meta", "meta", ROLES)
+    assert not any(r.startswith("task PR") for r in meta) and any(r.startswith("prd PR") for r in meta)
+
+
+def test_harness_pin_pr_names_who_approves() -> None:
+    gov = _gov()
+    note = harness_pr_approval(LOCK, gov, ROLES, ["prayog-skills", "AGENTS.md"])
+    assert note == "then policy-gate (harness) needs a shop-ops (housekeeping-decider) approval on the head"
+    note = harness_pr_approval(LOCK, gov, ROLES, ["prayog-skills", ".github/workflows/policy.yml"])
+    assert note.endswith("and a shop-rel approval (it changes .github/)")
+
+
+def test_status_policy_section_reports_drift_with_the_fix(tmp_path, capsys, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from launchpad.commands.status import _print_policy_checks
+
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
+    gov = _gov()
+    repo = tmp_path / "shop-api"
+    for rel, text in generated_files(LOCK, gov, _config(gov)).items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(text, encoding="utf-8")
+    h = SimpleNamespace(delivery_roles=ROLES)
+    assert _print_policy_checks(repo, "acme", "shop-api", gov, h, "--repo shop-api") == ""
+    out = capsys.readouterr().out
+    assert "task PR (" in out and "integrate PR (" in out and "not checked on GitHub" in out
+    cfg = json.loads((repo / ".github/prayog/policy.json").read_text(encoding="utf-8"))
+    cfg["gates"]["integrate"]["deciders"] = ["rel", "gone"]
+    (repo / ".github/prayog/policy.json").write_text(json.dumps(cfg), encoding="utf-8")
+    fix = _print_policy_checks(repo, "acme", "shop-api", gov, h, "--repo shop-api")
+    assert fix == "launchpad apply-harness --repo shop-api --apply"
+    out = capsys.readouterr().out
+    assert "policy.json deciders differ" in out and "gates.integrate: -gone" in out
