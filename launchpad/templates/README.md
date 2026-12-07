@@ -1,126 +1,43 @@
 # Templates (launchpad kit)
 
-Reference files seeded by factory commands into each repo clone.
+What the factory commands write into a repo clone. The files in this folder
+are the kit templates; the rest is generated from the pinned contract and the
+programme's governance. Nothing here restates a delivery rule: the contract
+lock owns those.
 
-**SSOT:** launchpad kit `templates/` (installed with pipx / editable install).
-Optional tenant overrides: `<meta>/config/templates/` (for custom CODEOWNERS files).
+## `apply-harness`
 
----
+| Writes | From |
+|---|---|
+| `.cursor/rules/` (submodule) | the stack's `constitution` in `harness-<org>.yaml` |
+| `prayog-skills/` (submodule) and community skill submodules under `.harness/community/` | `skills[].ref` and `community_skills` |
+| `.harness/skills/`, `.agents/skills/`, `.claude/skills/` | links to the pinned skills (gitignored; every machine re-runs `apply-harness`) |
+| `.harness-pin.yaml` | generated from the harness profile (written once) |
+| `REVIEWERS`, `.github/CODEOWNERS` | the contract's REVIEWERS lines for the repo role, then the repo's `reviewers_extra` |
+| `.launchpad/labels.yaml`, `.launchpad/ruleset.yaml` | the contract's labels and rulesets |
+| artifact folders (`docs/…`) | the contract's repo layout for the role |
+| `.github/workflows/policy*.yml`, `.github/prayog/policy.json`, `.github/prayog/policy_eval.py` | the generated policy checks (contract + governance) |
+| `.github/workflows/ci.yml` | `github/workflows/ci.yml`, a placeholder job named `ci`; skipped if the file exists |
+| `AGENTS.md` (managed block) | `AGENTS.md` (app) or `AGENTS.meta.md` (meta) |
+| `CLAUDE.md` | written once, never overwritten |
+| `.gitignore` (managed block) | `gitignore.harness` |
 
-## Seeded by `apply-harness`
+`status` reports drift in every generated file; `apply-harness` rewrites it.
+The seeded `ci.yml` runs on pull requests to `develop` and `main` only: a
+`push: feature/**` trigger would run CI twice per change. A programme's own
+`ci.yml` is never overwritten; `/setup-required-checks` (prayog) wires it to the
+check names governance requires.
 
-| Artifact | Source | Destination |
-|----------|--------|-------------|
-| CODEOWNERS | Layout family from `owners.layout` (or legacy/custom `codeowners_template`) | `.github/CODEOWNERS` |
-| Harness pin | **Generated** from harness profile (constitution + skills) | `.harness-pin.yaml` |
-| AGENTS.md | `AGENTS.md` / `AGENTS.meta.md` | `AGENTS.md` |
-| Gitignore (harness) | `gitignore.harness` | `.gitignore` (append or upgrade symlink patterns) |
-| Delivery workflows | `github/workflows/*.yml` when `delivery_contract` is set | `.github/workflows/` (app repos only; skip if file exists) |
-| Constitution | rules repo URL from harness profile | `.cursor/rules/` submodule |
-| Skills | skill repos from harness profile | `.harness/skills/` hub + runtime symlinks |
+## `apply-forge-templates`
 
-Substitutes `example-org` → actual GitHub org from `governance-<org>.yaml` in CODEOWNERS.
-Substitutes owning team from `owners.team` (or migration defaults for known stacks).
+| Writes | From |
+|---|---|
+| `.github/ISSUE_TEMPLATE/*.yml` (one form per contract kind) | the contract's kinds, rendered with governance (org, meta repo, board, repo list) |
+| `.github/ISSUE_TEMPLATE/config.yml` | `issues/config.yml` (meta) or `issues/config.app.yml` (app) |
+| `.github/pull_request_template.md` | `pull_request_template.md` |
 
----
+A changed governance repo list makes the forms stale; `status` says so and
+`apply-forge-templates --apply --force` rewrites them.
 
-## Seeded by `apply-forge-templates`
-
-Contributor-facing forge artifacts (GitHub today; GitLab planned v0.6).
-
-| Artifact | Kit source | Destination (GitHub) |
-|----------|------------|----------------------|
-| Issue forms (meta) | `issues/*.yml` | `.github/ISSUE_TEMPLATE/*.yml` |
-| Issue forms (app) | `issues/*.app.yml` | `.github/ISSUE_TEMPLATE/*.yml` |
-| PR template | `pull_request_template.md` | `.github/pull_request_template.md` |
-
-Substitutions from `governance-<org>.yaml` + `programme.yaml`: org, meta repo, board URL, repo list (Codebase dropdown on meta).
-
-```bash
-launchpad apply-forge-templates --meta --apply
-launchpad apply-forge-templates --repo <name> --apply
-```
-
-Use `--force` to overwrite after governance repo list changes.
-
----
-
-## CODEOWNERS layout families (`templates/codeowners/`)
-
-Kit grows with **layout families**, not per-stack files. Set in harness YAML:
-
-```yaml
-owners:
-  team: backend-devs
-  layout: app_src
-  # extra_paths: [/model_checkpoints/]   # optional
-```
-
-| `owners.layout` | Family file | Typical stacks |
-|-----------------|-------------|----------------|
-| `app_src` | `family.app_src` | `python-backend`, `edge-inference-engine` |
-| *(edge-agent)* | `family.app_edge` | `edge-agent` (same `app_src` layout key; docker-shaped) |
-| `app_nextjs` | `family.app_nextjs` | `nextjs-frontend` |
-| `flink` | `family.flink` | `flink` |
-| `iac` | `family.iac` | `terraform-iac` |
-| `meta` | `family.meta` | `meta-pm` |
-| `android_kotlin` | `family.android_kotlin` | `android-kotlin` → team `mobile-devs` |
-| `ios_swift` | `family.ios_swift` | `ios-swift` → team `mobile-devs` |
-| `none` | *(skip write)* | `platform-tooling`; deferred embedded/RTOS |
-
-**Legacy:** enrolled metas may still set `codeowners_template: CODEOWNERS.python-backend`.
-Those names map to families with a **stderr WARN + fix instructions** (v0.5.36+).
-Custom files: place under `meta/config/templates/` and keep `codeowners_template: <filename>`.
-
-**Deprecated:** `harness_pin_template` is ignored; pin is always generated (WARN once per apply).
-
----
-
-## Reference copies (manual deploy when no delivery_contract)
-
-Copy into each repo as needed when not using `delivery_contract` in harness config.
-
-### GitHub workflows
-
-When `harness-<org>.yaml` sets `delivery_contract` (`sdd-delivery/v3`),
-`apply-harness --repo <name> --apply` seeds these into `.github/workflows/`
-(skip if the file already exists):
-
-| File | Purpose |
-|------|---------|
-| `github/workflows/ci.yml` | Placeholder CI — job name `ci` for required checks; **PR-only** default (no `feature/**` push) |
-
-**CI triggers (seeded default):** `pull_request` to `develop`/`main` only. Do **not**
-add `push: feature/**` — that doubles CI with PR runs and burns shared Actions
-minutes. Optional tip-health `push` to `develop`/`main` and `paths-ignore` for
-docs/md are commented in the template. **Skip if exists** — customized
-tenant `ci.yml` is never overwritten; migrate brownfield `on:` blocks via
-repo PRs (see CHANGELOG migration note).
-
-Manual-only workflows (not auto-seeded):
-
-| File | Purpose |
-|------|---------|
-
-### Issue templates
-
-`*.app.yml` variants are for app repos; plain `*.yml` for the meta repo.
-
-| File | Type |
-|------|------|
-| `issues/feature.yml` / `feature.app.yml` | New capability |
-| `issues/bug.yml` / `bug.app.yml` | Defect |
-| `issues/chore.yml` / `chore.app.yml` | Non-functional work |
-| `issues/config.yml` / `config.app.yml` | Config / infra change |
-
-### Agent guides and PR template
-
-| File | Typical use |
-|------|-------------|
-| `AGENTS.md` | App repo agent router (customize per repo) |
-| `AGENTS.meta.md` | Meta repo agent router |
-| `pull_request_template.md` | `.github/pull_request_template.md` |
-
----
-
-Constitution (`.mdc`) lives in `*-rules` repos pinned as git submodules — not in this folder.
+Constitutions (`.mdc`) live in the `*-rules` repos pinned as submodules, not
+here.
