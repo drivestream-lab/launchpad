@@ -97,6 +97,33 @@ def with_client(line: str) -> str:
     return re.sub(r"\blaunchpad\s+(" + "|".join(_CLIENT_COMMANDS) + r")\b", add, line)
 
 
+class _ClientStream:
+    """A text stream that runs every write through with_client (errors, ✗ rows, tips — not only NEXT)."""
+
+    def __init__(self, inner: TextIO) -> None:
+        self._inner = inner
+
+    def write(self, s: str) -> int:
+        self._inner.write(with_client(s))
+        return len(s)
+
+    def __getattr__(self, name: str):
+        return getattr(self._inner, name)
+
+
+class client_output:
+    """Context manager: while a command runs, stdout and stderr name the client in use."""
+
+    def __enter__(self):
+        self._saved = (sys.stdout, sys.stderr)
+        sys.stdout, sys.stderr = _ClientStream(sys.stdout), _ClientStream(sys.stderr)
+        return self
+
+    def __exit__(self, *exc):
+        sys.stdout, sys.stderr = self._saved
+        return False
+
+
 def format_next_box(lines: list[str]) -> str:
     """Format a bordered NEXT block with wrapped, width-aligned rows."""
     wrapped: list[str] = []

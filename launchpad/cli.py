@@ -536,8 +536,10 @@ def main(argv: list[str] | None = None) -> int:
         _emit_json_failure_if_requested(args, msg)
         return 1
 
+    from launchpad.ui import client_output
     try:
-        return args.func(args)
+        with client_output():
+            return args.func(args)
     except GitHubError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         body = getattr(exc, "body", "")
