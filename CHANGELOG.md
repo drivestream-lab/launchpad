@@ -13,6 +13,24 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Changed — a prayog pin is a tag or a branch
+
+- A bare commit SHA (or a floating `latest`) as the prayog-skills ref is
+  refused by `apply-harness`, `status` and the onboarding interview, naming the
+  supported ref. A release tag pins a programme; a branch tries a pre-release.
+- No prayog branch name is written into launchpad's code: the supported ref
+  comes from the pin decision (a test guards it).
+
+### Fixed — forge gate GR4 findings
+
+- **`status` checks the declared ref the way `apply-harness` does** (GR4-05):
+  an unsupported ref is the first ✗ and NEXT, and `status` holds back the
+  "land it through a pull request" hint for a config that carries it.
+- **One row for an unreadable pinned contract** (GR4-06), shown before the
+  Harness row, with a fix that names the client.
+- **On a work branch, `status` says so** (GR4-03, GR4-04): what the integration
+  branch does not carry yet, and how to get back after the merge.
+
 ### Fixed — forge gate pin-move findings
 
 - **An unsupported pin is refused before anything changes** (GR3-01):

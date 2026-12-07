@@ -638,6 +638,51 @@ def _print_reviewer_teams_check(repo_path: Path, org: str, repo: str, policy: di
     return True
 
 
+def _print_declared_ref_check(profile: Any, repo_path: Path, org: str, flag: str) -> str:
+    """The prayog-skills ref the harness config declares is one this launchpad can apply — checked the
+    same way apply-harness checks it, before anyone commits it. Returns the fix ("" when fine)."""
+    from launchpad.harness.skills_ref import pin_ref_problem
+    from launchpad.v3.contract import target_lock
+    from launchpad.v3.pin import supported_pin
+    client = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
+    lp = f"launchpad {'--client ' + client + ' ' if client else ''}"
+    use = supported_pin()
+    to = f"{use} (the version whose contract this launchpad carries)" if use else "a release tag"
+    for sk in profile.skills:
+        if (sk.repo or "").split("/")[-1] != "prayog-skills":
+            continue
+        problem = pin_ref_problem(sk.org, sk.repo, sk.ref or "")
+        if not problem:
+            problem = target_lock(sk.org, sk.repo, sk.ref or "HEAD", repo_path / "prayog-skills")[2]
+        if problem:
+            _section("Prayog skills ref")
+            fix = f"set the prayog-skills ref in config/harness-{org}.yaml to {to}, then: {lp}apply-harness {flag}"
+            print(f"  [✗] {problem} — do not commit this ref")
+            print(f"      Fix: {fix}")
+            return fix
+    return ""
+
+
+def _print_work_branch_note(repo_path: Path, gov: Any) -> None:
+    """On a work branch: say what is not in the integration branch yet, and how to get back after the merge."""
+    from launchpad.v3.contract import load_lock
+    from launchpad.v3.policies import branch_names
+    try:
+        integration = branch_names(load_lock(repo_path / "prayog-skills"), gov.policy).get("integration", "develop")
+    except Exception:  # noqa: BLE001 — the contract row reports an unreadable lock
+        return
+    branch = _git_out(repo_path, "branch", "--show-current")
+    if not branch or branch == integration:
+        return
+    here = _git_out(repo_path, "ls-tree", "HEAD", "prayog-skills").split()
+    there = _git_out(repo_path, "ls-tree", f"origin/{integration}", "prayog-skills").split()
+    pending = (f"; {integration} does not carry this prayog pin ({here[2][:7]}) until its pull request merges"
+               if len(here) >= 3 and len(there) >= 3 and here[2] != there[2] else "")
+    _section("Work branch")
+    print(f"  [→] on {branch}, not {integration}{pending}. After the pull request merges: "
+          f"git switch {integration} && git pull --ff-only && git branch -d {branch}")
+
+
 def _git_out(cwd: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True).stdout.strip()
 
@@ -655,7 +700,8 @@ def _declared_tips(h: Any) -> set[str]:
     return tips
 
 
-def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h, flag: str = "") -> str:
+def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h, flag: str = "",
+                                   ref_blocked: bool = False) -> str:
     """What the contract needs on GitHub and locally: every decider bound to a team that can sign,
     each branch role's branch on GitHub with its ruleset targeting it, Issues on, nothing
     uncommitted or unpushed. Returns the command that fixes the first problem ("" when none)."""
@@ -738,6 +784,11 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
             fix = f"{lp}apply-harness {flag} --apply"
             problems.append((f"the prayog-skills checkout ({checkout[:7] or '?'}) is neither the recorded pin nor "
                              f"the tip of the declared ref — {fix} (do not commit it by hand)", fix))
+    if paths and ref_blocked:  # never offer to land a harness config whose prayog ref cannot be applied
+        shown = " ".join(paths[:6]) + (" …" if len(paths) > 6 else "")
+        problems.append((f"uncommitted changes in the clone: {shown} — fix the prayog-skills ref first "
+                         f"(Prayog skills ref, above); land them only after apply-harness accepts it", ""))
+        paths = []
     if paths:
         shown = " ".join(paths[:6]) + (" …" if len(paths) > 6 else "")
         fix = pr_command(repo_path, paths[:6], lock=lock, integration=integration)
@@ -752,7 +803,7 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
         return ""
     for prob, _ in problems:
         print(f"  [✗] {prob}")
-    return problems[0][1]
+    return next((f for _, f in problems if f), "fix the ✗ rows above")
 
 
 def _run_status(
@@ -895,6 +946,25 @@ def _run_status(
         print(f"  [{_mark(sca_applied)}] Scaffold                  "
               f"({'applied' if sca_applied else 'enabled but not applied — run apply-scaffold --apply --force'})")
 
+    # ── The pinned contract must be one this launchpad reads ─────────────────
+    if clone_ok and h and h.delivery_contract and (repo_path / "prayog-skills").is_dir():
+        from launchpad.v3.contract import ContractError, load_lock as _ll
+        try:
+            _ll(repo_path / "prayog-skills")
+        except ContractError as exc:
+            client_id = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
+            lp = f"launchpad {'--client ' + client_id + ' ' if client_id else ''}"
+            flag = "--meta" if meta else f"--repo {target}"
+            sha = subprocess.run(["git", "-C", str(repo_path / "prayog-skills"), "rev-parse", "--short", "HEAD"],
+                                 capture_output=True, text=True).stdout.strip()
+            _section("Delivery contract")
+            print(f"  [✗] the prayog-skills checkout ({sha or '?'}) is not one this launchpad reads ({exc})")
+            fix = f"{lp}apply-harness {flag} --apply   (it moves the checkout to the pin the harness config declares)"
+            print(f"      Fix: {fix}")
+            print_next_box([fix])
+            report.add_check("contract", False, str(exc))
+            return report.finish(1)
+
     # Harness — [✔] pinned, [–] no profile (opt-out), [✗] profile defined but not applied, [?] prereq missing
     harness_ok = False
     harness_neutral = False
@@ -977,26 +1047,13 @@ def _run_status(
         mark_ok = forge_ok and not forge_stale
         print(f"  [{_mark(mark_ok)}] Forge templates           ({forge_detail})")
 
-    # ── The pinned contract must be one this launchpad reads ─────────────────
-    if clone_ok and h and h.delivery_contract and (repo_path / "prayog-skills").is_dir():
-        from launchpad.v3.contract import ContractError, load_lock as _ll
-        try:
-            _ll(repo_path / "prayog-skills")
-        except ContractError as exc:
-            client_id = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
-            lp = f"launchpad {'--client ' + client_id + ' ' if client_id else ''}"
-            flag = "--meta" if meta else f"--repo {target}"
-            sha = subprocess.run(["git", "-C", str(repo_path / "prayog-skills"), "rev-parse", "--short", "HEAD"],
-                                 capture_output=True, text=True).stdout.strip()
-            _section("Delivery contract")
-            print(f"  [✗] the prayog-skills checkout ({sha or '?'}) is not one this launchpad reads ({exc})")
-            from launchpad.v3.pin import supported_pin
-            fix = (f"set the prayog-skills ref in harness-{org}.yaml to {supported_pin() or 'contract-v3'} (the "
-                   f"version whose contract this launchpad carries), then: {lp}apply-harness {flag} --apply")
-            print(f"      Fix: {fix}")
-            print_next_box([fix])
-            report.add_check("contract", False, str(exc))
-            return report.finish(1)
+    ref_fix = ""
+    if clone_ok and profile and h and h.delivery_contract:
+        ref_fix = _print_declared_ref_check(profile, repo_path, org, "--meta" if meta else f"--repo {target}")
+        if ref_fix:
+            drift_detected = True
+        if gov:
+            _print_work_branch_note(repo_path, gov)
 
     # ── PM view: constitution pins + foundation freshness ────────────────────
     drift_detected = False
@@ -1025,7 +1082,7 @@ def _run_status(
     reviewer_drift = False
     if clone_ok and h and h.delivery_contract and gov:
         gov_fix = _print_github_governance_check(repo_path, org, target, gov, h,
-                                                 "--meta" if meta else f"--repo {target}")
+                                                 "--meta" if meta else f"--repo {target}", bool(ref_fix))
         if gov_fix:
             drift_detected = True
     if meta:
@@ -1070,6 +1127,8 @@ def _run_status(
         next_cmd = f"add '{target}' to governance-{org}.yaml repos"
     elif not clone_ok:
         next_cmd = f"launchpad {client_prefix}init-client {flag} --apply"
+    elif ref_fix:  # a ref this launchpad cannot apply comes before anything that would apply or commit it
+        next_cmd = ref_fix
     elif sca_pending:
         next_cmd = f"launchpad {client_prefix}apply-scaffold {flag} --apply --force"
     elif not harness_neutral and not harness_ok and clone_ok:
