@@ -154,7 +154,7 @@ recommendation, and writes each answer, even one equal to the default.
 
 | Key | Options | Default | Meaning |
 |---|---|---|---|
-| `agents` | `[{login, type, model}]`, type from `agents.types` (app, machine-user) | [] | The agent identities. Unlisted logins count as people (`agents.unlisted`). Agents never hold admin or bypass (`agents.forbidden_rights`); `status` checks both and that each identity exists. |
+| `agents` | `[{login, type, model}]`, type from `agents.types` (app, machine-user) | [] | The agent identities. Unlisted logins count as people (`agents.unlisted`); each policy status names who acted as human or agent, and `status` warns about a bot that acted in a recent pull request without being listed. Agents never hold admin or bypass (`agents.forbidden_rights`); `status` checks both and that each identity exists. |
 | `autonomy` | `{sign: {<gate>\|'*': {<kind>\|'*': human\|agent}}, review\|verify\|accept: {<kind>\|'*': human\|agent}}` | `autonomy.default`: sign human, review agent, verify human, accept human | Who may do each act. human = only a person of the owning team; agent = a listed agent may also act. The most specific rule wins (gate, then kind, before `*`); unset acts fall back to the contract default. **With the default `verify: human` and `task_gate: reviewed`, every task PR waits for a person's `task/verified`;** an agent-only programme sets `verify: {'*': agent}`. The interview always asks this (`governance.autonomy.interview: ask`). |
 | `verifiers` | a team from `teams:`, or none | none | A team that verifies task PRs. |
 | `verify_independent` | true, false | true | The verifier is never an author of the task. |

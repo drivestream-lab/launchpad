@@ -33,7 +33,7 @@ from launchpad.harness.paths import (
     PM_HARNESS_PROFILE,
     PRAYOG_SKILLS_SUBMODULE_REL,
 )
-from launchpad.harness.pin_render import harness_pin_template_warn, render_harness_pin
+from launchpad.harness.pin_render import render_harness_pin
 from launchpad.harness.skills_materialize import lane_key_for_profile, materialize_skill_tree
 from launchpad.harness.skills_ref import SkillsRefResolveError, resolve_skills_ref
 from launchpad.harness.skills_resolve import (
@@ -94,12 +94,6 @@ def _seed_harness_pin(
     apply: bool,
     agent_skills_ref: str = "",
 ) -> None:
-    if profile.harness_pin_template_explicit:
-        print(
-            harness_pin_template_warn(profile_name, profile.harness_pin_template),
-            file=sys.stderr,
-        )
-
     if not apply:
         print("    [dry-run] harness-pin ← generate  →  .harness-pin.yaml")
         return

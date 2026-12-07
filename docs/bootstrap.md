@@ -116,7 +116,12 @@ event policy allows it. `apply-rulesets` creates two, by name:
 pull request and each gate pull request need in this repo, with team names. It
 flags drift in the generated files and in `policy.json`'s decider lists,
 missing or unpinned checks, bypass actors (declared or not) and bypassed
-pushes, and missing event policies.
+pushes, and missing event policies. With a token it also lists each open pull
+request's policy statuses. Each status names who satisfied it and whether that
+identity is human or agent, for example `integrate: signed by rel (human,
+approval)`. It warns about any bot account that reviewed, attested, set
+`task/verified` or merged in a recent pull request without being listed under
+`agents:`.
 
 ## 5. Day N — an app repo
 

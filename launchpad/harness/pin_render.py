@@ -66,13 +66,3 @@ def render_harness_pin(
     # Trim trailing blank lines to a single trailing newline.
     text = "\n".join(lines).rstrip() + "\n"
     return text
-
-
-def harness_pin_template_warn(profile_name: str, tpl_name: str) -> str:
-    """Stderr message when harness_pin_template is set (ignored)."""
-    return (
-        f"WARN: harness_pin_template '{tpl_name}' is ignored "
-        f"(pin is always generated from the harness profile).\n"
-        f"      Remove harness_pin_template from config/harness-<org>.yaml "
-        f"for profile '{profile_name}'."
-    )
