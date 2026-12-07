@@ -210,3 +210,26 @@ def test_an_unsupported_pin_is_refused_before_anything_changes(monkeypatch) -> N
     commit, lock, problem = contract.target_lock("o", "prayog-skills", "v0", None)
     assert commit == "a" * 40 and lock is None and problem == ""  # nothing to read offline: not a refusal
     assert contract.missing_keys({"contract": 1}) and not contract.missing_keys({k: 1 for k in contract.REQUIRED_KEYS})
+
+
+def test_a_pin_is_a_tag_or_a_branch(monkeypatch) -> None:
+    """Option A: a bare commit or a floating 'latest' is refused, naming the supported ref (no hardcoded name)."""
+    from launchpad.harness.skills_ref import pin_ref_problem
+    from launchpad.v3 import pin
+
+    monkeypatch.setattr(pin, "supported_pin", lambda: "v9.9.9")
+    for bad in ("latest", "f6e912657b56c2e7da8d8581f0710ab5a52ebdc9", "f6e9126"):
+        msg = pin_ref_problem("o", "prayog-skills", bad)
+        assert msg and "v9.9.9" in msg, bad
+    for ok in ("v3.0.0-rc.7", "some-branch"):
+        assert pin_ref_problem("o", "prayog-skills", ok) == ""
+
+
+def test_launchpad_code_names_no_prayog_branch() -> None:
+    """Refs come from the pin decision, never from a name written into the code."""
+    import re
+
+    hits = [f"{p.relative_to(ROOT)}:{n}" for p in (ROOT / "launchpad").rglob("*.py")
+            for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
+            if re.search(r"\bcontract-v\d\b", line)]
+    assert not hits, hits

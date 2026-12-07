@@ -700,9 +700,11 @@ def _apply_harness_to_repo(
             flag = "--meta" if target == meta_repo else f"--repo {target}"
             print(f"ERROR: {problem} — nothing was changed.", file=sys.stderr)
             from launchpad.v3.pin import supported_pin
-            print_next_box([f"set the prayog-skills ref for profile {profile_name} in harness-{org}.yaml to "
-                            f"{supported_pin() or 'contract-v3'} (the version whose contract this launchpad "
-                            f"carries), then: launchpad apply-harness {flag}"])
+            use = supported_pin()
+            print_next_box([f"set the prayog-skills ref for profile {profile_name} in config/harness-{org}.yaml to "
+                            + (f"{use} (the version whose contract this launchpad carries)" if use
+                               else "the release tag this launchpad pairs with")
+                            + f", then: launchpad apply-harness {flag}"])
             return 1
     # the plan (and the apply) read the target commit's lock, not the current checkout's;
     # run_apply_harness resets this when the repo is done

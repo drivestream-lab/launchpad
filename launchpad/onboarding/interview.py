@@ -370,8 +370,12 @@ def run_interview(
     contract = contract_id(lock)
     pinned = str(load_pin_decision().get("ref") or "").strip()
     out.write(f"\n  prayog-skills defines the delivery ({contract}). Pin a tag for a real\n")
-    out.write("  programme; a branch (e.g. contract-v3) only to try a pre-release.\n")
+    out.write("  programme; a branch only to try a pre-release (never a bare commit).\n")
+    from launchpad.harness.skills_ref import pin_ref_problem
     ref = _ask("prayog-skills ref", pinned, input_fn=input_fn, out=out)
+    while pin_ref_problem(org, "prayog-skills", ref):
+        out.write(f"  {pin_ref_problem(org, 'prayog-skills', ref)}\n")
+        ref = _ask("prayog-skills ref", pinned, input_fn=input_fn, out=out)
 
     out.write("\n  One team signs each decider's gates (one team may sign several).\n")
     delivery_roles: dict[str, str] = {}
