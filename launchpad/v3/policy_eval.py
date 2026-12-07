@@ -36,6 +36,7 @@ from typing import Any
 
 POLICY_JSON = ".github/prayog/policy.json"
 NA = "n/a"
+STATUS_MAX = 140  # GitHub caps a commit status description at 140 characters
 
 
 # ── branches ─────────────────────────────────────────────────────────────────
@@ -174,6 +175,26 @@ def allowed(cfg: dict[str, Any], act: str, kind: str, login: str) -> bool:
     return str(rule.get(kind, rule.get("*", "human"))) == "agent"
 
 
+def is_bot(login: str) -> bool:
+    return login.endswith("[bot]")
+
+
+def actor_type(cfg: dict[str, Any], login: str) -> str:
+    """agent when policy.json lists the login under agents; any other identity counts as human, an unlisted
+    bot too (agents.unlisted). launchpad status warns about unlisted bots."""
+    return "agent" if login in (cfg.get("agents") or []) else "human"
+
+
+def named(cfg: dict[str, Any], logins: list[str], how: str = "") -> str:
+    """Each login with whether it is a person or an agent identity: `alice (human)`, `bot[bot] (agent, attestation)`."""
+    out = []
+    for login in logins:
+        kind = actor_type(cfg, login)
+        tags = [kind] + (["unlisted bot"] if kind == "human" and is_bot(login) else []) + ([how] if how else [])
+        out.append(f"{login} ({', '.join(tags)})")
+    return ", ".join(out)
+
+
 def independent(cfg: dict[str, Any], f: Facts, login: str) -> bool:
     return not cfg.get("independent", True) or login not in authors(f)
 
@@ -294,6 +315,16 @@ class Verdict:
         return "success" if self.ok else "failure"
 
 
+def description(why: str) -> str:
+    """A commit status description within GitHub's 140 characters: cut at a word boundary and marked with …
+    (the run summary keeps the full text)."""
+    if len(why) <= STATUS_MAX:
+        return why
+    cut = why[:STATUS_MAX - 1]
+    space = cut.rfind(" ")
+    return (cut[:space] if space > STATUS_MAX // 2 else cut).rstrip(" ,;:") + "…"
+
+
 def gate_rule(cfg: dict[str, Any], gate: str, kind: str) -> dict[str, Any]:
     """policy.json gates.<gate>, with the kind's own decider / attesters when they differ."""
     base = dict((cfg.get("gates") or {}).get(gate) or {})
@@ -363,11 +394,11 @@ def review_verdict(cfg: dict[str, Any], f: Facts) -> Verdict:
         elif verifiers and by not in verifiers:
             missing.append(f"{label} was set by {by}, who is not in the verifier team {cfg.get('verifiers_team')}")
         else:
-            passed.append(f"verified by {by}")
+            passed.append(f"verified by {named(cfg, [by])}")
     approvers = [a for a in fresh_approvers(f) if independent(cfg, f, a) and allowed(cfg, "review", kind, a)]
     if "approval" in needs:
         if approvers:
-            passed.append(f"approved by {', '.join(approvers)}")
+            passed.append(f"approved by {named(cfg, approvers)}")
         else:
             missing.append(f"an approval on {short(f.head_sha)} by a non-author (authors: {', '.join(sorted(who))})")
     if "code-owner-approval" in needs:
@@ -381,7 +412,7 @@ def review_verdict(cfg: dict[str, Any], f: Facts) -> Verdict:
             missing.append(f"a code-owner approval on {short(f.head_sha)} from {', '.join(teams)} "
                            f"({len(uncovered)} file(s), e.g. {uncovered[0][0]})")
         else:
-            passed.append(f"code-owner approval by {', '.join(approvers)}")
+            passed.append(f"code-owner approval by {named(cfg, approvers)}")
     if ("approval" in needs or "code-owner-approval" in needs) and blockers(f):
         missing.append(f"changes requested by {', '.join(blockers(f))} are resolved (they approve or dismiss)")
     ok, why, more = guard_verdict(cfg, f)
@@ -421,8 +452,8 @@ def gate_verdict(cfg: dict[str, Any], f: Facts, gates: list[str], kind: str) -> 
         if ignored:
             detail += f" (ignored: {ignored[0]})"
         return Verdict(ctx, False, why or f"{label}: needs {detail}", missing)
-    by = f"approved by {', '.join(signers)}" if signers else f"attested by {', '.join(attested)}"
-    return Verdict(ctx, True, f"{label}: {by}")
+    by = named(cfg, signers, "approval") if signers else named(cfg, attested, "attestation")
+    return Verdict(ctx, True, f"{label}: signed by {by}")
 
 
 def wave_label_verdict(cfg: dict[str, Any], f: Facts, head: dict[str, str]) -> Verdict:
@@ -605,7 +636,7 @@ class GitHub:
 
     def status(self, sha: str, v: Verdict, run_url: str) -> None:
         self.req("POST", self.r(f"/statuses/{sha}"), {"state": v.state, "context": v.context,
-                                                      "description": v.why[:140], "target_url": run_url})
+                                                      "description": description(v.why), "target_url": run_url})
 
 
 def live_deciders(gh: GitHub, cfg: dict[str, Any], token: str) -> None:

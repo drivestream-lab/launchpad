@@ -37,15 +37,6 @@ profiles        Map of stack name → HarnessProfile.
     skill       Skill directory name under source repo skills/.
   skill_runtimes      Optional. Agent runtime roots for flat skill symlinks.
                       Defaults to .agents/skills and .claude/skills.
-  owners            Optional. CODEOWNERS layout family + owning team.
-    team            GitHub team slug (required unless layout is none).
-    layout          One of: app_src, app_nextjs, flink, iac, meta,
-                    android_kotlin, ios_swift, none.
-    extra_paths     Optional extra path globs owned by team.
-  codeowners_template   Optional override file (meta config/templates/ or kit).
-                        Legacy CODEOWNERS.<stack> names map to layout families
-                        with a deprecation WARN (v0.5.36+).
-  harness_pin_template  Deprecated — pin is always generated; key is ignored with WARN.
 repos           Map of repo slug → harness_profile (stack override per-repo).
                 If absent, harness_profile defaults to repo.stack from governance.
 
@@ -209,22 +200,6 @@ class HarnessProfile:
                     path=path,
                 )
             self.skill_runtimes = runtimes
-
-        # Optional overrides of the convention defaults.
-        self.codeowners_template_explicit: bool = "codeowners_template" in raw and bool(
-            str(raw.get("codeowners_template") or "").strip()
-        )
-        self.harness_pin_template_explicit: bool = "harness_pin_template" in raw and bool(
-            str(raw.get("harness_pin_template") or "").strip()
-        )
-        self.codeowners_template: str = (
-            str(raw.get("codeowners_template") or "").strip()
-            or f"CODEOWNERS.{name}"
-        )
-        self.harness_pin_template: str = (
-            str(raw.get("harness_pin_template") or "").strip()
-            or f"harness-pin.{name}.yaml"
-        )
 
 
 class HarnessSchema:

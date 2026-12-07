@@ -219,3 +219,25 @@ def test_github_problems_name_the_fix() -> None:
     assert "shop-agent[bot] is a bypass actor" in text
     assert "shop-agent[bot] cannot act as autonomy allows (it lacks issues write)" in text
     assert all(fix for _, fix in probs) and all(" — " in p for p, _ in probs), probs
+
+
+def test_init_client_creates_teams_visible_to_the_org() -> None:
+    from launchpad import github_ops
+
+    gov = _gov()
+    assert {t.privacy for t in gov.teams} == {"closed"}  # GitHub's value for a team visible to the org
+
+    class _Client:
+        def __init__(self) -> None:
+            self.posts: list[tuple[str, dict]] = []
+
+        def rest(self, method, path, json_body=None, **kwargs):
+            if method == "GET":
+                raise github_ops.GitHubError("not found", 404)
+            self.posts.append((path, json_body))
+            return {}
+
+    client = _Client()
+    for team in gov.teams:  # what init-client calls for each repo team (forge.ensure_team → github_ops)
+        github_ops.ensure_team(client, "acme", team.name, description=team.description, privacy=team.privacy)
+    assert client.posts and all(body["privacy"] == "closed" for _, body in client.posts)

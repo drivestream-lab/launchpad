@@ -5,10 +5,8 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
-import pytest
-
 from launchpad.commands.apply_harness import _seed_harness_pin
-from launchpad.harness.pin_render import harness_pin_template_warn, render_harness_pin
+from launchpad.harness.pin_render import render_harness_pin
 from launchpad.schema.errors import SchemaError
 from launchpad.schema.harness import HarnessProfile
 
@@ -38,11 +36,10 @@ def test_no_per_stack_kit_templates() -> None:
         assert not pin.exists()
 
 
-def test_harness_pin_template_warn_on_seed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_seed_generates_the_pin(tmp_path: Path) -> None:
     profile = HarnessProfile(
         "python-backend",
         {
-            "harness_pin_template": "harness-pin.python-backend.yaml",
             "constitution": {"repo": "python-services-rules", "ref": "v0.5.12"},
             "skills": [{"repo": "prayog-skills", "ref": "v0.5.1"}],
         },
@@ -56,10 +53,6 @@ def test_harness_pin_template_warn_on_seed(tmp_path: Path, capsys: pytest.Captur
         apply=True,
         agent_skills_ref="v0.5.1",
     )
-    err = capsys.readouterr().err
-    assert "harness_pin_template" in err
-    assert "ignored" in err or "always generated" in err
-    assert harness_pin_template_warn("python-backend", profile.harness_pin_template) in err
     pin = (tmp_path / ".harness-pin.yaml").read_text(encoding="utf-8")
     assert "profile: python-backend" in pin
     assert "repo: drivestream-lab/python-services-rules" in pin

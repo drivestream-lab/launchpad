@@ -272,3 +272,77 @@ def test_status_policy_section_reports_drift_with_the_fix(tmp_path, capsys, monk
     assert fix == "launchpad apply-harness --repo shop-api --apply"
     out = capsys.readouterr().out
     assert "policy.json deciders differ" in out and "gates.integrate: -gone" in out
+
+
+class _Forge:
+    """A fake forge: canned GET responses by path (anything else is empty)."""
+
+    def __init__(self, data: dict) -> None:
+        self.data = data
+
+    def rest(self, method, path, **kwargs):
+        return self.data.get(path, [])
+
+    def close(self) -> None:
+        pass
+
+
+BOT_USER = {"login": "octo-agent[bot]", "type": "Bot"}
+ATTEST = "```yaml\nattestation:\n  gate: integrate\n  head: abc\n```"
+FORGE = {
+    "/repos/acme/shop-api/pulls": [
+        {"number": 12, "head": {"sha": "a" * 40, "ref": "feature/INIT-SHOP-012"}, "base": {"ref": "develop"}},
+        {"number": 9, "head": {"sha": "b" * 40, "ref": "initiative/INIT-SHOP-012-TSK-W1-01"},
+         "base": {"ref": "feature/INIT-SHOP-012"}}],
+    "/repos/acme/shop-api/pulls/12/reviews": [{"user": BOT_USER, "state": "APPROVED", "body": ""},
+                                              {"user": {"login": "shop-bot", "type": "User"}, "state": "APPROVED"}],
+    "/repos/acme/shop-api/issues/12/comments": [{"user": {"login": "helper-app[bot]"}, "body": ATTEST},
+                                                {"user": {"login": "ci-bot[bot]"}, "body": "build passed"}],
+    "/repos/acme/shop-api/issues/9/events": [
+        {"event": "labeled", "label": {"name": "task/verified"}, "actor": BOT_USER},
+        {"event": "labeled", "label": {"name": "kind/bug"}, "actor": {"login": "ci-bot[bot]"}},
+        {"event": "merged", "actor": {"login": "octo-agent[bot]"}},
+        {"event": "merged", "actor": {"login": "rel", "type": "User"}}],
+    f"/repos/acme/shop-api/commits/{'a' * 40}/status": {"statuses": [
+        {"context": "policy-gate", "state": "success", "description": "integrate: signed by rel (human, approval)"},
+        {"context": "policy-review", "state": "success", "description": "n/a: not a task pull request"},
+        {"context": "pytest", "state": "success", "description": "ok"}]},
+}
+
+
+def test_unlisted_bots_are_found_by_what_they_did() -> None:
+    from launchpad.v3.policies import unlisted_bots
+    got = unlisted_bots(_Forge(FORGE), "acme", "shop-api", ["shop-bot"], "task/verified")
+    assert got == {"octo-agent[bot]": ["reviewed #12", "set task/verified on #9", "merged #9"],
+                   "helper-app[bot]": ["attested #12"]}
+    assert unlisted_bots(_Forge(FORGE), "acme", "shop-api", ["shop-bot", "octo-agent[bot]", "helper-app[bot]"],
+                         "task/verified") == {}
+
+
+def test_open_pull_requests_show_who_satisfied_each_check() -> None:
+    from launchpad.v3.policies import open_pr_policy_rows
+    rows = open_pr_policy_rows(_Forge(FORGE), "acme", "shop-api", ["policy-review", "policy-gate", "policy-audit"])
+    assert rows[0] == ("#12 feature/INIT-SHOP-012 → develop: policy-review ✔ n/a: not a task pull request; "
+                       "policy-gate ✔ integrate: signed by rel (human, approval)")
+    assert rows[1].startswith("#9 ") and "no policy status" in rows[1] and " — comment on the pull request" in rows[1]
+
+
+def test_status_policy_section_with_a_token_shows_pull_requests_and_unlisted_bots(tmp_path, capsys,
+                                                                                  monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    import launchpad.github_client as ghc
+    from launchpad.commands.status import _print_policy_checks
+
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
+    monkeypatch.setattr(ghc, "GitHubClient", lambda dry_run=False: _Forge(FORGE))
+    gov = _gov({"agents": [{"login": "shop-bot", "type": "machine-user", "model": "m1"}]})
+    repo = tmp_path / "shop-api"
+    repo.mkdir()
+    _print_policy_checks(repo, "acme", "shop-api", gov, SimpleNamespace(delivery_roles=ROLES), "--repo shop-api")
+    out = capsys.readouterr().out
+    assert "[→] #12 feature/INIT-SHOP-012 → develop:" in out and "signed by rel (human, approval)" in out
+    warn = next(ln for ln in out.splitlines() if "octo-agent[bot]" in ln)
+    assert warn.strip().startswith("[!]") and "not listed under agents: in governance-acme.yaml" in warn
+    assert "list it under agents:" in warn and "remove its access" in warn and "shop-bot is a bot" not in out

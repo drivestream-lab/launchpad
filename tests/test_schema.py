@@ -154,22 +154,6 @@ class TestHarnessSchema:
         assert h.profiles["meta-pm"].constitution is None  # meta-pm has no rules submodule
         assert h.profiles["meta-pm"].community_skills == []
 
-    def test_template_fields_convention_default(self):
-        """If codeowners_template / harness_pin_template are absent, convention applies."""
-        raw = {
-            "org": "acme",
-            "profiles": {
-                "nextjs-frontend": {
-                    "constitution": {"repo": "nextjs-rules", "ref": "v1.0.0"},
-                    "skills": [],
-                }
-            },
-        }
-        h = HarnessSchema({**raw, "delivery_contract": raw.get("delivery_contract", "sdd-delivery/v3")})
-        prof = h.profiles["nextjs-frontend"]
-        assert prof.codeowners_template == "CODEOWNERS.nextjs-frontend"
-        assert prof.harness_pin_template == "harness-pin.nextjs-frontend.yaml"
-
     def test_resolve_profile_defaults_to_stack(self):
         h = load_harness(FIXTURES / "harness-day1.yaml")
         assert h.resolve_profile("kola-meta", "meta-pm") == "meta-pm"
