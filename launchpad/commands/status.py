@@ -134,7 +134,7 @@ def _print_kit_section() -> bool:
     installed = __version__
     latest = _fetch_latest_kit_version()
     if latest is None:
-        print(f"  [?] launchpad v{installed}  (version check unavailable — offline?)")
+        print(f"  [?] launchpad v{installed}  (version check unavailable — check the network and re-run status)")
         return False
     if _semver(latest) <= _semver(installed):
         print(f"  [✔] launchpad v{installed}  (up to date)")
@@ -197,7 +197,7 @@ def _print_foundation_section(sca: Any) -> None:
         latest = _latest_tag(org_slug, repo_slug)
         if latest is None:
             api_unavailable = True
-            print(f"  [?] {repo_slug:<38}  v{declared_ref}  (check unavailable)")
+            print(f"  [?] {repo_slug:<38}  v{declared_ref}  (check unavailable — check the network and GITHUB_TOKEN, then re-run status)")
         elif latest == declared_ref:
             print(f"  [✔] {repo_slug:<38}  v{declared_ref}  (up to date)")
         else:
@@ -226,15 +226,16 @@ def _print_governance_pins(h: Any) -> None:
                 print(f"  [→] {pname:<20}  {label:<34}  @ {skill.ref or 'HEAD'}")
 
 
-def _print_prayog_freshness(h: Any, repo_path: Path | None = None) -> None:
+def _print_prayog_freshness(h: Any, repo_path: Path | None = None) -> bool:
     """Advisory: declared prayog-skills refs vs the pin this launchpad records (v3/pin.py)."""
     from launchpad.v3.pin import load_pin_decision
 
     refs = sorted({(skill.ref or "").strip() for profile in h.profiles.values() for skill in profile.skills
                    if (skill.repo or "").split("/")[-1] == "prayog-skills" and (skill.ref or "").strip()})
     if not refs:
-        return
+        return False
     _section("Prayog skills pin")
+    behind = False
     try:
         recorded = str(load_pin_decision().get("ref") or "").strip()
     except FileNotFoundError:
@@ -246,14 +247,24 @@ def _print_prayog_freshness(h: Any, repo_path: Path | None = None) -> None:
     at = f" at {sha}" if sha else ""
     for declared in refs:
         if not recorded:
-            print(f"  [?] prayog-skills @{declared}{at}  (this launchpad release pins no prayog version)")
+            print(f"  [?] prayog-skills @{declared}{at}  (this launchpad pins no prayog version — install launchpad from a release tag)")
         elif declared == recorded:
             print(f"  [✔] prayog-skills @{declared}{at}  (the version this launchpad release pins)")
         elif not re.match(r"^v\d", declared):
             print(f"  [→] prayog-skills @{declared}{at}  (a branch, for pre-release use; this launchpad release pins {recorded})")
+            if sha:
+                url = next((f"https://github.com/{sk.org}/{sk.repo}" for pr in h.profiles.values() for sk in pr.skills
+                            if (sk.repo or "").split("/")[-1] == "prayog-skills"), "")
+                tip = subprocess.run(["git", "ls-remote", url, declared], capture_output=True, text=True).stdout.split()
+                if tip and not tip[0].startswith(sha):
+                    client = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
+                    lp = f"launchpad {'--client ' + client + ' ' if client else ''}"
+                    print(f"  [✗] {declared} has moved to {tip[0][:7]} — {lp}apply-harness --meta --apply")
+                    behind = True
         else:
             print(f"  [!] prayog-skills @{declared}{at}  — this launchpad release pins {recorded}; "
                   f"bump skills[].ref in the harness config when ready")
+    return behind
 
 
 # ── Submodule drift (Engineer view) ───────────────────────────────────────────
@@ -321,7 +332,7 @@ def _print_submodule_drift(
         return True
 
     # Origin unreachable — do not claim remote-current; fall back to local objects.
-    print("  [?] origin:    tip check unavailable")
+    print("  [?] origin:    tip check unavailable — check the network and GITHUB_TOKEN, then re-run status")
     declared_sha = ""
     for candidate in (f"origin/{declared_ref}", declared_ref):
         result = subprocess.run(
@@ -553,7 +564,14 @@ def _print_delivery_gates_check(
                     continue
                 permission = github_ops.team_repo_permission(client, org, repo, team)
                 if permission is None:
-                    print(f"  [✗] {gate}: {role} → {team} has no repository access")
+                    print(f"  [✗] {gate}: {role} → {team} has no access to {org}/{repo} — run: gh api -X PUT "
+                          f"orgs/{org}/teams/{team}/repos/{org}/{repo} -f permission=push")
+                    drift = True
+                    continue
+                from launchpad.v3.team_check import team_problems
+                probs = [p for p in team_problems(client, org, repo, team) if "no members" in p]
+                if probs:
+                    print(f"  [✗] {gate}: {role} → {team}  ({probs[0]})")
                     drift = True
                     continue
                 print(f"  [✔] {gate}: {role} → {team}  (permission: {permission})")
@@ -680,7 +698,7 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
     dirty = subprocess.run(["git", "status", "--porcelain"], cwd=repo_path, capture_output=True, text=True).stdout
     if dirty.strip():
         fix = f'git -C {repo_path} add -A && git -C {repo_path} commit -m "chore: sync launchpad changes" && git -C {repo_path} push'
-        problems.append((f"uncommitted changes in the clone ({len(dirty.splitlines())} paths) — commit and push them", fix))
+        problems.append((f"uncommitted changes in the clone ({len(dirty.splitlines())} paths) — {fix}", fix))
     ahead = subprocess.run(["git", "rev-list", "--count", "@{u}..HEAD"], cwd=repo_path, capture_output=True, text=True)
     if ahead.returncode == 0 and ahead.stdout.strip() not in ("", "0"):
         fix = f"git -C {repo_path} push"
@@ -948,7 +966,8 @@ def _run_status(
     if meta:
         if h:
             _print_governance_pins(h)
-            _print_prayog_freshness(h, repo_path)
+            if _print_prayog_freshness(h, repo_path):
+                drift_detected = True
         if sca:
             _print_foundation_section(sca)
         if profile and clone_ok and profile.skills:

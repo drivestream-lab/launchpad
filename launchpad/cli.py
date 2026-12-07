@@ -150,13 +150,17 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def cmd_clients(args: argparse.Namespace) -> int:
+    from launchpad.ui import print_next_box
     print(format_clients_table())
+    print_next_box(["launchpad --client <id> doctor", "or, for a new programme: launchpad onboard interview"])
     return 0
 
 
 def cmd_whoami(args: argparse.Namespace) -> int:
+    from launchpad.ui import print_next_box
     with GitHubClient(dry_run=False) as client:
         print(client.whoami())
+    print_next_box(["launchpad --client <id> doctor   (checks the token's scopes too)"])
     return 0
 
 

@@ -13,6 +13,26 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Fixed — forge gate re-run findings
+
+- **A refusal always ends with NEXT** (R03): a refusing `apply-harness` names
+  the command that clears it (the `gh api` fix or `init-client --meta --apply`,
+  then `apply-harness` again). The dry run now refuses exactly as apply would
+  (exit 1), on meta and service repos alike, instead of warning and suggesting
+  an apply that fails.
+- **Every command ends with NEXT** (R04): `clients`, `whoami` and
+  `apply-scaffold` with scaffold off; `init-client`'s dry run points at its own
+  `--apply`, and a service repo without a scaffold entry goes to `apply-harness`.
+- **Dry runs read the real state** (R04): `apply-gates` shows the team's real
+  permission, not "dry-run".
+- **`status` rows agree and name fixes** (R04): a gate row for an empty team is
+  ✗ like the governance row; a team with no repo access names the `gh api` fix;
+  the uncommitted-changes row carries its command; reviewer rows lead with the
+  team problem; `[?]` rows say what to do.
+- **Meta `status` compares the prayog SHA with the branch tip** (R05), like a
+  service repo: a moved tip is ✗ with `apply-harness --meta --apply`.
+- `apply-harness` on a service repo no longer calls it a "meta/config repo" (R07).
+
 ### Fixed — pre-release forge gate findings
 
 - **Every decider team is checked** (FG-02, FG-04): `status` and `apply-harness`

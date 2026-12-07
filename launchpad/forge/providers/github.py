@@ -112,10 +112,10 @@ class GitHubForgeProvider:
         *,
         dry_run: bool | None = None,
     ) -> str | None:
-        dr = self._effective_dry_run(dry_run)
-        if dr:
-            print(f"  [dry-run] verify team access: {team} → {org}/{repo}")
-            return "dry-run"
+        # a read: real even in a dry run, so the plan shows the permission apply will see
+        if self._effective_dry_run(dry_run) and self.client.token == "dry-run":
+            print(f"  [dry-run] verify team access: {team} → {org}/{repo}  (no GITHUB_TOKEN: not checked)")
+            return "unchecked"
         return gh.team_repo_permission(self.client, org, repo, team)
 
     def ensure_label(
