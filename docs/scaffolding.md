@@ -129,10 +129,10 @@ Stack name in `governance-<org>.yaml` drives harness profile; scaffold `template
 Scaffolding is step 2 of app repo onboarding:
 
 ```text
-init-client --repo  →  apply-scaffold  →  apply-harness  →  apply-forge-templates  →  status
+init-client --repo  →  apply-scaffold  →  apply-harness  →  apply-gates  →  apply-rulesets  →  apply-forge-templates  →  status
 ```
 
-Details: [greenfield app repo](../playbook/operator/greenfield-app-repo.md).
+Details: [tenant meta onboarding](onboarding/tenant-meta.md#step-6--day-n-app-repos).
 
 ---
 

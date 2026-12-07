@@ -64,7 +64,7 @@ launchpad --version   # should match <slug>-meta/.launchpad-version
 launchpad onboard interview
 ```
 
-4 questions.  Output:
+Output (abridged):
 ```
   Programme name:   KOLA
   Programme slug:   kola
@@ -195,7 +195,6 @@ See **[docs/README.md](docs/README.md)** for the full index. Quick links:
 | [docs/scaffolding.md](docs/scaffolding.md) | Cookiecutter scaffold guide |
 | [CHANGELOG.md](CHANGELOG.md) | Release notes and install tags |
 | [docs/SCHEMA.md](docs/SCHEMA.md) | 5 YAML kinds reference |
-| [playbook/](playbook/) | Delivery workflow, harness pins, RBAC |
 
 ---
 

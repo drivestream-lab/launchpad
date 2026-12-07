@@ -1,5 +1,4 @@
-# Tenant playbook overrides
+# playbook/ (not used in v3)
 
-**SSOT:** launchpad `playbook/` (clone launchpad alongside tenant or install via pip).
-
-Add client-specific deltas here only. Do not duplicate the full playbook.
+The kit no longer ships a playbook; the v3 walk is prayog `docs/guide.md`.
+Slated for removal.

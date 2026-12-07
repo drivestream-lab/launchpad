@@ -38,7 +38,6 @@ Stand up a **new** programme from zero (platform operator).
 | Doc | Content |
 |-----|---------|
 | [Scaffolding](scaffolding.md) | `apply-scaffold`, cookiecutter from `scaffold-<org>.yaml` |
-| [Greenfield app repo](../playbook/operator/greenfield-app-repo.md) | Full Day-N sequence (init → scaffold → harness → forge) |
 
 ---
 
@@ -59,7 +58,6 @@ Stand up a **new** programme from zero (platform operator).
 | [SCHEMA.md](SCHEMA.md) | 5 YAML kinds |
 | [stacks.md](stacks.md) | Stack registry |
 | [CHANGELOG.md](../CHANGELOG.md) | Release notes and install tags |
-| [Playbook](../playbook/README.md) | Delivery workflow, harness pins, RBAC |
 
 ---
 
@@ -67,7 +65,7 @@ Stand up a **new** programme from zero (platform operator).
 
 ```text
 ~/Workspace/example/
-├── example-meta/              # control-plane (config, prd, work, wiki)
+├── example-meta/              # control-plane (config, docs/prd)
 │   └── config/                # launchpad reads YAML from here
 ├── example-api/               # app repo (specs, code, harness pin)
 └── …
@@ -79,6 +77,6 @@ Stand up a **new** programme from zero (platform operator).
 
 | Repo | Role |
 |------|------|
-| **launchpad** | Factory CLI + playbook kit |
-| **`<slug>-meta`** | Programme config, PRDs, work manifests |
+| **launchpad** | Factory CLI |
+| **`<slug>-meta`** | Programme config, PRDs |
 | **App repos** | Specs, code, harness pin, forge templates |

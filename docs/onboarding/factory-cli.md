@@ -88,7 +88,7 @@ All apply commands default to **`--dry-run`**. Pass **`--apply`** to execute.
 
 | Command | Purpose | Scope |
 |---------|---------|-------|
-| `onboard interview` | 4 questions → 5 YAMLs + registry + PAT stub | local only |
+| `onboard interview` | Questions → 5 YAMLs + registry + PAT stub | local only |
 | `init-client` | Teams, repo, gitflow, project board | `--meta` or `--repo <name>` |
 | `apply-scaffold` | Cookiecutter from scaffold YAML | `--meta` or `--repo <name>` |
 | `apply-harness` | Pin rules + prayog submodules, AGENTS.md, CLAUDE.md, symlinks | `--meta` or `--repo <name>` |
@@ -107,8 +107,6 @@ Harness commands work **without PAT** (local file + git submodule ops):
 launchpad apply-harness --repo example-api --apply
 launchpad status --repo example-api
 ```
-
-See [harness pins](../../playbook/harness/harness-pins.md).
 
 ---
 
@@ -129,8 +127,7 @@ Reference: [SCHEMA.md](../SCHEMA.md).
 ## What stays manual
 
 - Add people to teams (GitHub UI)
-- Wave issues: `/sync-tickets` (last gate `done`/`stopped` closes the GitHub issue)
-- Wiki publish — [wiki setup](../../playbook/wiki/wiki-setup.md)
+- Board tickets: `/sync-board` (prayog skill; `done`/`stopped` closes the GitHub issue)
 
 ---
 

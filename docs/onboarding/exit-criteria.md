@@ -8,9 +8,7 @@ Use when closing the **first factory bootstrap** epic for a new tenant (repos, t
 
 - [ ] `launchpad status --meta` — all checks green
 - [ ] Engineering project board live with custom fields
-- [ ] Bootstrap work manifest seeded (if used)
-- [ ] Wiki published from `wiki/` (optional)
-- [ ] Teams populated: `pm-team`, `backend-devs`, `release-managers`, …
+- [ ] Teams populated: one per decider (governance `delivery_roles`)
 
 ---
 
@@ -19,14 +17,13 @@ Use when closing the **first factory bootstrap** epic for a new tenant (repos, t
 - [ ] `launchpad apply-harness --repo <name> --apply` merged
 - [ ] `launchpad status --repo <name>` passes
 - [ ] Rules submodule + prayog-skills pin documented in harness config
-- [ ] `/pre-implement` and Pass-1/closeout audition pass — [skills audition](../../playbook/harness/skills-audition.md)
 
 ---
 
 ## Not required for bootstrap exit
 
 - Every app repo on the board
-- First product PRD / product INIT
+- First product PRD
 - Full CI gate on `main` (enable workflow required checks after policy workflow PRs land)
 
 ---

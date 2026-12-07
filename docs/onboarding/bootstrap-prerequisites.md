@@ -33,14 +33,11 @@ Create a token scoped to your org. Full steps: [factory-cli.md](factory-cli.md#c
 
 ---
 
-## 2. Branch protection requires GitHub Team plan
+## 2. Rulesets need a public repo or a paid plan
 
-Branch protection rules require **GitHub Team** plan or higher. On free orgs:
-
-| Option | Action |
-|--------|--------|
-| **A (recommended)** | Upgrade org to GitHub Team |
-| **B (bootstrap only)** | Defer protection; use team push grants + manual merge discipline until upgrade |
+GitHub Free cannot enforce rulesets on **private** repos, so every gate would be
+advisory. launchpad refuses a private repo on a Free org and names the fix:
+set `visibility: public` for it in governance, or move the org to a paid plan.
 
 ---
 
@@ -56,13 +53,13 @@ launchpad init-client --meta --dry-run
 launchpad init-client --meta --apply
 launchpad apply-scaffold --meta --apply
 launchpad apply-harness --meta --apply
+launchpad apply-gates --meta --apply
+launchpad apply-rulesets --meta --apply
 launchpad apply-forge-templates --meta --apply
 launchpad status --meta
 ```
 
 Day N per app repo: see [tenant-meta.md](tenant-meta.md) and [factory-cli.md](factory-cli.md).
-
-Board tickets (after spec merge): `/create-board-tickets` from plan §9 — see [delivery workflow](../../playbook/ship/delivery-workflow.md).
 
 ---
 

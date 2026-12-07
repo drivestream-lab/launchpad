@@ -1,11 +1,7 @@
 # Engineering wiki
 
-**Navigation only** — process SSOT is launchpad `playbook/`.
+**Navigation only.** The delivery walk is prayog `docs/guide.md` at the pinned tag.
 
 | Page | Topic |
 |------|--------|
 | Home | This page |
-| How we ship | PM ↔ dev handoff, branches, board |
-| PM workflow | PRD, prayog-skills, `/create-board-tickets` after spec merge |
-
-Publish via wiki git remote — see [playbook/wiki/wiki-setup.md](../../../playbook/wiki/wiki-setup.md).
