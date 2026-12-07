@@ -112,16 +112,34 @@ See [setup/multi-laptop.md](../setup/multi-laptop.md).
 
 ---
 
-## Release checklist (maintainers)
+## Releasing (maintainers)
 
-- [ ] CI / tests pass on `main`
-- [ ] `pyproject.toml` + `launchpad/__init__.py` version bumped
-- [ ] [CHANGELOG.md](../../CHANGELOG.md) updated
-- [ ] No customer names in diff — [PUBLICATION_CHECKLIST.md](../PUBLICATION_CHECKLIST.md)
-- [ ] If kit tip / prayog pin moved: re-vendor `tests/fixtures/prayog-skills/` from that tip; update the `# Vendored from …@<sha>` header; align `examples/` harness refs; optionally run `scripts/check-fixture-pin.sh`
-- [ ] Tag pushed: `v0.x.y`
-- [ ] GitHub Release published
-- [ ] Tenant operators notified: version + any re-run commands
+Release prayog-skills first (its `scripts/release.py`); a launchpad release
+pins that tag. Then [`scripts/release.py`](../../scripts/release.py): every
+step is a dry run that prints each action, `--apply` acts, and each run ends
+with a NEXT box.
+
+```bash
+scripts/release.py 0.5.40-rc.8 prepare --prayog v3.0.0-rc.8 --apply
+#   release/v0.5.40-rc.8 from contract-v3: pyproject 0.5.40rc8, __version__,
+#   PIN_REF, both pin decisions, contract lock synced from the prayog tag;
+#   lists files still naming the old tags. Edit README + CHANGELOG, commit.
+scripts/release.py 0.5.40-rc.8 pr --apply        # checks versions, pin, lock, README, CHANGELOG; PR to contract-v3
+# PR reviewed and merged with a merge commit
+scripts/release.py 0.5.40-rc.8 tag --apply       # tags the verified merge commit
+scripts/release.py 0.5.40-rc.8 notes --notes rn.md --prayog v3.0.0-rc.8 --apply   # template; fill it
+scripts/release.py 0.5.40-rc.8 publish --notes rn.md --apply # --prerelease --latest=false
+scripts/release.py 0.5.40-rc.8 verify            # pre-release, Latest and main untouched, clean install
+```
+
+Guards: an rc comes only from `contract-v3` and is never Latest; `main` is
+never touched. A stable `N.N.N` is refused unless `--stable` is given; it then
+runs from `main` and must pin a stable prayog tag. The script refuses an
+existing tag, a dirty tree, a PR merged into another base or without a merge
+commit, versions that disagree with the tag, a pin whose prayog tag does not
+exist, a lock not synced from it, and notes that name a test programme
+(`tests/programme-terms.txt`, `tests/release-notes-terms.txt`) or still say
+TODO. Tell tenant operators the version and any re-run commands.
 
 ---
 

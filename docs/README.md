@@ -48,6 +48,7 @@ Stand up a **new** programme from zero (platform operator).
 |-----|---------|
 | [Local development](contributing/local-dev.md) | Editable install, pytest, smoke |
 | [Kit evolution](contributing/kit-evolution.md) | Tenant feedback → kit PR process |
+| [Releasing](contributing/kit-evolution.md#releasing-maintainers) | `scripts/release.py`: rc pre-releases, production guards |
 
 ---
 

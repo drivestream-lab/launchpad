@@ -1,0 +1,13 @@
+# Our own throwaway test programmes (regression and gate walks). They must not
+# appear anywhere this repo ships — docs, changelog, scripts, tests, fixtures.
+# Use a neutral demo name instead. One term per line,
+# case-insensitive, whole word. Lines starting with # are comments.
+orange-man
+orange_man
+hello_aloo
+hello-aloo
+hello_kallu
+hello-kallu
+ramu-kaka
+ramu_kaka
+lemon
