@@ -688,6 +688,27 @@ def _apply_harness_to_repo(
         return 1
     agent_skills_ref = skill_pins[0][1] if skill_pins else ""
 
+    # Before anything changes: the prayog-skills this pin lands on must carry a lock this launchpad reads.
+    from launchpad.v3 import contract as v3_contract
+    from launchpad.v3.contract import target_lock
+    target_commit, target_lk = "", None
+    for skill, concrete_ref in skill_pins:
+        if (skill.repo or "").split("/")[-1] != "prayog-skills":
+            continue
+        target_commit, target_lk, problem = target_lock(skill.org, skill.repo, concrete_ref, prayog_submodule)
+        if problem:
+            flag = "--meta" if target == meta_repo else f"--repo {target}"
+            print(f"ERROR: {problem} — nothing was changed.", file=sys.stderr)
+            from launchpad.v3.pin import supported_pin
+            print_next_box([f"set the prayog-skills ref for profile {profile_name} in harness-{org}.yaml to "
+                            f"{supported_pin() or 'contract-v3'} (the version whose contract this launchpad "
+                            f"carries), then: launchpad apply-harness {flag}"])
+            return 1
+    # the plan (and the apply) read the target commit's lock, not the current checkout's;
+    # run_apply_harness resets this when the repo is done
+    if target_lk is not None:
+        v3_contract._OVERRIDE = target_lk
+
     if not apply:
         con = profile.constitution
         if con:
@@ -700,9 +721,7 @@ def _apply_harness_to_repo(
             suffix = ""
             here = subprocess.run(["git", "-C", str(prayog_submodule), "rev-parse", "HEAD"],
                                   capture_output=True, text=True).stdout.strip()
-            tip = subprocess.run(["git", "ls-remote", skill_url, declared],
-                                 capture_output=True, text=True).stdout.split()
-            tip_sha = tip[-2] if len(tip) >= 2 else ""
+            tip_sha = target_commit
             if here and tip_sha and here != tip_sha:
                 suffix = f"  (tip moves {here[:7]} → {tip_sha[:7]})"
             elif here and tip_sha:
@@ -1094,24 +1113,28 @@ def _run_apply_harness(
     repo_role = entry.role if entry else ""
     if h.delivery_contract and not repo_role:
         return done(1, f"governance repos.{target} has no role — set role: <one of the contract's repo_roles>")
-    result = _apply_harness_to_repo(
-        repo_path,
-        profile,
-        profile_name,
-        org,
-        h.delivery_contract,
-        target=target,
-        meta_repo=meta_repo,
-        board_name=board_name,
-        board_url=board_url,
-        apply=apply,
-        meta_templates=cdir / "templates",
-        repo_role=repo_role,
-        enforcement_profile=gov.profile,
-        delivery_roles=h.delivery_roles,
-        known_teams=set(gov.team_names),
-        branch_policy=gov.policy,
-    )
+    from launchpad.v3 import contract as _v3c
+    try:
+        result = _apply_harness_to_repo(
+            repo_path,
+            profile,
+            profile_name,
+            org,
+            h.delivery_contract,
+            target=target,
+            meta_repo=meta_repo,
+            board_name=board_name,
+            board_url=board_url,
+            apply=apply,
+            meta_templates=cdir / "templates",
+            repo_role=repo_role,
+            enforcement_profile=gov.profile,
+            delivery_roles=h.delivery_roles,
+            known_teams=set(gov.team_names),
+            branch_policy=gov.policy,
+        )
+    finally:
+        _v3c._OVERRIDE = None
     if result != 0:
         report.add_check("apply", False, "apply-harness failed")
         return done(result, "apply-harness failed")

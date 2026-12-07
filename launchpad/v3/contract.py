@@ -37,7 +37,69 @@ def lock_path(submodule_root: Path | None = None) -> Path:
     return SHIPPED_LOCK
 
 
+# set by apply-harness while it plans a pin move: every lock read sees the target commit's lock
+_OVERRIDE: dict[str, Any] | None = None
+
+
+def missing_keys(data: dict[str, Any]) -> list[str]:
+    return [k for k in REQUIRED_KEYS if k not in data]
+
+
+def resolve_commit(url: str, ref: str) -> str:
+    """The commit a ref names (a tag is peeled to its commit; a SHA is itself)."""
+    import re
+    import subprocess
+    if re.fullmatch(r"[0-9a-f]{40}", ref):
+        return ref
+    out = subprocess.run(["git", "ls-remote", url, ref, f"{ref}^{{}}"], capture_output=True, text=True).stdout
+    rows = [ln.split() for ln in out.splitlines() if ln.strip()]
+    peeled = [r[0] for r in rows if r[1].endswith("^{}")]
+    return peeled[0] if peeled else (rows[0][0] if rows else "")
+
+
+def target_lock(org: str, repo: str, ref: str, submodule: Path | None = None) -> tuple[str, dict[str, Any] | None, str]:
+    """(commit, lock, problem) for the prayog-skills a pin move would land on — read before anything changes.
+
+    Reads the lock at that commit from GitHub (or from the submodule's objects after a fetch, which
+    leaves the working tree alone). problem is "" when this launchpad can read it; lock is None when
+    it could not be checked at all (offline, no token and no clone)."""
+    import base64
+    import os
+    import subprocess
+    url = f"https://github.com/{org}/{repo}"
+    commit = resolve_commit(url, ref)
+    if not commit:
+        return "", None, f"{ref!r} is not a branch, tag or commit of {org}/{repo}"
+    raw = None
+    if os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"):
+        try:
+            from launchpad.github_client import GitHubClient
+            with GitHubClient(dry_run=False) as client:
+                data = client.rest("GET", f"/repos/{org}/{repo}/contents/{LOCK_NAME}", params={"ref": commit})
+            raw = base64.b64decode((data or {}).get("content", "")).decode("utf-8") if data else None
+        except Exception:  # noqa: BLE001 — 404 (no lock at that commit) or offline: try the clone
+            raw = None
+    if raw is None and submodule is not None and (submodule / ".git").exists():
+        subprocess.run(["git", "-C", str(submodule), "fetch", "-q", "origin", commit], capture_output=True)
+        shown = subprocess.run(["git", "-C", str(submodule), "show", f"{commit}:{LOCK_NAME}"],
+                               capture_output=True, text=True)
+        raw = shown.stdout if shown.returncode == 0 else None
+    if raw is None:
+        return commit, None, ""
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return commit, None, f"the contract lock at {commit[:7]} is not valid JSON"
+    gone = missing_keys(data)
+    if gone:
+        return commit, data, (f"prayog-skills at {commit[:7]} ({ref}) is older than this launchpad supports "
+                              f"(its contract lock lacks {', '.join(gone)})")
+    return commit, data, ""
+
+
 def load_lock(submodule_root: Path | None = None) -> dict[str, Any]:
+    if _OVERRIDE is not None:
+        return _OVERRIDE
     path = lock_path(submodule_root)
     if not path.is_file():
         raise ContractError(f"contract lock not found: {path} — run launchpad apply-harness --apply so the pinned "

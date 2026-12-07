@@ -13,6 +13,22 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Fixed — forge gate pin-move findings
+
+- **An unsupported pin is refused before anything changes** (GR3-01):
+  `apply-harness` resolves the target ref to its commit and reads that commit's
+  contract lock first. If this launchpad cannot read it, the dry run and apply
+  both refuse, say "nothing was changed", and NEXT names the supported ref.
+- **`status` explains an unreadable pinned contract** (GR3-02) in one ✗ row
+  with the fix and a NEXT, instead of failing with empty sections.
+- **The dry run shows what apply does** (GR3-03, GR3-06): the commit a tag
+  points at (not the tag object), judged by the target commit's lock rather
+  than the current checkout's.
+- **`status` recommends only a pin whose contract this launchpad carries**
+  (GR3-04).
+- **The NEXT box never splits a word** (GR3-05): a long path runs past the
+  border so the command pastes whole.
+
 ### Fixed — forge gate GR re-check findings
 
 - **Moving the prayog pin no longer loops** (GR2-01): after `apply-harness`

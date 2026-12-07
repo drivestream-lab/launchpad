@@ -236,10 +236,8 @@ def _print_prayog_freshness(h: Any, repo_path: Path | None = None) -> bool:
         return False
     _section("Prayog skills pin")
     behind = False
-    try:
-        recorded = str(load_pin_decision().get("ref") or "").strip()
-    except FileNotFoundError:
-        recorded = ""
+    from launchpad.v3.pin import supported_pin
+    recorded = supported_pin()
     sha = ""  # the pin recorded in the repo's last commit (not the local checkout)
     if repo_path is not None:
         tree = _git_out(repo_path, "ls-tree", "HEAD", "prayog-skills").split()
@@ -249,9 +247,9 @@ def _print_prayog_freshness(h: Any, repo_path: Path | None = None) -> bool:
         if not recorded:
             print(f"  [?] prayog-skills @{declared}{at}  (this launchpad pins no prayog version — install launchpad from a release tag)")
         elif declared == recorded:
-            print(f"  [✔] prayog-skills @{declared}{at}  (the version this launchpad release pins)")
+            print(f"  [✔] prayog-skills @{declared}{at}  (the version whose contract this launchpad carries)")
         elif not re.match(r"^v\d", declared):
-            print(f"  [→] prayog-skills @{declared}{at}  (a branch, for pre-release use; this launchpad release pins {recorded})")
+            print(f"  [→] prayog-skills @{declared}{at}  (a branch, for pre-release use; this launchpad carries the contract of {recorded})")
             if sha:
                 url = next((f"https://github.com/{sk.org}/{sk.repo}" for pr in h.profiles.values() for sk in pr.skills
                             if (sk.repo or "").split("/")[-1] == "prayog-skills"), "")
@@ -267,7 +265,7 @@ def _print_prayog_freshness(h: Any, repo_path: Path | None = None) -> bool:
                         print(f"  [✗] {declared} has moved to {tip[0][:7]} — {lp}apply-harness --meta --apply")
                         behind = True
         else:
-            print(f"  [!] prayog-skills @{declared}{at}  — this launchpad release pins {recorded}; "
+            print(f"  [!] prayog-skills @{declared}{at}  — this launchpad carries the contract of {recorded}; "
                   f"bump skills[].ref in the harness config when ready")
     return behind
 
@@ -978,6 +976,27 @@ def _run_status(
     else:
         mark_ok = forge_ok and not forge_stale
         print(f"  [{_mark(mark_ok)}] Forge templates           ({forge_detail})")
+
+    # ── The pinned contract must be one this launchpad reads ─────────────────
+    if clone_ok and h and h.delivery_contract and (repo_path / "prayog-skills").is_dir():
+        from launchpad.v3.contract import ContractError, load_lock as _ll
+        try:
+            _ll(repo_path / "prayog-skills")
+        except ContractError as exc:
+            client_id = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
+            lp = f"launchpad {'--client ' + client_id + ' ' if client_id else ''}"
+            flag = "--meta" if meta else f"--repo {target}"
+            sha = subprocess.run(["git", "-C", str(repo_path / "prayog-skills"), "rev-parse", "--short", "HEAD"],
+                                 capture_output=True, text=True).stdout.strip()
+            _section("Delivery contract")
+            print(f"  [✗] the prayog-skills checkout ({sha or '?'}) is not one this launchpad reads ({exc})")
+            from launchpad.v3.pin import supported_pin
+            fix = (f"set the prayog-skills ref in harness-{org}.yaml to {supported_pin() or 'contract-v3'} (the "
+                   f"version whose contract this launchpad carries), then: {lp}apply-harness {flag} --apply")
+            print(f"      Fix: {fix}")
+            print_next_box([fix])
+            report.add_check("contract", False, str(exc))
+            return report.finish(1)
 
     # ── PM view: constitution pins + foundation freshness ────────────────────
     drift_detected = False

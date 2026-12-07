@@ -55,7 +55,10 @@ def wrap_next_line(line: str, width: int = INNER_WIDTH) -> list[str]:
 
         if split_at <= 0:
             idx = rest.rfind(" ", 0, width + 1)
-            split_at = idx if idx > 0 else width
+            if idx <= 0:  # one token longer than the box (a path): keep it whole, never split a word
+                idx = rest.find(" ", width)
+                idx = idx if idx > 0 else len(rest)
+            split_at = idx
 
         chunk = rest[:split_at].rstrip()
         if chunk:
@@ -66,8 +69,8 @@ def wrap_next_line(line: str, width: int = INNER_WIDTH) -> list[str]:
 
 
 def _body_row(text: str) -> str:
-    clipped = text[:INNER_WIDTH]
-    return f"║  {clipped:<{INNER_WIDTH}} ║"
+    # an overlong token runs past the border rather than being cut — the command must paste whole
+    return f"║  {text:<{INNER_WIDTH}} ║"
 
 
 def _border() -> str:
