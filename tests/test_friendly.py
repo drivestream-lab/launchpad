@@ -438,7 +438,7 @@ def test_apply_rulesets_dry_run_shows_pins_bypass_and_event_policies(tmp_path, c
 def test_every_policy_check_problem_names_its_fix() -> None:
     """Each problem the evaluator reports says who acts next (the status description and the job summary)."""
     from launchpad.v3 import policy_eval as pe
-    from tests.test_policy_eval import FEATURE, TASK, cfg_for, facts
+    from test_policy_eval import FEATURE, TASK, cfg_for, facts
 
     cfg = cfg_for(repo={"task_gate": "code-owner", "wave_signoff": "label"})
     cases = [facts(TASK, FEATURE, files=[{"filename": ".github/x.yml", "status": "added"}]),

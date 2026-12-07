@@ -6,7 +6,7 @@ import pytest
 
 from launchpad.v3 import policy_eval as pe
 from launchpad.v3.policy_eval import Facts
-from tests.test_v3_policies import _config, _gov
+from test_v3_policies import _config, _gov
 
 HEAD = "a" * 40
 OLD = "b" * 40
