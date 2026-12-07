@@ -79,11 +79,10 @@ Custom files: place under `meta/config/templates/` and keep `codeowners_template
 ## Reference copies (manual deploy when no delivery_contract)
 
 Copy into each repo as needed when not using `delivery_contract` in harness config.
-See [playbook/github/github-enforcement.md](../../playbook/github/github-enforcement.md).
 
 ### GitHub workflows
 
-When `harness-<org>.yaml` sets `delivery_contract` (e.g. `sdd-delivery/v2`),
+When `harness-<org>.yaml` sets `delivery_contract` (`sdd-delivery/v3`),
 `apply-harness --repo <name> --apply` seeds these into `.github/workflows/`
 (skip if the file already exists):
 

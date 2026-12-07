@@ -10,11 +10,11 @@ Before pushing public changes to `launchpad`:
 - [ ] `examples/tenant-meta/config/` uses 5-YAML model
 - [ ] `examples/tenant-meta/` contains structure only (no `launchpad/v1` WorkManifest YAML)
 - [ ] README states tenant vs kit separation
-- [ ] [CHANGELOG.md](../CHANGELOG.md) updated for releases
+- [ ] [CHANGELOG.md](../CHANGELOG.md) updated for releases (`scripts/release.py` checks it)
 - [ ] `launchpad --version` and `launchpad --help` work after `pip install .`
 - [ ] `pytest` passes (no network required for schema tests)
 - [ ] Example config validates against `examples/tenant-meta/config/`
 - [ ] `scripts/smoke-local.sh` exits 0 (dry-run only, no PAT required)
-- [ ] CI (`ci.yml`) passes on `main` and `develop`
+- [ ] CI (`ci.yml`) passes on the release base (`contract-v3` for rc releases)
 - [ ] No GitLab-specific commands in public CLI (`launchpad --help` output)
 - [ ] `.launchpad-version` in `examples/tenant-meta/` matches `pyproject.toml` version

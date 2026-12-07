@@ -1,5 +1,7 @@
 # Agent prompt templates
 
+> **v2-era (prayog v0.5.x). Not valid for `sdd-delivery/v3`; slated for removal.** The v3 walk is prayog [`docs/guide.md`](https://github.com/drivestream-lab/prayog-skills/blob/contract-v3/docs/guide.md).
+
 Copy-paste starters for Cursor Agent. **Use the section for your role** — workspace and skills differ.
 
 **Skills:** [skills-matrix.md](../playbook/harness/skills-matrix.md) · **Workflow:** [delivery-workflow.md](../playbook/ship/delivery-workflow.md) · **Audition:** [skills-audition.md](../playbook/harness/skills-audition.md)

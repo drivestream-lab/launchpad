@@ -29,7 +29,7 @@ incrementally.
 ```yaml
 apiVersion: launchpad/v1
 kind: Programme
-programme: KOLA                # Human name of the initiative
+programme: KOLA                # Human name of the programme
 programme_slug: kola           # Lowercase machine id; auto-derived if omitted
 org: apex-common               # GitHub org slug (exact spelling)
 meta_repo: kola-meta           # Control-plane repo name
@@ -183,20 +183,24 @@ inject a built-in stack list. See [docs/stacks.md](stacks.md).
 apiVersion: launchpad/v1
 kind: HarnessConfig
 org: apex-common
-delivery_contract: sdd-delivery/v2
+delivery_contract: sdd-delivery/v3
+channel: pre-release            # required to pin an rc tag (default: stable)
 delivery_roles:
-  engineering-gate: pe-team
+  intent-decider: pm-team
+  design-decider: tech-leads
+  release-decider: release-managers
+  housekeeping-decider: tech-leads
 
 profiles:
   meta-pm:
     skills:
       - repo: prayog-skills
-        # illustrative — tenant chooses the tag (v0.5.4+ for think-first PM lane)
-        ref: v0.5.4
+        # illustrative — tenant chooses the tag
+        ref: v3.0.0-rc.7
     skill_runtimes:
       - .agents/skills
       - .claude/skills
-    # PM skills (prd-think, prd-quality, validate chain) come from prayog profiles/meta-pm.yaml
+    # PM skills come from prayog profiles/meta-pm.yaml
 
   python-backend:
     constitution:
@@ -204,7 +208,7 @@ profiles:
       ref: v2.1.0
     skills:
       - repo: prayog-skills
-        ref: d3bd94e
+        ref: v3.0.0-rc.7
     skill_runtimes:
       - .agents/skills
       - .claude/skills
@@ -215,7 +219,7 @@ profiles:
       ref: v0.1.5
     skills:
       - repo: prayog-skills
-        ref: d3bd94e
+        ref: v3.0.0-rc.7
 
   flink:
     constitution:
@@ -223,7 +227,7 @@ profiles:
       ref: v0.3.1
     skills:
       - repo: prayog-skills
-        ref: d3bd94e
+        ref: v3.0.0-rc.7
 
   edge-agent:
     constitution:
@@ -231,7 +235,7 @@ profiles:
       ref: v0.1.0
     skills:
       - repo: prayog-skills
-        ref: d3bd94e
+        ref: v3.0.0-rc.7
 
 repos:
   special-repo: python-backend

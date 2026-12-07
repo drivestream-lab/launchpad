@@ -11,7 +11,7 @@ For standing up a **new** programme, see [tenant meta onboarding](../onboarding/
 | Layer | Where | Your access |
 |-------|-------|-------------|
 | Config YAML | `example-meta/config/` | Write (PRs to meta) |
-| PRDs / planning | `example-meta/prd/` | Write |
+| PRDs | `example-meta/docs/prd/` | Write |
 | Factory CLI | launchpad on your machine | Run `--meta` commands |
 | Skill symlinks | `.harness/skills/`, `.agents/skills/*` | Local only — rebuilt by `apply-harness` |
 
@@ -87,7 +87,7 @@ Open **`example-meta`** at the repo root (Cursor or Claude Code). Process: [cont
 |------|-------|
 | Author PRD | `/write-outline` then `/write-prd` → meta PR |
 | PM skills | `/write-prd`, `/run-readiness`, `/sign-gate` after `apply-harness --meta` |
-| Register new app repo | Edit `config/` → `init-client --repo` — see [greenfield app repo](../../playbook/operator/greenfield-app-repo.md) |
+| Register new app repo | Edit `config/` → `init-client --repo` — see [tenant meta onboarding](../onboarding/tenant-meta.md#step-6--day-n-app-repos) |
 | Readiness check | `launchpad --client example status --meta` |
 
 ---
@@ -99,8 +99,6 @@ Open **`example-meta`** at the repo root (Cursor or Claude Code). Process: [cont
 | PRDs, `config/` changes | `~/.config/launchpad/env.d/` |
 | `.harness-pin.yaml`, `AGENTS.md` | `.harness/skills/` symlinks |
 | Submodule gitlinks (prayog-skills, community) | `.agents/skills/<skill>/` symlinks (except prayog submodule) |
-
-See [harness pins](../../playbook/harness/harness-pins.md) for the full boundary.
 
 ---
 
@@ -152,4 +150,4 @@ Commit pin/submodule changes if needed. Re-run `apply-harness` locally even when
 
 - [Engineer setup](engineer-setup.md) — app repo, no PAT
 - [Multi-laptop](multi-laptop.md) — client registry
-- [Delivery workflow](../../playbook/ship/delivery-workflow.md)
+- [prayog `docs/guide.md`](https://github.com/drivestream-lab/prayog-skills/blob/contract-v3/docs/guide.md) — the walk

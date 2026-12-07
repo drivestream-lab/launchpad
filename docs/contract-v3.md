@@ -23,6 +23,9 @@ launchpad --client <id> status --meta
 
 App repo: same four apply commands with `--repo <name>`.
 
+A programme that pins an rc tag sets `channel: pre-release` in
+`harness-<org>.yaml`; the default `stable` channel refuses rc tags and branches.
+
 `programme.yaml` has no `workspace:` key. Workspace lives in `clients.yaml`.
 `init-client --force` is rejected with a hint — it is not `apply-scaffold --force`.
 
@@ -34,6 +37,12 @@ One ruleset per contract branch role (`sdd-governed-integration`, `-feature`,
 Enforcement profiles are gone in rc.8: who signs, reviews, verifies and accepts
 is governance `autonomy`, and the task-gate level is `task_gate` per repo (see
 [SCHEMA.md](SCHEMA.md#governanceconfig)).
+
+rc.8, in progress: launchpad generates the `policy-review`, `policy-gate` and
+`policy-audit` checks (`.github/workflows/policy*.yml`, `.github/prayog/policy.json`).
+On a **public** repo GitHub blocks `pull_request_target` unless a repo Actions
+event policy allows it; launchpad will create that policy and `status` will
+flag it when missing.
 
 GitHub Free cannot enforce rulesets on **private** repos — use public, or Team;
 launchpad refuses it with that fix.
@@ -48,7 +57,7 @@ Open the **repo root**. Skills are gitignored until clone + apply.
 | Claude Code | `.claude/skills/<name>/` | `/<name>` |
 
 `CLAUDE.md` is seeded once. Meta: `/write-outline` … `/sign-gate`.
-App: `/write-spec` … `/sign-gate`. Board: `/sync-tickets`.
+App: `/write-spec` … `/sign-gate`. Board: `/sync-board`.
 Last gate `done`/`stopped` **closes** the GitHub issue.
 
 The pin is a **clean slate**. Frozen v0.5.6 packages are not materialized;

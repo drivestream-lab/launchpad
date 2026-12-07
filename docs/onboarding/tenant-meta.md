@@ -26,7 +26,7 @@ Install tag: pick `<tag>` from [CHANGELOG.md](../../CHANGELOG.md).
 | Repo | Role |
 |------|------|
 | **launchpad** | Factory CLI — not copied into meta |
-| **example-meta** | Config SSOT, PRDs, work manifests, wiki |
+| **example-meta** | Config SSOT, PRDs |
 | **App repos** | Specs, code, harness pin |
 
 ---
@@ -46,8 +46,6 @@ Install tag: pick `<tag>` from [CHANGELOG.md](../../CHANGELOG.md).
 ```bash
 launchpad onboard interview
 ```
-
-Four questions: programme name, slug, GitHub org, workspace path.
 
 Writes:
 
@@ -91,7 +89,7 @@ launchpad --client example init-client --meta --dry-run
 launchpad --client example init-client --meta --apply
 ```
 
-Creates: team(s), `example-meta` repo, gitflow (`main` + `develop`), branch protection, project board.
+Creates: team(s), `example-meta` repo, gitflow (`main` + `develop`), project board.
 
 Clone if not already local:
 
@@ -118,6 +116,8 @@ See [scaffolding.md](../scaffolding.md).
 
 ```bash
 launchpad --client example apply-harness --meta --apply
+launchpad --client example apply-gates --meta --apply
+launchpad --client example apply-rulesets --meta --apply
 launchpad --client example apply-forge-templates --meta --apply
 launchpad --client example status --meta
 ```
@@ -137,11 +137,11 @@ For each new application repo:
 3. Edit `config/scaffold-<org>.yaml` if scaffolding
 4. `launchpad apply-scaffold --repo <name> --apply`
 5. `launchpad apply-harness --repo <name> --apply`
-6. `launchpad apply-forge-templates --repo <name> --apply`
-7. `launchpad status --repo <name>`
-8. Promote in `service-catalog-<org>.yaml`
-
-Full sequence: [greenfield app repo](../../playbook/operator/greenfield-app-repo.md).
+6. `launchpad apply-gates --repo <name> --apply`
+7. `launchpad apply-rulesets --repo <name> --apply`
+8. `launchpad apply-forge-templates --repo <name> --apply`
+9. `launchpad status --repo <name>`
+10. Promote in `service-catalog-<org>.yaml`
 
 ---
 
@@ -154,27 +154,12 @@ One-time configuration for your org (e.g. **example-org**).
 | Default repository permission | **Read** |
 | Two-factor authentication | Required for members |
 
-**Teams** — created by `init-client`. Add members in GitHub UI:
+**Teams** — created by `init-client` from governance; the interview binds a
+team to each decider. Add members in GitHub UI.
 
-| Team | Role |
-|------|------|
-| `pm-team` | Meta `develop` merges; spec handoff on app repos |
-| `backend-devs` | App repo `develop` merges (`python-backend`) |
-| `release-managers` | `main` only |
-| `platform-devs` | Factory / Terraform IaC / platform-tooling |
-| `frontend-devs` | BFF repos (`nextjs-frontend`) |
-| `data-platform-devs` | Data platform domain — owns stack `flink` |
-| `edge-agent-devs` | Edge agent repos |
-| `qa-team` | QA manifests and deploy verification |
-| `pe-team` | Technical review, ADR, harness/rules (CODEOWNERS) |
-
-Details: [teams and RBAC](../../playbook/ship/teams-and-rbac.md).
-
-**Project board** — fields and columns: [github-project.md](../../playbook/github/github-project.md).
-
-**Wiki** — [wiki-setup.md](../../playbook/wiki/wiki-setup.md).
-
-**Branch protection** requires GitHub Team plan — [bootstrap-prerequisites.md](bootstrap-prerequisites.md).
+**Rulesets** — GitHub Free cannot enforce them on private repos; launchpad
+refuses that combination. Use public repos or a paid plan —
+[bootstrap-prerequisites.md](bootstrap-prerequisites.md).
 
 ---
 
@@ -187,9 +172,9 @@ Details: [teams and RBAC](../../playbook/ship/teams-and-rbac.md).
 | Create teams + meta repo | ✓ `init-client --meta` | add members in GitHub UI |
 | Gitflow + board | ✓ `init-client` | |
 | Scaffold | ✓ `apply-scaffold` | |
-| Harness + forge | ✓ `apply-harness`, `apply-forge-templates` | |
+| Harness + forge | ✓ `apply-harness`, `apply-gates`, `apply-rulesets`, `apply-forge-templates` | |
 | Verify | ✓ `status` | |
-| Wave issues | | `/create-board-tickets` after spec merge |
+| Board tickets | | `/sync-board` (prayog skill) |
 
 ---
 
@@ -205,6 +190,8 @@ Details: [teams and RBAC](../../playbook/ship/teams-and-rbac.md).
 - [ ] init-client --meta --apply
 - [ ] apply-scaffold --meta (if enabled)
 - [ ] apply-harness --meta --apply
+- [ ] apply-gates --meta --apply
+- [ ] apply-rulesets --meta --apply
 - [ ] apply-forge-templates --meta --apply
 - [ ] status --meta green
 - [ ] .launchpad-version matches installed tag
@@ -212,7 +199,7 @@ Details: [teams and RBAC](../../playbook/ship/teams-and-rbac.md).
 ### First app (Day N)
 - [ ] governance YAML updated
 - [ ] init-client --repo <name> --apply
-- [ ] apply-scaffold / apply-harness / apply-forge-templates --repo
+- [ ] apply-scaffold / apply-harness / apply-gates / apply-rulesets / apply-forge-templates --repo
 - [ ] status --repo green
 ```
 
