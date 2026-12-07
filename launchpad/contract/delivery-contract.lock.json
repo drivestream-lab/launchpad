@@ -2636,13 +2636,18 @@
     "path": ".github/prayog/policy.json",
     "read_at": "base-ref",
     "shape": {
+      "org": "the programme org",
       "task_gate": "a task_gates level",
       "independent": "governance verify_independent",
       "wave_signoff": "a wave_signoff option",
       "verified_label": "task/verified",
       "guarded_paths": "[{path, deciders: [login]}]",
       "owners": "[{path, deciders: [login]}] \u2014 the code-owner map, from github.reviewers",
-      "gates": "{<gate>: {decider_team: slug, deciders: [login], attesters: [login]}}"
+      "gates": "{<gate>: {decider_team: slug, deciders: [login], attesters: [login]}}",
+      "agents": "[login] \u2014 governance agents (any other identity is a person)",
+      "autonomy": "{sign|review|verify|accept: {<gate>|<kind>|*: human|agent}} \u2014 governance autonomy (sign: {<gate>: {<kind>|*: \u2026}})",
+      "verifiers": "[login] \u2014 the verifiers team, or absent",
+      "kind_flows": "{<kind>: {flow, integrate_decider}} \u2014 governance overrides of kind_flows"
     }
   },
   "decision_kinds_lanes": {
