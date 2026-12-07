@@ -13,7 +13,7 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
-### Fixed — forge gate findings (hello_aloo, 2026-12-07)
+### Fixed — pre-release forge gate findings
 
 - **Every decider team is checked** (FG-02, FG-04): `status` and `apply-harness`
   check each decider in the contract — not only those with blocking REVIEWERS
@@ -50,7 +50,7 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
   a v2 release — every rc is a pre-release) and said "v0.5.5 available". It now
   compares with the pin this launchpad records: equal, a branch (pre-release
   use), or an older tag to bump. The unused latest-release lookup is removed.
-  Found by the hello_aloo gate walk.
+  Found by the pre-release gate walk.
 - The AGENTS blocks tell people they can re-check any step or gate an agent
   says passed (prayog-skills guide § Checking a step). The shipped lock is
   synced to prayog `contract-v3` @ 3d6e61f (validators, handoff_from, produces).
@@ -93,7 +93,7 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 - Dead code removed: `v3/labels.py`, `templates/INIT-PRD-outline.md`.
 
 
-### Fixed — onboarding blockers from the hello_kallu gate (F01–F03, F08, F09, F12–F14, F16, F27, F28)
+### Fixed — onboarding blockers from the pre-release gate (F01–F03, F08, F09, F12–F14, F16, F27, F28)
 
 - **Preflight** (`launchpad/preflight.py`): `doctor` and `init-client` check the
   token's scopes (repo, admin:org, workflow, project) and refuse with the

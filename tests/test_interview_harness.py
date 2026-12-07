@@ -56,8 +56,8 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
 
     answers = iter(
         [
-            "hello_kallu",  # programme (underscore)
-            "",  # slug: accept the derived hello-kallu
+            "demo_prog",  # programme (underscore)
+            "",  # slug: accept the derived demo-prog
             "demo-org",  # org
             str(tmp_path / "ws"),  # workspace
             "contract-v3",  # prayog ref
@@ -76,18 +76,18 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
 
     run_interview(input_fn=lambda prompt: next(answers), out=out)
 
-    cfg = tmp_path / "ws" / "hello-kallu-meta" / "config"
+    cfg = tmp_path / "ws" / "demo-prog-meta" / "config"
     harness = yaml.safe_load((cfg / "harness-demo-org.yaml").read_text())
     gov = yaml.safe_load((cfg / "governance-demo-org.yaml").read_text())
     assert harness["delivery_contract"] == "sdd-delivery/v3"
     assert set(harness["delivery_roles"]) == set(deciders(load_lock()))
-    assert harness["delivery_roles"]["intent-decider"] == "hello-kallu-intent"
+    assert harness["delivery_roles"]["intent-decider"] == "demo-prog-intent"
     assert harness["profiles"]["meta-pm"]["skills"][0]["ref"] == "contract-v3"
     members = {t["name"]: t["members"] for t in gov["teams"]}
-    assert members["hello-kallu-intent"] == ["ana"] and members["hello-kallu-design"] == ["raj", "lee"]
+    assert members["demo-prog-intent"] == ["ana"] and members["demo-prog-design"] == ["raj", "lee"]
     assert "Not GitHub logins" in out.getvalue()
-    assert gov["profile"] == "github" and gov["repos"]["hello-kallu-meta"]["visibility"] == "public"
-    assert gov["project_board"]["name"] == "hello_kallu"
+    assert gov["profile"] == "github" and gov["repos"]["demo-prog-meta"]["visibility"] == "public"
+    assert gov["project_board"]["name"] == "demo_prog"
     assert "require_pr_reviews" not in gov["policy"]
     load_governance(cfg / "governance-demo-org.yaml")
     load_harness(cfg / "harness-demo-org.yaml")
