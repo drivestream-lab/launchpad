@@ -1,8 +1,8 @@
-# What changed: launchpad v0.5.x → v0.5.40-rc.6
+# What changed: launchpad v0.5.x → v0.5.40-rc.7
 
 Greenfield: [`contract-v3.md`](contract-v3.md). This page is the factory delta.
 
-| Topic | v0.5.x + prayog `v0.5.6` | `v0.5.40-rc.6` + prayog `v3.0.0-rc.6` |
+| Topic | v0.5.x + prayog `v0.5.6` | `v0.5.40-rc.7` + prayog `v3.0.0-rc.7` |
 |---|---|---|
 | Pin | `sdd-delivery/v2`, skill path `skills/{lane}/<name>/` | `sdd-delivery/v3`, `skills/{name}/` |
 | Slash list | `/prd-think`, `/spec-draft`, `/pre-implement`, `/create-board-tickets` | `/write-outline`, `/write-spec`, `/build-wave`, `/sync-tickets` |
@@ -17,6 +17,6 @@ Greenfield: [`contract-v3.md`](contract-v3.md). This page is the factory delta.
 | Closure | `/purge-initiative-artifacts-*` | no purge command in the pin |
 
 The v3 pin is a **clean slate**: frozen `skills/{requirements,development,engg-reviews}/`
-are not on `v3.0.0-rc.6`. They remain on tag `v0.5.6`. In-flight v0.5.6
+are not on `v3.0.0-rc.7`. They remain on tag `v0.5.6`. In-flight v0.5.6
 programmes stay on that pin. New programmes take rc.6. Mandate and
-mandate-sandbox are re-applied with rc.6 through `launchpad apply-harness`.
+mandate-sandbox are re-applied with rc.7 through `launchpad apply-harness`.

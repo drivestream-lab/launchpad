@@ -1,15 +1,15 @@
 # Contract v3 (greenfield)
 
-Launchpad on `contract-v3` pins **prayog-skills `v3.0.0-rc.6`**
-(`sdd-delivery/v3`). Kit tag: **`v0.5.40-rc.6`**.
+Launchpad on `contract-v3` pins **prayog-skills `v3.0.0-rc.7`**
+(`sdd-delivery/v3`). Kit tag: **`v0.5.40-rc.7`**.
 
 Knew the v0.5.x factory? [`v2-to-v3.md`](v2-to-v3.md). Human skill walk:
-[prayog `docs/guide.md`](https://github.com/drivestream-lab/prayog-skills/blob/v3.0.0-rc.6/docs/guide.md).
+[prayog `docs/guide.md`](https://github.com/drivestream-lab/prayog-skills/blob/v3.0.0-rc.7/docs/guide.md).
 
 ## Day 0–1
 
 ```bash
-pipx install "launchpad @ git+https://github.com/drivestream-lab/launchpad@v0.5.40-rc.6"
+pipx install "launchpad @ git+https://github.com/drivestream-lab/launchpad@v0.5.40-rc.7"
 
 launchpad onboard interview
 # set GITHUB_TOKEN in ~/.config/launchpad/env.d/<id>.env

@@ -98,8 +98,9 @@ def main() -> int:
         if gaps:
             fail(f"{name} not ready: {gaps}", errors)
 
-    if "v3.0.0-rc.6" not in plan_path.read_text(encoding="utf-8"):
-        fail("apply-plan.md must name v3.0.0-rc.6", errors)
+    from launchpad.v3.pin import PIN_REF
+    if PIN_REF not in plan_path.read_text(encoding="utf-8"):
+        fail(f"apply-plan.md must name the pin {PIN_REF}", errors)
 
     if errors:
         print("FAIL  mandate-sandbox dry-run")
