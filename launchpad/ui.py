@@ -68,13 +68,12 @@ def wrap_next_line(line: str, width: int = INNER_WIDTH) -> list[str]:
     return chunks or [line[:width]]
 
 
-def _body_row(text: str) -> str:
-    # an overlong token runs past the border rather than being cut — the command must paste whole
-    return f"║  {text:<{INNER_WIDTH}} ║"
+def _body_row(text: str, width: int = INNER_WIDTH) -> str:
+    return f"║  {text:<{width}} ║"
 
 
-def _border() -> str:
-    return "═" * (len(_body_row("")) - 2)
+def _border(width: int = INNER_WIDTH) -> str:
+    return "═" * (len(_body_row("", width)) - 2)
 
 
 # commands that act on a programme (onboard, clients and whoami do not)
@@ -128,22 +127,24 @@ class client_output:
 
 
 def format_next_box(lines: list[str]) -> str:
-    """Format a bordered NEXT block with wrapped, width-aligned rows."""
+    """Format a bordered NEXT block with wrapped, width-aligned rows. A token longer than the box (a long
+    path) is never cut — the command must paste whole — so the box widens to hold it."""
     wrapped: list[str] = []
     lines = [with_client(ln) for ln in lines]
+    width = max([INNER_WIDTH, *(len(w) for ln in lines for w in ln.split())])
     for line in lines:
         if not line.strip():
             wrapped.append("")
         else:
-            wrapped.extend(wrap_next_line(line.strip()))
+            wrapped.extend(wrap_next_line(line.strip(), width))
 
-    border = _border()
+    border = _border(width)
     rows = [
         f"╔{border}╗",
-        _body_row("NEXT:"),
+        _body_row("NEXT:", width),
         f"╠{border}╣",
     ]
-    rows.extend(_body_row(line) for line in wrapped)
+    rows.extend(_body_row(line, width) for line in wrapped)
     rows.append(f"╚{border}╝")
     return "\n".join(rows)
 

@@ -12,7 +12,7 @@ from launchpad.schema.governance import GovernanceSchema
 from launchpad.v3.contract import load_lock
 from launchpad.v3.policies import (
     EVALUATOR, EVENT_POLICY_ALLOW, EVENT_POLICY_REST, GITHUB_ACTIONS_APP_ID, actions_event_policies, branch_names,
-    decider_drift, drift, ensure_event_policies, event_policy_problems, generated_files, harness_pr_approval,
+    decider_drift, drift, ensure_event_policies, event_policy_problems, generated_files, list_event_policies, harness_pr_approval,
     policy_config, pr_needs, standing_branches,
 )
 from launchpad.v3.reviewers import render_reviewers
@@ -47,7 +47,7 @@ def _config(gov: GovernanceSchema, repo: str = "shop-api", role: str = "service"
 
 def test_programme_names_its_branches() -> None:
     assert branch_names(LOCK, {}) == {"integration": "develop", "feature": "feature/{id}", "release": "main"}
-    names = branch_names(LOCK, {"integration_branch": "integration", "default_branch": "trunk"})
+    names = branch_names(LOCK, {"integration_branch": "integration", "release_branch": "trunk"})
     assert names == {"integration": "integration", "feature": "feature/{id}", "release": "trunk"}
     assert standing_branches(LOCK, {}) == {"integration": "develop", "release": "main"}
 
@@ -216,10 +216,17 @@ def test_actions_event_policies_are_idempotent_by_name() -> None:
     assert ensure_event_policies(rest, "acme", "shop-api", LOCK)[0].startswith("created")
     assert [c[0] for c in rest.calls].count("POST") == 2
     live = [{**want[0], "id": 1}, {**want[1], "id": 2, "enforcement": "evaluate"}]
-    rest = _Rest({"/repos/acme/shop-api/actions/policies": {"total_count": 2, "policies": live}})
+    # the real list payload carries no conditions or rules: each policy is read by id before comparing
+    listed = [{"id": p["id"], "name": p["name"], "enforcement": p["enforcement"]} for p in live]
+    rest = _Rest({"/repos/acme/shop-api/actions/policies": {"total_count": 2, "policies": listed},
+                  "/repos/acme/shop-api/actions/policies/1": live[0], "/repos/acme/shop-api/actions/policies/2": live[1]})
     assert ensure_event_policies(rest, "acme", "shop-api", LOCK) == [
         f"Actions event policy {EVENT_POLICY_ALLOW} unchanged", f"updated Actions event policy {EVENT_POLICY_REST}"]
     assert ("PUT", "/repos/acme/shop-api/actions/policies/2", want[1]) in rest.calls
+    same = [{**want[0], "id": 1}, {**want[1], "id": 2}]
+    rest = _Rest({"/repos/acme/shop-api/actions/policies": {"total_count": 2, "policies": listed},
+                  "/repos/acme/shop-api/actions/policies/1": same[0], "/repos/acme/shop-api/actions/policies/2": same[1]})
+    assert event_policy_problems(list_event_policies(rest, "acme", "shop-api"), want) == []
     assert event_policy_problems(live[:1], want) == [f"Actions event policy {EVENT_POLICY_REST} is missing"]
 
 
@@ -242,10 +249,11 @@ def test_status_says_what_each_pull_request_needs() -> None:
 
 def test_harness_pin_pr_names_who_approves() -> None:
     gov = _gov()
-    note = harness_pr_approval(LOCK, gov, ROLES, ["prayog-skills", "AGENTS.md"])
+    note = harness_pr_approval(LOCK, _gov({"verify_independent": False}), ROLES, ["prayog-skills", "AGENTS.md"])
     assert note == "then policy-gate (harness) needs a shop-ops (housekeeping-decider) approval on the head"
     note = harness_pr_approval(LOCK, gov, ROLES, ["prayog-skills", ".github/workflows/policy.yml"])
-    assert note.endswith("and a shop-rel approval (it changes .github/)")
+    assert "and a shop-rel approval (it changes .github/)" in note
+    assert note.endswith("so an agent or a second person opens it")  # independence: the signer never opens it
 
 
 def test_status_policy_section_reports_drift_with_the_fix(tmp_path, capsys, monkeypatch) -> None:

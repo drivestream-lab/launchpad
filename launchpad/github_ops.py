@@ -24,13 +24,23 @@ _SET_OPTIONS = """mutation($f:ID!,$o:[ProjectV2SingleSelectFieldOptionInput!]!){
   updateProjectV2Field(input:{fieldId:$f,singleSelectOptions:$o}){projectV2Field{... on ProjectV2SingleSelectField{id}}}}"""
 
 
-def ensure_board_columns(client: GitHubClient, org: str, number: int, states: list[str]) -> bool:
-    """Make the Project's Status options the contract's board states, in order. True when changed."""
+def _status_field(client: GitHubClient, org: str, number: int) -> dict[str, Any]:
     data = client.graphql(_STATUS_FIELD, {"org": org, "n": number}) or {}
     nodes = (((data.get("organization") or {}).get("projectV2") or {}).get("fields") or {}).get("nodes") or []
     status = next((f for f in nodes if f and f.get("name") == "Status"), None)
     if status is None:
         raise GitHubError(f"project {org}#{number} has no Status field")
+    return status
+
+
+def board_columns(client: GitHubClient, org: str, number: int) -> list[str]:
+    """The Project's Status options, in order."""
+    return [o["name"] for o in _status_field(client, org, number).get("options") or []]
+
+
+def ensure_board_columns(client: GitHubClient, org: str, number: int, states: list[str]) -> bool:
+    """Make the Project's Status options the contract's board states, in order. True when changed."""
+    status = _status_field(client, org, number)
     have = [o["name"] for o in status.get("options") or []]
     if have == list(states):
         print(f"  Board columns already match the contract: {', '.join(states)}")
@@ -298,12 +308,10 @@ def ensure_branch(
 
 
 def set_default_branch(client: GitHubClient, org: str, repo: str, branch: str) -> None:
-    """Set default branch, creating it from auto_init ``main``/``master`` when needed.
+    """Set the default branch, creating it from the current default (or ``main``/``master``) when needed.
 
-    Org repos created with ``auto_init: true`` start on ``main``. Programmes that
-    set ``policy.default_branch: develop`` previously failed with HTTP 422
-    ("branch develop was not found"). Seed the target branch from an existing
-    tip first, then flip the default.
+    Org repos created with ``auto_init: true`` start on ``main``; launchpad makes the
+    integration branch the default, so seed it from an existing tip first, then flip.
     """
     if not repo_exists(client, org, repo):
         print(f"  WARN: cannot set default branch — repo missing: {org}/{repo}")
@@ -565,17 +573,6 @@ def ensure_merge_commit_only(client: GitHubClient, org: str, repo: str, *,
         body["delete_branch_on_merge"] = True
     client.rest("PATCH", f"/repos/{org}/{repo}", json_body=body)
     print(f"  ✔  merge-commit-only{' + delete branch on merge' if delete_branch_on_merge else ''}: {org}/{repo}")
-
-
-def delete_ruleset_named(client: GitHubClient, org: str, repo: str, name: str) -> bool:
-    """Delete the repo ruleset with this name, if any. True when one was deleted."""
-    listed = client.rest("GET", f"/repos/{org}/{repo}/rulesets")
-    for item in listed if isinstance(listed, list) else []:
-        if isinstance(item, dict) and str(item.get("name") or "") == name:
-            client.rest("DELETE", f"/repos/{org}/{repo}/rulesets/{item.get('id')}")
-            print(f"  ✔  removed ruleset {name!r} (replaced by one ruleset per branch role)")
-            return True
-    return False
 
 
 def ensure_ruleset(

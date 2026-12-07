@@ -117,7 +117,7 @@ bypass:
 decider_source: {type: generated}
 
 policy:
-  default_branch: main
+  release_branch: main
   integration_branch: develop
 
 project_board:
@@ -155,7 +155,7 @@ recommendation, and writes each answer, even one equal to the default.
 | Key | Options | Default | Meaning |
 |---|---|---|---|
 | `agents` | `[{login, type, model}]`, type from `agents.types` (app, machine-user) | [] | The agent identities. Unlisted logins count as people (`agents.unlisted`); each policy status names who acted as human or agent, and `status` warns about a bot that acted in a recent pull request without being listed. Agents never hold admin or bypass (`agents.forbidden_rights`); `status` checks both and that each identity exists. |
-| `autonomy` | `{sign: {<gate>\|'*': {<kind>\|'*': human\|agent}}, review\|verify\|accept: {<kind>\|'*': human\|agent}}` | `autonomy.default`: sign human, review agent, verify human, accept human | Who may do each act. human = only a person of the owning team; agent = a listed agent may also act. The most specific rule wins (gate, then kind, before `*`); unset acts fall back to the contract default. **With the default `verify: human` and `task_gate: reviewed`, every task PR waits for a person's `task/verified`;** an agent-only programme sets `verify: {'*': agent}`. The interview always asks this (`governance.autonomy.interview: ask`). |
+| `autonomy` | `{sign: {<gate>\|'*': {<kind>\|'*': human\|agent}}, review\|verify\|accept: {<kind>\|'*': human\|agent}}` | `autonomy.default`: sign human, review agent, verify human, accept human | Who may do each act. human = only a person of the owning team; agent = a listed agent may also act. The most specific rule wins (gate, then kind, before `*`); unset acts fall back to the contract default. **With the default `verify: human` and `task_gate: reviewed`, every task PR waits for a person's `task/verified`;** an agent-only programme sets `verify: {'*': agent}`. The policy checks apply it: an agent's approval or attestation signs a gate (or a `.github/` change) only where `sign` for that gate and kind is agent; otherwise the status says why, e.g. `prd: needs a human signer; <login> is an agent`. The interview always asks this (`governance.autonomy.interview: ask`), `sign` for every gate or per gate. |
 | `verifiers` | a team from `teams:`, or none | none | A team that verifies task PRs. |
 | `verify_independent` | true, false | true | The verifier is never an author of the task. |
 | `kind_flows` | `{kind: {flow, integrate_decider}}` | `kind_flows` | Override the flow (feature, shortcut, shortcut-if-single-task) or the integrate decider per building kind. Kinds that build nothing (flow none) cannot be overridden; the integrate gate always stays. |
@@ -168,6 +168,7 @@ recommendation, and writes each answer, even one equal to the default.
 - `repos.<name>.stack` must exist in `stack_profiles`; `repos.<name>.teams` must reference declared team names.
 - Teams are visible (`teams.visibility` in the lock): `privacy: secret` is refused, and `status` flags a secret team on GitHub with the `gh api` fix.
 - `init-client`, `apply-rulesets` and `status` refuse a private repo in an org on GitHub Free: rulesets are not enforced there, so every gate would be advisory. Fix: `visibility: public`, or upgrade the org.
+- `policy` names the branches of the contract's standing roles: `integration_branch` (default `develop`) and `release_branch` (default `main`). The integration branch is each repo's GitHub default branch (GitHub loads the policy workflows from it); `init-client`, `apply-harness` and `apply-rulesets` set it, and `status` flags a different one.
 - `status` shows each repo's task-gate level and what a task PR needs, its wave sign-off and required checks, the flow per kind, autonomy, agents, verifiers, bypass and the decider source.
 
 ---

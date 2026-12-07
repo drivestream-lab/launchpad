@@ -1,5 +1,5 @@
-"""apply-rulesets — push the contract's ruleset per branch role and the Actions event policies to GitHub
-(#95, #116, #125, #128, #130, #140)."""
+"""apply-rulesets — push the contract's ruleset per branch role and the Actions event policies to GitHub,
+and make the integration branch the default branch (#95, #116, #125, #128, #130, #140)."""
 
 from __future__ import annotations
 
@@ -15,8 +15,9 @@ from launchpad.schema.governance import load_governance
 from launchpad.schema.programme import load_programme
 from launchpad.ui import print_next_box
 from launchpad.v3.contract import load_lock
-from launchpad.v3.policies import actions_event_policies, branch_names, ensure_event_policies
-from launchpad.v3.ruleset import RULESET_NAME, BypassError, github_rulesets, resolve_bypass
+from launchpad.v3.policies import (DefaultBranchError, actions_event_policies, branch_names, ensure_event_policies,
+                                   ensure_integration_default)
+from launchpad.v3.ruleset import BypassError, github_rulesets, resolve_bypass
 
 
 def _find_config(config_dir: Path, pattern: str) -> Path | None:
@@ -145,8 +146,11 @@ def run_apply_rulesets(
     delete_on_merge = bool(lock["branches"].get("delete_on_merge"))
     try:
         with GitHubForgeProvider(dry_run=not apply) as forge:
+            if token:
+                print(f"  {'✔  ' if apply else ''}"
+                      + ensure_integration_default(forge.client, org, target, names["integration"], apply=apply,
+                                                   flag=flag))
             forge.ensure_merge_commit_only(org, target, delete_branch_on_merge=delete_on_merge)
-            forge.delete_ruleset_named(org, target, RULESET_NAME)
             for body in bodies:
                 forge.ensure_ruleset(org, target, body)
             if apply:
@@ -154,6 +158,10 @@ def run_apply_rulesets(
                     print(f"  ✔  {line}")
             else:
                 print(f"  [dry-run] ensure Actions event policies by name: {org}/{target}")
+    except DefaultBranchError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        print_next_box([f"{str(exc).split(' — ', 1)[-1]}, then: {_lp()}apply-rulesets {flag} --apply"])
+        return 1
     except GitHubError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         print_next_box([f"fix the GitHub error above (token scopes: repo, admin:org), then: "
@@ -162,6 +170,18 @@ def run_apply_rulesets(
 
     if not apply:
         print_next_box([f"{_lp()}apply-rulesets {flag} --apply"])
+    elif _forge_templates_missing(workspace, client_id, config_dir, target):
+        print_next_box([f"{_lp()}apply-forge-templates {flag} --apply   (issue forms and the PR template)"])
     else:
         print_next_box([f"{_lp()}status {flag}"])
     return 0
+
+
+def _forge_templates_missing(workspace: Path | None, client_id: str | None, config_dir: Path, target: str) -> bool:
+    """True when the clone has no issue forms yet (apply-forge-templates comes next in the bootstrap)."""
+    try:
+        ws = resolve_programme_workspace(client_id=client_id, config_dir=config_dir, override=workspace)
+    except ClientRegistryError:
+        return False
+    clone = Path(ws).expanduser() / target
+    return clone.is_dir() and not (clone / ".github" / "ISSUE_TEMPLATE" / "config.yml").is_file()

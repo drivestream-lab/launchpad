@@ -2,9 +2,11 @@
 
 launchpad copies this file verbatim to `.github/prayog/policy_eval.py`; the
 generated workflows run it from the commit their own definition was loaded
-from (pull_request_target: the base branch; issue_comment / workflow_run: the
-default branch). It never checks out or runs pull-request code, and reads its
-configuration, `.github/prayog/policy.json`, at the pull request's BASE ref.
+from (pull_request_target, issue_comment and workflow_run: the default branch,
+which launchpad makes the integration branch). It never checks out or runs
+pull-request code, and reads its configuration, `.github/prayog/policy.json`,
+at the pull request's BASE ref (at the default branch when the base has none
+yet: a release branch before its first release).
 
 Modes (argv[1]):
   evaluate      policy.yml: posts the commit statuses policy-review, policy-gate and
@@ -13,7 +15,8 @@ Modes (argv[1]):
   audit         policy-audit.yml: a push to an integration or feature branch must come
                 from a merged pull request whose policy statuses passed on its head and
                 were posted by policy.yml on a trusted event (provenance). A finding
-                posts policy-audit=failure and opens an issue with a NEXT line.
+                posts policy-audit=failure and opens an issue with a NEXT line. The merge that
+                first adds the policy files passes when its gate passes on its head.
   branch-name   policy-branch-name.yml: the head branch is a branch kind the base accepts.
   merge-source  policy-merge-source.yml: the head's branch kind may merge into the base.
 
@@ -36,6 +39,7 @@ from typing import Any
 
 POLICY_JSON = ".github/prayog/policy.json"
 NA = "n/a"
+BOOTSTRAP = "policy files not yet on the base branch: bootstrap PR"
 STATUS_MAX = 140  # GitHub caps a commit status description at 140 characters
 
 
@@ -167,12 +171,21 @@ def blockers(f: Facts) -> list[str]:
     return [u for u, r in latest_reviews(f).items() if r["state"] == "CHANGES_REQUESTED"]
 
 
-def allowed(cfg: dict[str, Any], act: str, kind: str, login: str) -> bool:
-    """An agent identity acts only where autonomy lets an agent do the act for the kind; people always may."""
+def allowed(cfg: dict[str, Any], act: str, kind: str, login: str, gate: str | None = None) -> bool:
+    """An agent identity acts only where autonomy lets an agent do the act; people always may.
+
+    sign is keyed by gate, then kind (autonomy.sign.<gate>.<kind>); the other acts by kind. '*' is the
+    fallback at each level."""
     if login not in (cfg.get("agents") or []):
         return True
     rule = (cfg.get("autonomy") or {}).get(act) or {}
+    if any(isinstance(v, dict) for v in rule.values()):
+        rule = rule.get(gate or "*") or rule.get("*") or {}
     return str(rule.get(kind, rule.get("*", "human"))) == "agent"
+
+
+def agent_refused(gates: list[str], login: str) -> str:
+    return f"{'/'.join(gates)}: needs a human signer; {login} is an agent"
 
 
 def is_bot(login: str) -> bool:
@@ -359,16 +372,25 @@ def candidate_gates(cfg: dict[str, Any], f: Facts, role: str, head: dict[str, st
     return unsigned if not signing and unsigned else (signing or found)
 
 
-def guard_verdict(cfg: dict[str, Any], f: Facts) -> tuple[bool, str, list[str]]:
+def guard_verdict(cfg: dict[str, Any], f: Facts, gates: list[str] | None = None,
+                  kind: str = "") -> tuple[bool, str, list[str]]:
     """guarded_paths: a change under a guarded path (.github/) needs a fresh, independent approval by its
-    decider at every level, whatever else passes."""
+    decider at every level, whatever else passes. An agent's approval counts only where autonomy lets an
+    agent sign the pull request's gate."""
+    gates = gates or ["*"]
     approvers = [a for a in fresh_approvers(f) if independent(cfg, f, a)]
     for guard in cfg.get("guarded_paths") or []:
         hit = [x["filename"] for x in f.files if path_matches(x["filename"], guard["path"])]
-        if hit and not any(a in guard["deciders"] for a in approvers):
-            team = guard.get("decider_team") or "the decider team"
-            return False, f"changes {guard['path']} ({len(hit)} file(s)): needs a {team} approval on {short(f.head_sha)}", \
-                [f"a member of {team} approves (it changes {guard['path']})"]
+        if not hit:
+            continue
+        deciders = [a for a in approvers if a in guard["deciders"]]
+        if any(all(allowed(cfg, "sign", kind, a, g) for g in gates) for a in deciders):
+            continue
+        team = guard.get("decider_team") or "the decider team"
+        why = f"changes {guard['path']} ({len(hit)} file(s)): needs a {team} approval on {short(f.head_sha)}"
+        if deciders:
+            why = f"changes {guard['path']}: needs a human {team} signer; {deciders[0]} is an agent"
+        return False, why, [f"a member of {team} approves (it changes {guard['path']})"]
     return True, "", []
 
 
@@ -429,7 +451,14 @@ def gate_verdict(cfg: dict[str, Any], f: Facts, gates: list[str], kind: str) -> 
     ctx = "policy-gate"
     rules = {g: gate_rule(cfg, g, kind) for g in gates}
     approvers = [a for a in fresh_approvers(f) if independent(cfg, f, a)]
-    signers = [a for a in approvers if any(a in r["deciders"] for r in rules.values())]
+    signers: list[str] = []
+    refused: list[str] = []
+    for a in approvers:
+        own = [g for g, r in rules.items() if a in r["deciders"]]
+        if any(allowed(cfg, "sign", kind, a, g) for g in own):
+            signers.append(a)
+        elif own:
+            refused.append(agent_refused(own, a))
     attested, ignored = accepted_attestations(cfg, f, gates, kind)
     teams = sorted({r["decider_team"] for r in rules.values() if r["decider_team"]}) or ["the decider team"]
     attesters = sorted({a for r in rules.values() for a in r["attesters"]})
@@ -444,13 +473,15 @@ def gate_verdict(cfg: dict[str, Any], f: Facts, gates: list[str], kind: str) -> 
     if f.open_findings:
         missing.append(f"the policy-audit finding on {f.head_ref} is repaired and its issue closed "
                        f"({f.open_findings[0]}), then comment on this pull request")
-    ok, why, more = guard_verdict(cfg, f)
+    ok, why, more = guard_verdict(cfg, f, gates, kind)
     missing += more
     label = "/".join(gates)
     if missing:
         detail = "; ".join(missing)
         if ignored:
             detail += f" (ignored: {ignored[0]})"
+        if refused and not signers and not attested:
+            return Verdict(ctx, False, f"{refused[0]} — {detail}", missing)
         return Verdict(ctx, False, why or f"{label}: needs {detail}", missing)
     by = named(cfg, signers, "approval") if signers else named(cfg, attested, "attestation")
     return Verdict(ctx, True, f"{label}: signed by {by}")
@@ -545,6 +576,30 @@ def audit_push(cfg: dict[str, Any], branch: str, sha: str, actor: str, pr: dict[
     return ""
 
 
+def bootstrap_finding(cfg: dict[str, Any], f: Facts) -> str:
+    """The merge that first adds the policy files cannot be gated by them (they are not on the base yet).
+    '' when its gate and guards pass on the merged head now (a decider approved it), else the finding."""
+    failed = [v for v in evaluate(cfg, f) if v.context != "policy-audit" and not v.ok]
+    if not failed:
+        return ""
+    return f"PR #{f.number} added the policy files without a decider approval on {short(f.head_sha)}: {failed[0].why}"
+
+
+def repair_hint(cfg: dict[str, Any], branch: str, f: Facts | None) -> str:
+    """The repair command for a finding, with the gate and item filled in from the merged pull request."""
+    repair = str(cfg.get("repair") or "/sign-gate {gate} {id} --repair")
+    if f is None:
+        return repair
+    head = classify(f.head_ref, cfg) or {}
+    role = base_role(branch, cfg) or ""
+    gates = candidate_gates(cfg, f, role, head) if head and role else []
+    if head.get("id"):
+        repair = repair.replace("{id}", head["id"])
+    if len(gates) == 1:
+        repair = repair.replace("{gate}", gates[0])
+    return repair
+
+
 def audit_title(branch: str, sha: str) -> str:
     return f"policy-audit: ungated change on {branch} ({short(sha)})"
 
@@ -591,6 +646,26 @@ class GitHub:
         import base64
         got = self.req("GET", self.r(f"/contents/{POLICY_JSON}"), params={"ref": ref})
         return json.loads(base64.b64decode(got["content"]).decode("utf-8"))
+
+    def has_config(self, ref: str) -> bool:
+        try:
+            self.config(ref)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return False
+            raise
+        return True
+
+    def config_for(self, base: str, default: str) -> dict[str, Any] | None:
+        """policy.json at the base, else at the default branch (the integration branch: a release branch
+        has no policy files before its first release); None when neither has it (the bootstrap PR)."""
+        for ref in dict.fromkeys(r for r in (base, default) if r):
+            try:
+                return self.config(ref)
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise
+        return None
 
     def open_findings(self, branch: str) -> list[str]:
         prefix = audit_prefix(branch)
@@ -688,11 +763,9 @@ def run_evaluate(gh: GitHub, event_name: str, event: dict[str, Any], run_url: st
         print("no pull request for this event")
         return 0
     pr = gh.req("GET", gh.r(f"/pulls/{number}"))
-    try:
-        cfg = gh.config(pr["base"]["ref"])
-    except urllib.error.HTTPError as exc:
-        print(f"no {POLICY_JSON} on {pr['base']['ref']} ({exc.code}): land the pull request that adds the "
-              f"generated policy checks first (launchpad apply-harness)")
+    cfg = gh.config_for(pr["base"]["ref"], (event.get("repository") or {}).get("default_branch", ""))
+    if cfg is None:
+        print(f"{BOOTSTRAP}: no {POLICY_JSON} on {pr['base']['ref']} or the default branch yet")
         return 0
     if base_role(pr["base"]["ref"], cfg) is None:
         print(f"base {pr['base']['ref']}: not a governed branch")
@@ -720,7 +793,7 @@ def run_evaluate(gh: GitHub, event_name: str, event: dict[str, Any], run_url: st
 def run_audit(gh: GitHub, event: dict[str, Any], actor: str, run_url: str) -> int:
     branch = str(event.get("ref", "")).removeprefix("refs/heads/")
     sha = event.get("after") or os.environ.get("GITHUB_SHA", "")
-    cfg = gh.config(branch)
+    cfg = gh.config(sha)
     prs = gh.req("GET", gh.r(f"/commits/{sha}/pulls"))
     pr = next((p for p in prs if p.get("merged_at") and p["base"]["ref"] == branch and p.get("merge_commit_sha") == sha),
               None)
@@ -742,6 +815,11 @@ def run_audit(gh: GitHub, event: dict[str, Any], actor: str, run_url: str) -> in
                 except urllib.error.HTTPError:
                     pass
     finding = audit_push(cfg, branch, sha, actor, info, statuses, runs)
+    f = gh.facts(pr["number"], cfg) if finding and pr else None
+    if f and not gh.has_config(pr["base"]["sha"]):
+        finding = bootstrap_finding(cfg, f)
+        if not finding:
+            print(f"PR #{pr['number']} first added the policy files; its gate passes on {short(f.head_sha)}")
     token = os.environ.get("POLICY_TOKEN", "")
     if not finding and token:  # rule-suites need an admin-read token; GITHUB_TOKEN cannot read them
         try:
@@ -755,7 +833,7 @@ def run_audit(gh: GitHub, event: dict[str, Any], actor: str, run_url: str) -> in
     v = Verdict("policy-audit", not finding, finding or f"{branch} {short(sha)}: arrived through a gated pull request")
     gh.status(sha, v, run_url)
     if finding:
-        repair = cfg.get("repair", "/sign-gate {gate} {id} --repair")
+        repair = repair_hint(cfg, branch, f)
         gh.req("POST", gh.r("/issues"), {"title": audit_title(branch, sha), "body": (
             f"{finding}\n\nRun: {run_url}\n\n"
             f"NEXT: repair it with `{repair}` (the gate's decider signs the change after the fact), or revert "
@@ -768,7 +846,10 @@ def run_audit(gh: GitHub, event: dict[str, Any], actor: str, run_url: str) -> in
 def run_branch_check(mode: str, gh: GitHub, event: dict[str, Any]) -> int:
     pr = event.get("pull_request") or {}
     head, base = pr["head"]["ref"], pr["base"]["ref"]
-    cfg = gh.config(base)
+    cfg = gh.config_for(base, (event.get("repository") or {}).get("default_branch", ""))
+    if cfg is None:
+        print(f"OK: {BOOTSTRAP}")
+        return 0
     ok, why = (branch_name_verdict if mode == "branch-name" else merge_source_verdict)(head, base, cfg)
     print(("OK: " if ok else "REFUSED: ") + why)
     return 0 if ok else 1

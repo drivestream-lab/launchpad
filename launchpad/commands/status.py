@@ -90,28 +90,23 @@ def _section(title: str) -> None:
 
 
 def _fetch_latest_kit_version() -> str | None:
-    """Return latest release tag from drivestream-lab/launchpad, or None on failure."""
+    """The newest launchpad release tag (pre-releases included, so an rc build compares against rcs):
+    '' when the repo has no release, None when GitHub could not be reached."""
     try:
+        token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")  # unauthenticated calls hit the rate limit
         r = httpx.get(
-            f"https://api.github.com/repos/{_KIT_REPO}/releases/latest",
+            f"https://api.github.com/repos/{_KIT_REPO}/releases",
+            params={"per_page": 30},
             timeout=_API_TIMEOUT,
-            headers={"Accept": "application/vnd.github+json"},
+            headers={"Accept": "application/vnd.github+json", **({"Authorization": f"Bearer {token}"} if token else {})},
         )
-        if r.status_code == 200:
-            return r.json().get("tag_name", "").lstrip("v") or None
-        # Fall back to tags if no release published
-        r2 = httpx.get(
-            f"https://api.github.com/repos/{_KIT_REPO}/tags",
-            timeout=_API_TIMEOUT,
-            headers={"Accept": "application/vnd.github+json"},
-        )
-        if r2.status_code == 200:
-            tags = r2.json()
-            if tags:
-                return tags[0]["name"].lstrip("v")
+        if r.status_code != 200:
+            return None
+        tags = [str(x.get("tag_name") or "").lstrip("v") for x in r.json() if not x.get("draft")]
+        tags = [t for t in tags if _semver(t) > Version("0")]
+        return max(tags, key=_semver) if tags else ""
     except Exception:
-        pass
-    return None
+        return None
 
 
 def _semver(v: str) -> Version:
@@ -128,7 +123,14 @@ def _print_kit_section() -> bool:
     installed = __version__
     latest = _fetch_latest_kit_version()
     if latest is None:
-        print(f"  [?] launchpad v{installed}  (version check unavailable — check the network and re-run status)")
+        print(f"  [?] launchpad v{installed}  (GitHub releases unreachable — check the network or rate limit, "
+              f"then re-run status)")
+        return False
+    if not latest:
+        print(f"  [?] launchpad v{installed}  (no launchpad release published yet to compare with)")
+        return False
+    if _semver(installed) > _semver(latest):
+        print(f"  [✔] launchpad v{installed}  (newer than the latest release v{latest}: a build ahead of it)")
         return False
     if _semver(latest) <= _semver(installed):
         print(f"  [✔] launchpad v{installed}  (up to date)")
@@ -509,7 +511,8 @@ def _print_delivery_gates_check(
     """Print contract label and gate-decider team readiness. Returns drift."""
     submodule_root = repo_path / PRAYOG_SKILLS_SUBMODULE_REL
     try:
-        labels, gate_deciders = resolve_gate_resources(submodule_root, profile_name, gov)
+        role = gov.repos[repo].role if gov is not None and repo in gov.repos else ""
+        labels, gate_deciders = resolve_gate_resources(submodule_root, profile_name, gov, role)
     except HarnessResolveError as exc:
         _section("Delivery gates")
         print(f"  [✗] {exc}")
@@ -800,9 +803,10 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
     command that fixes the first problem ("" when none)."""
     import json as _json
     from launchpad.v3.contract import load_lock
-    from launchpad.v3.policies import (actions_event_policies, branch_names, decider_drift, drift,
-                                       event_policy_problems, generated_files, list_event_policies,
-                                       open_pr_policy_rows, policy_config, pr_needs, team_members, unlisted_bots)
+    from launchpad.v3.policies import (actions_event_policies, branch_names, decider_drift, default_branch_problems,
+                                       drift, event_policy_problems, generated_files, list_event_policies,
+                                       open_audit_findings, open_pr_policy_rows, policy_config, pr_needs,
+                                       team_members, unlisted_bots)
     from launchpad.v3.reviewers import ReviewersError, render_reviewers
     from launchpad.v3.ruleset import RULESET_NAME, BypassError, github_rulesets, resolve_bypass, ruleset_drift
 
@@ -879,6 +883,16 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
         except GitHubError as exc:
             print(f"  [?] rulesets not checked ({exc.status})")
         try:
+            integration = branch_names(lock, gov.policy)["integration"]
+            problems += default_branch_problems(client, org, repo, integration,
+                                                lock["generated_workflows"]["policy"]["file"], rulesets_fix)
+            for issue in open_audit_findings(client, org, repo):
+                problems.append((f"open policy-audit finding #{issue.get('number')}: {issue.get('title')} — follow "
+                                 f"its NEXT (repair or revert, then close it); policy-gate refuses pull requests "
+                                 f"from that branch until it is closed", ""))
+        except GitHubError as exc:
+            print(f"  [?] default branch and policy-audit findings not checked ({exc.status})")
+        try:
             gaps = event_policy_problems(list_event_policies(client, org, repo), actions_event_policies(lock))
             problems += [(f"{g} (public repos run pull_request_target only where a policy allows it) — "
                           f"{rulesets_fix}", rulesets_fix) for g in gaps]
@@ -899,8 +913,9 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
     else:
         print("  [?] rulesets, bypass and Actions event policies not checked on GitHub (GITHUB_TOKEN not set)")
     if not problems:
-        print("  [✔] generated policy files and deciders current; rulesets require and pin the policy checks; "
-              "Actions event policies in place")
+        print("  [✔] generated policy files and deciders current; the integration branch is the default branch "
+              "and carries policy.yml; rulesets require and pin the policy checks; Actions event policies in place; "
+              "no open policy-audit finding")
         return ""
     for prob, _ in problems:
         print(f"  [✗] {prob}")
@@ -1021,6 +1036,22 @@ def _run_status(
                 board_detail += " — /sync-board projects tickets after the gates that carry it"
         else:
             board_detail = "project_board disabled in governance"
+    board_fix = ""
+    if board_ok and binding.number is not None and (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")):
+        from launchpad.github_client import GitHubClient, GitHubError
+        from launchpad.github_ops import board_columns
+        from launchpad.v3.contract import load_lock
+        states = list(load_lock()["board"]["states"])
+        try:
+            with GitHubClient(dry_run=False) as client:
+                have = board_columns(client, org, binding.number)
+            if have != states:
+                board_ok = False
+                board_fix = f"launchpad board-bind {'--meta' if meta else '--repo ' + target} --apply"
+                board_detail += (f" — Status options {', '.join(have) or 'none'}, not the contract's states "
+                                 f"{', '.join(states)}: {board_fix}")
+        except GitHubError as exc:
+            board_detail += f" — Status options not checked ({exc.status})"
     print(f"  [{_mark(board_ok if not board_neutral else None, neutral=board_neutral)}] Programme board          ({board_detail})")
 
     # Clone path comes from clients.yaml (resolve_programme_workspace), never
@@ -1248,6 +1279,8 @@ def _run_status(
         next_cmd = gov_fix
     elif policy_fix:
         next_cmd = policy_fix
+    elif board_fix:
+        next_cmd = board_fix
     elif gate_drift:
         next_cmd = f"launchpad {client_prefix}apply-gates {flag} --apply"
     elif reviewer_drift:
@@ -1267,6 +1300,7 @@ def _run_status(
         or (not harness_neutral and not harness_ok and clone_ok)
         or (clone_ok and forge_provider == "github" and (not forge_ok or forge_stale))
         or drift_detected
+        or bool(board_fix)
     )
     report.add_check("governance", gov_ok, stack_label)
     report.add_check("board", True if board_neutral else board_ok, board_detail)

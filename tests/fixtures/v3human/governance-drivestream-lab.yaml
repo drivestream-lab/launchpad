@@ -41,7 +41,7 @@ autonomy:
 verify_independent: true
 
 policy:
-  default_branch: main
+  release_branch: main
   integration_branch: develop
 
 project_board:

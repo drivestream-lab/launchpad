@@ -98,7 +98,8 @@ def run_apply_gates(
                 f"{harness.delivery_contract!r}, pinned Prayog provides "
                 f"{actual_contract!r}"
             )
-        labels, gate_deciders = resolve_gate_resources(prayog_root, profile_name, governance)
+        role = governance.repos[target].role if target in governance.repos else ""
+        labels, gate_deciders = resolve_gate_resources(prayog_root, profile_name, governance, role)
     except HarnessResolveError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1
@@ -168,6 +169,23 @@ def run_apply_gates(
                         + (" --apply" if apply else "")])
     elif not apply:
         print_next_box([f"launchpad apply-gates {target_flag} --apply"])
+    elif _rulesets_missing(governance.org, target):
+        print_next_box([f"launchpad apply-rulesets {target_flag} --apply   (rulesets, default branch, event policies)"])
     else:
         print_next_box([f"launchpad status {target_flag}"])
     return 1 if errors else 0
+
+
+def _rulesets_missing(org: str, repo: str) -> bool:
+    """True unless GitHub shows the repo's rulesets (without a token: True, apply-rulesets comes next)."""
+    import os
+    if not (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")):
+        return True
+    from launchpad.github_client import GitHubClient, GitHubError
+    from launchpad.v3.ruleset import RULESET_NAME
+    try:
+        with GitHubClient(dry_run=False) as client:
+            names = {r.get("name") for r in client.rest("GET", f"/repos/{org}/{repo}/rulesets") or []}
+    except GitHubError:
+        return True
+    return not any(str(n).startswith(RULESET_NAME + "-") for n in names)

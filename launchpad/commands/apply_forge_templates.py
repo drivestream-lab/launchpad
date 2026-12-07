@@ -173,6 +173,13 @@ def run_apply_forge_templates(
             integration = branch_names(lock, gov.policy).get("integration", "develop")
             steps.insert(0, pr_command(repo_path, changed, lock=lock, integration=integration,
                                        message="harness: forge templates"))
+            harness_path = _find_config(cdir, "harness-*.yaml")
+            if harness_path is not None:
+                from launchpad.schema.harness import load_harness
+                from launchpad.v3.policies import harness_pr_approval
+                approval = harness_pr_approval(lock, gov, load_harness(harness_path).delivery_roles, changed)
+                if approval:
+                    steps.insert(1, approval)
         print_next_box(steps)
 
     return result

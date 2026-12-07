@@ -1,24 +1,18 @@
 # Placeholder CI — replace steps with repo-specific lint/test (Python, Next.js, …).
-# Job name must stay "ci" when enabling as a required branch-protection check
-# (gitflow / governance options.require_ci).
+# To require it, keep the job name "ci" and list it under repos.<name>.required_checks in governance
+# (per branch role, e.g. {feature: [ci], integration: [ci]}); apply-rulesets adds it to the rulesets.
 #
-# Triggers (minutes-safe default):
-#   - pull_request → develop/main — gate before merge (keep when require_ci is on)
-#   - Do NOT push on feature branches — duplicates PR CI and burns org Actions minutes
-#   - Optional tip health: uncomment push to develop/main below
-#   - Optional: paths-ignore for docs-only PRs (uncomment paths-ignore block)
+# Triggers: every pull request into a branch the rulesets govern (task PRs into feature/*, feature and
+# work PRs into develop, release PRs into main). Push-triggered runs are left out to save Actions minutes.
 
 name: ci
 
 on:
   pull_request:
-    branches: [develop, main]
+    branches: [develop, main, 'feature/**']
     # paths-ignore:
     #   - '**.md'
     #   - 'docs/**'
-  # Optional tip health after merge (drop if Actions minutes are tight):
-  # push:
-  #   branches: [develop, main]
 
 jobs:
   ci:

@@ -6,7 +6,7 @@ import pytest
 
 from launchpad.v3 import policy_eval as pe
 from launchpad.v3.policy_eval import Facts
-from test_v3_policies import _config, _gov
+from test_v3_policies import LOCK as LOCK_FOR_FILES, _config, _gov
 
 HEAD = "a" * 40
 OLD = "b" * 40
@@ -334,3 +334,156 @@ def test_status_descriptions_fit_githubs_140_characters() -> None:
     gh = FakeGitHub(cfg_for(), [])
     gh.status(HEAD, pe.Verdict("policy-review", True, why), "run")
     assert len(gh.calls[-1][2]["description"]) <= pe.STATUS_MAX
+
+
+# ── autonomy.sign per gate (an agent approval never signs a human gate) ────────
+
+AGENT_DECIDER = {"shop-pm": ["pat", BOT], "shop-arch": ["ana", BOT], "shop-rel": ["rel", BOT], "shop-ops": ["ops", BOT]}
+
+
+def _with_agent_in_teams(cfg: dict) -> dict:
+    """The agent identity is a member of every decider team (a small mixed team)."""
+    for rule in cfg["gates"].values():
+        if rule.get("decider_team") in AGENT_DECIDER:
+            rule["deciders"] = AGENT_DECIDER[rule["decider_team"]]
+        for over in (rule.get("kinds") or {}).values():
+            if over.get("decider_team") in AGENT_DECIDER:
+                over["deciders"] = AGENT_DECIDER[over["decider_team"]]
+    for guard in cfg["guarded_paths"]:
+        guard["deciders"] = AGENT_DECIDER.get(guard["decider_team"], guard["deciders"])
+    return cfg
+
+
+def test_allowed_reads_sign_by_gate_then_kind() -> None:
+    cfg = cfg_for({"autonomy": {"sign": {"*": {"*": "human"}, "spec": {"*": "agent"}, "integrate": {"bug": "agent"}}}})
+    assert pe.allowed(cfg, "sign", "initiative", BOT, "spec")
+    assert not pe.allowed(cfg, "sign", "initiative", BOT, "prd")
+    assert not pe.allowed(cfg, "sign", "initiative", BOT, "integrate") and pe.allowed(cfg, "sign", "bug", BOT, "integrate")
+    assert pe.allowed(cfg, "sign", "initiative", "pat", "prd")  # people always may
+
+
+def test_an_agent_approval_does_not_sign_a_human_gate() -> None:
+    cfg = _with_agent_in_teams(cfg_for(name="shop-meta", role="meta"))
+    prd = [{"filename": "docs/prd/INIT-SHOP-012.md", "status": "added"}]
+    v = verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=prd, reviews=[approve(BOT)]))["policy-gate"]
+    assert not v.ok and v.why.startswith(f"prd: needs a human signer; {BOT} is an agent")
+    assert verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=prd,
+                               reviews=[approve(BOT), approve("pat")]))["policy-gate"].ok
+
+
+def test_an_agent_approval_signs_a_gate_autonomy_gives_agents() -> None:
+    cfg = _with_agent_in_teams(cfg_for({"autonomy": {"sign": {"spec": {"*": "agent"}}}}))
+    spec = [{"filename": "docs/spec/INIT-SHOP-012/spec.md", "status": "added"}]
+    v = verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=spec, reviews=[approve(BOT)]))["policy-gate"]
+    assert v.ok and v.why == f"spec: signed by {BOT} (agent, approval)"
+
+
+def test_a_human_decider_always_signs() -> None:
+    cfg = _with_agent_in_teams(cfg_for({"autonomy": {"sign": {"spec": {"*": "agent"}}}}))
+    spec = [{"filename": "docs/spec/INIT-SHOP-012/spec.md", "status": "added"}]
+    assert verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=spec,
+                               reviews=[approve("ana")]))["policy-gate"].ok
+
+
+def test_the_github_guard_refuses_an_agent_on_a_human_gate() -> None:
+    cfg = _with_agent_in_teams(cfg_for())
+    pin = "harness/PIN-7fdf7d0"
+    files = [{"filename": ".github/workflows/policy.yml", "status": "modified"}]
+    v = verdicts(cfg, facts(pin, "develop", files=files, reviews=[approve(BOT)]))["policy-gate"]
+    assert not v.ok and f"{BOT} is an agent" in v.why
+    assert not verdicts(cfg, facts(pin, "develop", files=files, reviews=[approve("ops"), approve(BOT)]))["policy-gate"].ok
+    assert verdicts(cfg, facts(pin, "develop", files=files, reviews=[approve("ops"), approve("rel")]))["policy-gate"].ok
+
+
+# ── the bootstrap PR (adds the policy files) ──────────────────────────────────
+
+
+def test_the_bootstrap_merge_passes_when_a_decider_approved_it() -> None:
+    cfg = cfg_for(name="shop-meta", role="meta")
+    files = [{"filename": ".github/prayog/policy.json", "status": "added"},
+             {"filename": "prayog-skills", "status": "added"}]
+    f = facts("harness/PIN-7fdf7d0", "develop", files=files, reviews=[approve("ops"), approve("rel")])
+    assert pe.bootstrap_finding(cfg, f) == ""
+    f.reviews = [approve(BOT)]
+    got = pe.bootstrap_finding(cfg, f)
+    assert got.startswith("PR #7 added the policy files without a decider approval") and "shop-rel" in got
+
+
+def test_the_repair_hint_names_the_gate_and_item() -> None:
+    cfg = cfg_for(name="shop-meta", role="meta")
+    f = facts("harness/PIN-7fdf7d0", "develop", files=[{"filename": "prayog-skills", "status": "added"}])
+    assert pe.repair_hint(cfg, "develop", f) == "/sign-gate harness PIN-7fdf7d0 --repair"
+    assert pe.repair_hint(cfg, "develop", None) == "/sign-gate {gate} {id} --repair"
+
+
+class _NoConfig(FakeGitHub):
+    def config(self, ref: str) -> dict:
+        import urllib.error
+        if ref == "develop":
+            return self.cfg
+        raise urllib.error.HTTPError("u", 404, "Not Found", {}, None)
+
+
+def test_a_base_without_policy_files_reads_the_default_branch_or_passes_the_bootstrap_pr(capsys) -> None:
+    gh = _NoConfig(cfg_for(), [])
+    assert gh.config_for("main", "develop") == gh.cfg
+    assert gh.config_for("main", "") is None
+    event = {"pull_request": {"head": {"ref": "harness/PIN-7fdf7d0"}, "base": {"ref": "main"}}, "repository": {}}
+    assert pe.run_branch_check("branch-name", gh, event) == 0
+    assert pe.BOOTSTRAP in capsys.readouterr().out
+
+
+def test_the_branch_checks_pass_with_a_notice_until_the_evaluator_is_on_the_base() -> None:
+    from launchpad.v3.policies import generated_files
+    files = generated_files(LOCK_FOR_FILES, _gov(), cfg_for())
+    wf = files[".github/workflows/policy-branch-name.yml"]
+    assert "if [ ! -f .github/prayog/policy_eval.py ]" in wf and pe.BOOTSTRAP in wf and "exit 0" in wf
+
+
+class _AuditGitHub(pe.GitHub):
+    """A push to develop that merged PR #7 (harness/PIN-7fdf7d0), whose base had no policy files."""
+
+    def __init__(self, cfg: dict, reviews: list[dict]) -> None:
+        super().__init__("t", "acme/shop-meta")
+        self.cfg, self.reviews, self.calls = cfg, reviews, []
+
+    def config(self, ref: str) -> dict:
+        import urllib.error
+        if ref == "base0":
+            raise urllib.error.HTTPError("u", 404, "Not Found", {}, None)
+        return self.cfg
+
+    def req(self, method, path, body=None, params=None):
+        self.calls.append((method, path, body))
+        if path.endswith(f"/commits/{HEAD}/pulls"):
+            return [{"number": 7, "merged_at": "now", "base": {"ref": "develop", "sha": "base0"},
+                     "merge_commit_sha": HEAD, "head": {"sha": OLD}, "merged_by": {"login": "ops"}}]
+        if path.endswith("/pulls/7"):
+            return {"head": {"sha": OLD, "ref": "harness/PIN-7fdf7d0"}, "base": {"ref": "develop"},
+                    "user": {"login": "shop-bot"}}
+        return {}
+
+    def paginate(self, path, params=None):
+        if path.endswith("/reviews"):
+            return self.reviews
+        if path.endswith("/files"):
+            return [{"filename": ".github/prayog/policy.json", "status": "added"}]
+        return []
+
+    def graphql(self, query, variables):
+        return {}
+
+
+def test_the_audit_accepts_the_bootstrap_merge_a_decider_approved(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "s.md"))
+    monkeypatch.delenv("POLICY_TOKEN", raising=False)
+    cfg = cfg_for(name="shop-meta", role="meta")
+    signed = [{"user": {"login": u}, "state": "APPROVED", "commit_id": OLD} for u in ("ops", "rel")]
+    gh = _AuditGitHub(cfg, signed)
+    pe.run_audit(gh, {"ref": "refs/heads/develop", "after": HEAD}, "ops", "run")
+    assert not [c for c in gh.calls if c[1].endswith("/issues")]
+    assert [b for m, p, b in gh.calls if "/statuses/" in p][0]["state"] == "success"
+    gh = _AuditGitHub(cfg, [])
+    pe.run_audit(gh, {"ref": "refs/heads/develop", "after": HEAD}, "ops", "run")
+    issue = [b for m, p, b in gh.calls if p.endswith("/issues")][0]
+    assert "/sign-gate harness PIN-7fdf7d0 --repair" in issue["body"] and "{gate}" not in issue["body"]

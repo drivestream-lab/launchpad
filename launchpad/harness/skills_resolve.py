@@ -77,10 +77,13 @@ def resolve_gate_resources(
     submodule_root: Path,
     profile_name: str,
     governance=None,
+    repo_role: str = "",
 ) -> tuple[list[dict[str, str]], dict[str, list[str]]]:
     """Profile-scoped labels and gate deciders, read from the pinned contract lock.
 
-    Labels come from the lock's ``labels``; deciders from ``gates.<g>.decider``.
+    Labels come from the lock's ``labels``; deciders from ``gates.<g>.decider``. With a
+    ``repo_role`` the gates are the ones that apply to that role (``gates.<g>.repo_role``,
+    as policy.json has them), else the profile's.
     A gate whose decider comes from elsewhere (``decider_from: kind_flows.<field>``)
     lists every decider that field names across the kinds, with the programme's
     governance overrides when ``governance`` is given. Gates with decider ``none``
@@ -112,7 +115,11 @@ def resolve_gate_resources(
     for gate, rule in (lock.get("gates") or {}).items():
         if not isinstance(rule, dict):
             raise HarnessResolveError(f"contract lock gates.{gate} must be a mapping")
-        if not _profile_matches(profile_name, [str(p) for p in (rule.get("profiles") or [])]):
+        if repo_role:
+            from launchpad.v3.governance_check import gate_applies
+            if not gate_applies(str(rule.get("repo_role") or "any"), repo_role):
+                continue
+        elif not _profile_matches(profile_name, [str(p) for p in (rule.get("profiles") or [])]):
             continue
         decider = str(rule.get("decider") or "none")
         if decider == "none":
