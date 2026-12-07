@@ -16,9 +16,9 @@ def _h(ref: str):
 def test_recorded_pin_branch_and_old_tag(capsys) -> None:
     recorded = load_pin_decision()["ref"]
     _print_prayog_freshness(_h(recorded))
-    assert "the pin this launchpad records" in capsys.readouterr().out
+    assert "the version this launchpad release pins" in capsys.readouterr().out
     _print_prayog_freshness(_h("contract-v3"))
     out = capsys.readouterr().out
-    assert "a branch: pre-release use" in out and "available on GitHub" not in out
+    assert "a branch, for pre-release use" in out and "available on GitHub" not in out
     _print_prayog_freshness(_h("v3.0.0-rc.1"))
-    assert f"records {recorded}" in capsys.readouterr().out
+    assert f"release pins {recorded}" in capsys.readouterr().out

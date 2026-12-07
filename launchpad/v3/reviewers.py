@@ -79,18 +79,22 @@ def render_reviewers(
     """REVIEWERS for a repo role from the contract's reviewer rules, deciders bound to teams."""
     org_slug = (org or "").strip()
     if not org_slug:
-        raise ReviewersError("org is required to bind REVIEWERS to GitHub teams")
+        raise ReviewersError("org is required to bind REVIEWERS to GitHub teams — set org: in governance-<org>.yaml")
     rules = (lock.get("reviewers") or {}).get(role)
     if not rules:
-        raise ReviewersError(f"the pinned contract has no reviewer rules for repo role {role!r}")
+        raise ReviewersError(f"the pinned contract has no reviewer rules for repo role {role!r} — set repos.<name>.role "
+                             f"in the harness config to one of: {', '.join(sorted(lock.get('reviewers') or {}))}")
     lines = [REVIEWERS_HEADER]
     for rule in rules:
         decider = rule["decider"]
         team = str((delivery_roles or {}).get(decider) or "").strip()
         if not team:
-            raise ReviewersError(f"delivery_roles has no team for {decider} (reviews {rule['path']})")
+            raise ReviewersError(f"delivery_roles has no team for {decider} (reviews {rule['path']}) — add "
+                                 f"'{decider}: <team>' under delivery_roles in harness-<org>.yaml")
         if known_teams is not None and team not in known_teams:
-            raise ReviewersError(f"REVIEWERS team {team!r} is not declared in governance.teams")
+            raise ReviewersError(f"REVIEWERS team {team!r} is not declared in governance.teams — add it under teams: in "
+                                 f"governance-<org>.yaml (init-client --meta --apply creates it), or map {decider} "
+                                 f"to a declared team")
         lines.append(f"{rule['path']} @{org_slug}/{team} {rule['mode']}")
     return "\n".join(lines) + "\n"
 

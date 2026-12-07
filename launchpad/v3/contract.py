@@ -40,7 +40,8 @@ def lock_path(submodule_root: Path | None = None) -> Path:
 def load_lock(submodule_root: Path | None = None) -> dict[str, Any]:
     path = lock_path(submodule_root)
     if not path.is_file():
-        raise ContractError(f"contract lock not found: {path}")
+        raise ContractError(f"contract lock not found: {path} — run launchpad apply-harness --apply so the pinned "
+                            f"prayog-skills is present, or reinstall launchpad")
     data = json.loads(path.read_text(encoding="utf-8"))
     missing = [k for k in REQUIRED_KEYS if k not in data]
     if missing:

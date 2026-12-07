@@ -17,6 +17,7 @@ Layout fields (per machine):
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,7 @@ def _load_dotenv_file(path: Path) -> None:
     """
     if not path.is_file():
         return
+    ambient = os.environ.get("GITHUB_TOKEN", "")
     try:
         from dotenv import load_dotenv
 
@@ -58,6 +60,8 @@ def _load_dotenv_file(path: Path) -> None:
             value = value.strip().strip("'\"")
             if key:
                 os.environ[key] = value
+    if ambient and os.environ.get("GITHUB_TOKEN", "") != ambient:
+        print(f"note: using GITHUB_TOKEN from {path} (it wins over the exported GITHUB_TOKEN)", file=sys.stderr)
 
 
 def load_clients_registry() -> dict[str, Any]:

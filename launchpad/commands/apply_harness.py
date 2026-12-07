@@ -48,7 +48,7 @@ from launchpad.ui import print_next_box
 from launchpad.v3.contract import load_lock
 from launchpad.v3.reviewers import ReviewersError, parse_reviewers, render_reviewers
 from launchpad.v3.scaffold import seed_governed_repo
-from launchpad.v3.team_check import check_reviewer_teams
+from launchpad.v3.team_check import check_decider_teams, check_reviewer_teams
 
 
 def _find_config(config_dir: Path, pattern: str) -> Path | None:
@@ -559,15 +559,19 @@ def _seed_v3_governed(
         print(f"{prefix}v3 {key}  →  {rel}")
 
 
-def _github_team_checker(org: str, repo: str, profile: str = ""):
+def _github_team_checker(org: str, repo: str, profile: str = "", delivery_roles: dict | None = None):
     """Check blocking reviewer teams against GitHub (Mandate L1); no token is a problem, not a pass."""
     def check(entries) -> list[str]:
         if not (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")):
             return ["GITHUB_TOKEN is not set — launchpad cannot check the reviewer teams on GitHub"]
         from launchpad.github_client import GitHubClient
         with GitHubClient(dry_run=False) as client:
-            met_by = (load_lock().get("reviewer_met_by") or {}).get(profile, "code-owner-review")
-            return check_reviewer_teams(client, org, repo, entries, met_by)
+            lock = load_lock()
+            met_by = (lock.get("reviewer_met_by") or {}).get(profile, "code-owner-review")
+            problems = check_reviewer_teams(client, org, repo, entries, met_by)
+            return problems + [p for p in check_decider_teams(client, org, repo, delivery_roles or {},
+                                                               list(lock.get("deciders") or []), met_by)
+                               if p.split(": ", 1)[-1] not in {q.split(": ", 1)[-1] for q in problems}]
     return check
 
 
@@ -666,6 +670,15 @@ def _apply_harness_to_repo(
             skill_url = f"https://github.com/{skill.org}/{skill.repo}"
             declared = skill.ref or "HEAD"
             suffix = ""
+            here = subprocess.run(["git", "-C", str(prayog_submodule), "rev-parse", "HEAD"],
+                                  capture_output=True, text=True).stdout.strip()
+            tip = subprocess.run(["git", "ls-remote", skill_url, declared],
+                                 capture_output=True, text=True).stdout.split()
+            tip_sha = tip[-2] if len(tip) >= 2 else ""
+            if here and tip_sha and here != tip_sha:
+                suffix = f"  (tip moves {here[:7]} → {tip_sha[:7]})"
+            elif here and tip_sha:
+                suffix = f"  (at {here[:7]}, unchanged)"
             print(
                 f"    [dry-run] skills submodule: {PRAYOG_SKILLS_SUBMODULE_REL} "
                 f"← {skill_url}@{concrete_ref}{suffix}"
@@ -779,7 +792,7 @@ def _apply_harness_to_repo(
                 delivery_roles=delivery_roles,
                 known_teams=known_teams,
                 pin_ref=agent_skills_ref or None,
-                team_checker=_github_team_checker(org, target, enforcement_profile),
+                team_checker=_github_team_checker(org, target, enforcement_profile, delivery_roles),
             )
         except ReviewersError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
@@ -916,7 +929,7 @@ def _apply_harness_to_repo(
             delivery_roles=delivery_roles,
             known_teams=known_teams,
             pin_ref=agent_skills_ref or None,
-            team_checker=_github_team_checker(org, target, enforcement_profile),
+            team_checker=_github_team_checker(org, target, enforcement_profile, delivery_roles),
         )
     except (ReviewersError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
@@ -1082,11 +1095,12 @@ def _run_apply_harness(
         client_prefix = f"--client {client_id} " if client_id else ""
         target_flag = "--meta" if meta else f"--repo {target}"
         next_steps = [f"launchpad {client_prefix}status {target_flag}".strip()]
-        if not meta and h.delivery_contract:
-            next_steps.insert(
-                0,
-                'git add .harness-pin.yaml .github/workflows/ && git commit -m "chore: sync harness and delivery workflows"',
-            )
+        changed = [ln[3:] for ln in subprocess.run(["git", "status", "--porcelain"], cwd=repo_path,
+                                                   capture_output=True, text=True).stdout.splitlines() if ln.strip()]
+        if changed:
+            shown = " ".join(sorted(changed)[:8]) + (" …" if len(changed) > 8 else "")
+            next_steps.insert(0, f'git add -A && git commit -m "chore: sync harness and delivery workflows" '
+                                 f'&& git push   # changed: {shown}')
         print_next_box(next_steps)
 
     return done(0)

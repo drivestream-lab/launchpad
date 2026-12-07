@@ -226,7 +226,7 @@ def _print_governance_pins(h: Any) -> None:
                 print(f"  [→] {pname:<20}  {label:<34}  @ {skill.ref or 'HEAD'}")
 
 
-def _print_prayog_freshness(h: Any) -> None:
+def _print_prayog_freshness(h: Any, repo_path: Path | None = None) -> None:
     """Advisory: declared prayog-skills refs vs the pin this launchpad records (v3/pin.py)."""
     from launchpad.v3.pin import load_pin_decision
 
@@ -239,15 +239,20 @@ def _print_prayog_freshness(h: Any) -> None:
         recorded = str(load_pin_decision().get("ref") or "").strip()
     except FileNotFoundError:
         recorded = ""
+    sha = ""
+    if repo_path is not None and (repo_path / "prayog-skills").is_dir():
+        sha = subprocess.run(["git", "-C", str(repo_path / "prayog-skills"), "rev-parse", "--short", "HEAD"],
+                             capture_output=True, text=True).stdout.strip()
+    at = f" at {sha}" if sha else ""
     for declared in refs:
         if not recorded:
-            print(f"  [?] prayog-skills @{declared}  (this launchpad records no pin)")
+            print(f"  [?] prayog-skills @{declared}{at}  (this launchpad release pins no prayog version)")
         elif declared == recorded:
-            print(f"  [✔] prayog-skills @{declared}  (the pin this launchpad records)")
+            print(f"  [✔] prayog-skills @{declared}{at}  (the version this launchpad release pins)")
         elif not re.match(r"^v\d", declared):
-            print(f"  [→] prayog-skills @{declared}  (a branch: pre-release use; launchpad records {recorded})")
+            print(f"  [→] prayog-skills @{declared}{at}  (a branch, for pre-release use; this launchpad release pins {recorded})")
         else:
-            print(f"  [!] prayog-skills @{declared}  — this launchpad records {recorded}; "
+            print(f"  [!] prayog-skills @{declared}{at}  — this launchpad release pins {recorded}; "
                   f"bump skills[].ref in the harness config when ready")
 
 
@@ -609,54 +614,83 @@ def _print_reviewer_teams_check(repo_path: Path, org: str, repo: str, policy: di
     return True
 
 
-def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h) -> bool:
-    """What the contract needs on GitHub and locally: rulesets per branch role, Issues,
-    every decider bound to a declared team that exists, nothing uncommitted or unpushed."""
+def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h, flag: str = "") -> str:
+    """What the contract needs on GitHub and locally: every decider bound to a team that can sign,
+    each branch role's branch on GitHub with its ruleset targeting it, Issues on, nothing
+    uncommitted or unpushed. Returns the command that fixes the first problem ("" when none)."""
     import subprocess
     from launchpad.v3.contract import load_lock
     from launchpad.v3.policies import branch_names
     from launchpad.v3.ruleset import RULESET_NAME
-    from launchpad.v3.team_check import team_problems
+    from launchpad.v3.team_check import check_decider_teams
 
     _section("GitHub governance")
-    problems: list[str] = []
+    client_id = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
+    lp = f"launchpad {'--client ' + client_id + ' ' if client_id else ''}"
+    problems: list[tuple[str, str]] = []  # (problem, the command that fixes it)
     lock = load_lock(repo_path / "prayog-skills")
     declared = set(gov.team_names)
+    roles = h.delivery_roles or {}
     for decider in lock["deciders"]:
-        team = (h.delivery_roles or {}).get(decider, "")
-        if not team:
-            problems.append(f"delivery_roles has no team for {decider}")
-        elif team not in declared:
-            problems.append(f"{decider} → {team}: not declared in governance teams")
+        team = roles.get(decider, "")
+        if team and team not in declared:
+            problems.append((f"{decider} → {team}: not declared under teams: in governance-{org}.yaml",
+                             f"add {team} under teams: in governance-{org}.yaml, then {lp}init-client --meta --apply"))
     if os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"):
         from launchpad.github_client import GitHubClient, GitHubError
+        met_by = (lock.get("reviewer_met_by") or {}).get(gov.profile or "", "code-owner-review")
         with GitHubClient(dry_run=False) as client:
-            for team in sorted({t for t in (h.delivery_roles or {}).values() if t in declared}):
-                problems += [p for p in team_problems(client, org, repo, team) if "does not exist" in p]
+            for prob in check_decider_teams(client, org, repo, roles, list(lock["deciders"]), met_by):
+                fix = (f"{lp}init-client --meta --apply" if "init-client" in prob
+                       else prob.split("run: ", 1)[1] if "run: " in prob
+                       else f"add the decider's team under delivery_roles in harness-{org}.yaml")
+                problems.append((prob, fix))
             info = client.rest("GET", f"/repos/{org}/{repo}") or {}
             if not info.get("has_issues", True):
-                problems.append("Issues are disabled — the board's tickets need them (repo settings → Issues)")
+                fix = f"gh api -X PATCH repos/{org}/{repo} -F has_issues=true"
+                problems.append((f"Issues are disabled — the board's tickets need them; run: {fix}", fix))
+            names = branch_names(lock, gov.policy)
+            for role, branch in names.items():
+                try:
+                    client.rest("GET", f"/repos/{org}/{repo}/branches/{branch}")
+                except GitHubError as exc:
+                    if exc.status == 404:
+                        fix = f"{lp}init-client {flag} --apply"
+                        problems.append((f"the {role} branch {branch} does not exist on GitHub — {fix}", fix))
             try:
-                have = {r.get("name") for r in client.rest("GET", f"/repos/{org}/{repo}/rulesets") or []}
-                for role, branch in branch_names(lock, gov.policy).items():
-                    if f"{RULESET_NAME}-{role}" not in have:
-                        problems.append(f"no ruleset for the {role} branch ({branch}) — launchpad apply-rulesets --apply")
+                rulesets = {r.get("name"): r for r in client.rest("GET", f"/repos/{org}/{repo}/rulesets") or []}
+                for role, branch in names.items():
+                    fix = f"{lp}apply-rulesets {flag} --apply"
+                    rs = rulesets.get(f"{RULESET_NAME}-{role}")
+                    if rs is None:
+                        problems.append((f"no ruleset for the {role} branch ({branch}) — {fix}", fix))
+                        continue
+                    full = client.rest("GET", f"/repos/{org}/{repo}/rulesets/{rs['id']}") or {}
+                    include = ((full.get("conditions") or {}).get("ref_name") or {}).get("include") or []
+                    if f"refs/heads/{branch}" not in include:
+                        problems.append((f"ruleset {rs['name']} targets {', '.join(include) or 'nothing'}, but the "
+                                         f"{role} branch is {branch} — {fix}", fix))
             except GitHubError as exc:
-                problems.append(f"rulesets unavailable ({exc.status}) — GitHub Free enforces rulesets only on public repos")
+                problems.append((f"rulesets unavailable ({exc.status}) — GitHub Free enforces rulesets only on "
+                                 f"public repos; set visibility: public in governance-{org}.yaml",
+                                 f"set visibility: public for {repo} in governance-{org}.yaml"))
     else:
-        problems.append("not checked on GitHub (GITHUB_TOKEN not set)")
+        problems.append(("not checked on GitHub (GITHUB_TOKEN not set)",
+                         f"add GITHUB_TOKEN to ~/.config/launchpad/env.d/<client>.env, then {lp}doctor"))
     dirty = subprocess.run(["git", "status", "--porcelain"], cwd=repo_path, capture_output=True, text=True).stdout
     if dirty.strip():
-        problems.append(f"uncommitted changes in the clone ({len(dirty.splitlines())} paths) — commit and push them")
+        fix = f'git -C {repo_path} add -A && git -C {repo_path} commit -m "chore: sync launchpad changes" && git -C {repo_path} push'
+        problems.append((f"uncommitted changes in the clone ({len(dirty.splitlines())} paths) — commit and push them", fix))
     ahead = subprocess.run(["git", "rev-list", "--count", "@{u}..HEAD"], cwd=repo_path, capture_output=True, text=True)
     if ahead.returncode == 0 and ahead.stdout.strip() not in ("", "0"):
-        problems.append(f"{ahead.stdout.strip()} local commit(s) not pushed")
+        fix = f"git -C {repo_path} push"
+        problems.append((f"{ahead.stdout.strip()} local commit(s) not pushed — {fix}", fix))
     if not problems:
-        print("  [✔] deciders bound to existing teams, a ruleset per branch role, Issues on, clone clean")
-        return False
-    for prob in problems:
+        print("  [✔] deciders bound to teams that can sign, each branch role's branch and ruleset, Issues on, clone clean")
+        return ""
+    for prob, _ in problems:
         print(f"  [✗] {prob}")
-    return True
+    return problems[0][1]
 
 
 def _run_status(
@@ -903,13 +937,18 @@ def _run_status(
     if clone_ok and (repo_path / "REVIEWERS").is_file():
         if _print_reviewer_teams_check(repo_path, org, target, {**((gov.policy if gov else {}) or {}), "_profile": gov.profile if gov else ""}):
             drift_detected = True
+            reviewer_drift = True
+    gov_fix = ""
+    reviewer_drift = False
     if clone_ok and h and h.delivery_contract and gov:
-        if _print_github_governance_check(repo_path, org, target, gov, h):
+        gov_fix = _print_github_governance_check(repo_path, org, target, gov, h,
+                                                 "--meta" if meta else f"--repo {target}")
+        if gov_fix:
             drift_detected = True
     if meta:
         if h:
             _print_governance_pins(h)
-            _print_prayog_freshness(h)
+            _print_prayog_freshness(h, repo_path)
         if sca:
             _print_foundation_section(sca)
         if profile and clone_ok and profile.skills:
@@ -922,12 +961,16 @@ def _run_status(
     # ── Engineer view: constitution + skills drift ────────────────────────────
     else:
         if profile and clone_ok:
-            drift_detected = _print_constitution_drift(profile, repo_path)
+            harness_drift = _print_constitution_drift(profile, repo_path)
+            if harness_drift:
+                drift_detected = True
             if _print_skills_drift(profile, repo_path):
                 drift_detected = True
+                harness_drift = True
             if _print_materialized_skills_check(profile_name, repo_path, profile):
                 drift_detected = True
-            if drift_detected:
+                harness_drift = True
+            if harness_drift:
                 client = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
                 prefix = f"--client {client} " if client else ""
                 print(f"      Fix: launchpad {prefix}apply-harness --repo {target} --apply")
@@ -950,10 +993,14 @@ def _run_status(
     elif clone_ok and forge_provider == "github" and (not forge_ok or forge_stale):
         force = " --force" if forge_stale else ""
         next_cmd = f"launchpad {client_prefix}apply-forge-templates {flag} --apply{force}"
+    elif gov_fix:
+        next_cmd = gov_fix
     elif gate_drift:
         next_cmd = f"launchpad {client_prefix}apply-gates {flag} --apply"
+    elif reviewer_drift:
+        next_cmd = f"launchpad {client_prefix}init-client --meta --apply  (teams and members), then apply-harness {flag} --apply"
     elif drift_detected:
-        next_cmd = f"launchpad {client_prefix}apply-harness --repo {target} --apply"
+        next_cmd = f"launchpad {client_prefix}apply-harness {flag} --apply"
     else:
         next_cmd = f"launchpad {client_prefix}status {flag}  (all checks pass)"
 

@@ -155,8 +155,12 @@ def run(*, verbose: bool = False) -> int:
     for e in errors:
         print(f"ERROR: {e}", file=sys.stderr)
 
+    from launchpad.ui import print_next_box
+    prefix = f"--client {client_id} " if client_id else ""
     if errors:
+        print_next_box([f"fix the first ERROR above, then: launchpad {prefix}doctor"])
         return 1
 
     print("doctor: OK")
+    print_next_box([f"launchpad {prefix}init-client --meta   (dry run first; then --apply)"])
     return 0

@@ -13,6 +13,37 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Fixed — forge gate findings (hello_aloo, 2026-12-07)
+
+- **Every decider team is checked** (FG-02, FG-04): `status` and `apply-harness`
+  check each decider in the contract — not only those with blocking REVIEWERS
+  lines — so an empty closure team or a decider mapped to a missing team is
+  refused now, not at closure. Under the mandate profile the team need only exist.
+- **`status` tells the truth** (FG-03): a service repo's ✗ rows were overwritten
+  by the harness drift check, so it said "all checks pass" and exited 0. Every
+  ✗ now fails the run, and NEXT names the command that fixes the first problem.
+- **`status` checks branches and ruleset targets** (FG-16): a branch role's
+  branch missing on GitHub, or a ruleset still on an old branch, is flagged with
+  `init-client` / `apply-rulesets`.
+- **Team permission** (FG-09): read from the team's repo listing (the single-repo
+  endpoint answers 204), so gates show `write`, not `pull`.
+- **`apply-scaffold --repo`** for a repo without a scaffold entry: nothing to do,
+  exit 0 (FG-06).
+- **Dry runs show what changes**: the prayog-skills tip move (FG-07) and each
+  ruleset's approvals, code-owner review and stale-review dismissal (FG-15).
+  After `apply-harness --apply`, NEXT commits exactly the changed paths.
+- **Meta `status` names the checked-out prayog SHA** (FG-08).
+- **Token source** (FG-10): a note when the env.d token wins over an exported
+  `GITHUB_TOKEN`; one scope list everywhere (repo, admin:org, workflow, project).
+
+### Changed — friendly by design
+
+- Every refusal names its fix as a command or an exact config edit (FG-05):
+  reviewer and team errors, Issues off, unpushed commits, a v2 harness, a
+  missing contract lock. `doctor` ends with a NEXT box like every command.
+- `tests/test_friendly.py` guards it: every command ends with NEXT and every
+  refusal on these paths carries a fix.
+
 ### Fixed — status compares the prayog pin with the recorded pin; AGENTS points to step checks
 
 - `status` compared a pin with GitHub's newest non-pre-release tag (`v0.5.5`,

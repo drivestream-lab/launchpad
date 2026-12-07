@@ -75,7 +75,11 @@ def run_apply_rulesets(
         refs = body["conditions"]["ref_name"]["include"]
         checks = [c["context"] for r in body["rules"] if r["type"] == "required_status_checks"
                   for c in r["parameters"]["required_status_checks"]]
-        print(f"  {body['name']}: {', '.join(refs)}  checks: {', '.join(checks) or 'none'}")
+        pr = next((r["parameters"] for r in body["rules"] if r["type"] == "pull_request"), {})
+        print(f"  {body['name']}: {', '.join(refs)}  checks: {', '.join(checks) or 'none'}  "
+              f"approvals: {pr.get('required_approving_review_count', 0)}  "
+              f"code-owner review: {'yes' if pr.get('require_code_owner_review') else 'no'}  "
+              f"dismiss stale: {'yes' if pr.get('dismiss_stale_reviews_on_push') else 'no'}")
 
     try:
         resolve_programme_workspace(
