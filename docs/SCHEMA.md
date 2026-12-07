@@ -165,6 +165,14 @@ repos:
 not choose a prayog-skills version. When `delivery_contract` is set, the pin must
 ship `delivery-contract.yaml` whose `{id}/v{version}` matches.
 
+**`channel`** (optional, top level): `stable` (default) or `pre-release`. A
+stable programme pins release tags only (`vX.Y.Z`); launchpad refuses an rc tag
+or a branch on it (the onboarding interview, `apply-harness` before anything
+changes, and `status`), and the refusal names the fix. `pre-release` opts into
+rc tags and branches to try work in progress. `launchpad doctor` checks the
+pair: a stable programme runs a stable launchpad build, and every prayog tag
+pinned is the one this launchpad carries the contract of (its pin decision).
+
 **Identity equality:** skill names resolve from prayog `profiles/{stack_key}.yaml`
 (same string as the harness profile name). Profile aliases are **rejected**.
 Lane lists (`requirements_skills` for `meta-pm`, `development_skills` for app

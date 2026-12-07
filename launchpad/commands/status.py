@@ -611,26 +611,28 @@ def _print_reviewer_teams_check(repo_path: Path, org: str, repo: str, policy: di
     return True
 
 
-def _print_declared_ref_check(profile: Any, repo_path: Path, org: str, flag: str) -> str:
-    """The prayog-skills ref the harness config declares is one this launchpad can apply — checked the
-    same way apply-harness checks it, before anyone commits it. Returns the fix ("" when fine)."""
+def _print_declared_ref_check(profile: Any, repo_path: Path, org: str, flag: str, channel: str) -> str:
+    """The prayog-skills ref the harness config declares is one this launchpad can apply on the programme's
+    channel — checked the same way apply-harness checks it, before anyone commits it. Returns the fix ("" when fine)."""
     from launchpad.harness.skills_ref import pin_ref_problem
     from launchpad.v3.contract import target_lock
-    from launchpad.v3.pin import supported_pin
     client = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
     lp = f"launchpad {'--client ' + client + ' ' if client else ''}"
-    use = supported_pin()
-    to = f"{use} (the version whose contract this launchpad carries)" if use else "a release tag"
     for sk in profile.skills:
         if (sk.repo or "").split("/")[-1] != "prayog-skills":
             continue
-        problem = pin_ref_problem(sk.org, sk.repo, sk.ref or "")
+        problem = pin_ref_problem(sk.org, sk.repo, sk.ref or "", channel=channel)
         if not problem:
             problem = target_lock(sk.org, sk.repo, sk.ref or "HEAD", repo_path / "prayog-skills")[2]
         if problem:
             _section("Prayog skills ref")
-            fix = f"set the prayog-skills ref in config/harness-{org}.yaml to {to}, then: {lp}apply-harness {flag}"
-            print(f"  [✗] {problem} — do not commit this ref")
+            from launchpad.v3.pin import channel_pin
+            use = channel_pin(channel)
+            change = (problem.split(" — ", 1)[1] if " — " in problem
+                      else f"set skills[].ref to {use} (the version whose contract this launchpad carries)" if use
+                      else "set skills[].ref to a release tag this launchpad pairs with")
+            fix = f"in config/harness-{org}.yaml: {change}; then: {lp}apply-harness {flag}"
+            print(f"  [✗] {problem.split(' — ', 1)[0]} — do not commit this ref")
             print(f"      Fix: {fix}")
             return fix
     return ""
@@ -1013,7 +1015,8 @@ def _run_status(
 
     ref_fix = ""
     if clone_ok and profile and h and h.delivery_contract:
-        ref_fix = _print_declared_ref_check(profile, repo_path, org, "--meta" if meta else f"--repo {target}")
+        ref_fix = _print_declared_ref_check(profile, repo_path, org, "--meta" if meta else f"--repo {target}",
+                                             h.channel)
         if ref_fix:
             drift_detected = True
         if gov:
