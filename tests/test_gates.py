@@ -13,7 +13,8 @@ class FakeClient:
         self.responses = responses
         self.calls: list[tuple[str, str, dict | None]] = []
 
-    def rest(self, method: str, path: str, *, json_body: dict | None = None, headers: dict | None = None):
+    def rest(self, method: str, path: str, *, json_body: dict | None = None, headers: dict | None = None,
+             params: dict | None = None):
         self.calls.append((method, path, json_body))
         response = self.responses.pop(0)
         if isinstance(response, Exception):
@@ -88,8 +89,12 @@ def test_ensure_ruleset_fails_when_get_existing_fails() -> None:
     assert not any(method == "PUT" for method, _path, _body in client.calls)
 
 
-def test_team_repo_permission_reports_access() -> None:
-    client = FakeClient([{"permission": "pull"}])
-    assert team_repo_permission(client, "org", "repo", "pe-team") == "pull"  # type: ignore[arg-type]
-    client = FakeClient([{"role_name": "write", "permissions": {"push": True, "pull": True}}])
+def test_team_repo_permission_reads_the_team_repo_listing() -> None:
+    # GitHub's single-repo endpoint answers 204 with no body; the listing carries role_name (FG-09)
+    client = FakeClient([[{"name": "other", "role_name": "read"},
+                          {"name": "repo", "role_name": "write", "permissions": {"push": True, "pull": True}}]])
     assert team_repo_permission(client, "org", "repo", "pe-team") == "write"  # type: ignore[arg-type]
+    client = FakeClient([[{"name": "repo", "permissions": {"pull": True}}]])
+    assert team_repo_permission(client, "org", "repo", "pe-team") == "read"  # type: ignore[arg-type]
+    client = FakeClient([[{"name": "other", "role_name": "write"}]])
+    assert team_repo_permission(client, "org", "repo", "pe-team") is None  # type: ignore[arg-type]

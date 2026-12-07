@@ -159,22 +159,28 @@ def team_repo_permission(
     repo: str,
     team_slug: str,
 ) -> str | None:
-    """Return the team's repository permission, or None when unavailable."""
-    try:
-        data = client.rest(
-            "GET",
-            f"/orgs/{org}/teams/{team_slug}/repos/{org}/{repo}",
-            headers={"Accept": "application/vnd.github.v3.repo+json"},
-        )
-    except GitHubError as exc:
-        if exc.status == 404:
+    """The team's role on the repo (`read`, `triage`, `write`, `maintain`, `admin`), or None without access.
+
+    Read from the team's repository listing: the single-repo endpoint answers 204 with no body."""
+    page = 1
+    while True:
+        try:
+            repos = client.rest("GET", f"/orgs/{org}/teams/{team_slug}/repos",
+                                params={"per_page": 100, "page": page}) or []
+        except GitHubError as exc:
+            if exc.status == 404:
+                return None
+            raise
+        hit = next((r for r in repos if r.get("name") == repo), None)
+        if hit is not None:
+            if hit.get("role_name"):
+                return str(hit["role_name"])
+            perms = hit.get("permissions") or {}
+            names = {"admin": "admin", "maintain": "maintain", "push": "write", "triage": "triage", "pull": "read"}
+            return next((names[k] for k in names if perms.get(k)), "read")
+        if len(repos) < 100:
             return None
-        raise
-    role = data.get("role_name") or data.get("permission")
-    if role:
-        return str(role)
-    perms = data.get("permissions") or {}
-    return next((k for k in ("admin", "maintain", "push", "triage", "pull") if perms.get(k)), "pull")
+        page += 1
 
 
 # ── Delivery labels ───────────────────────────────────────────────────────────

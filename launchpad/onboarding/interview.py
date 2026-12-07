@@ -311,7 +311,7 @@ def _write_env_stub(slug: str, org: str, meta_path: Path) -> Path:
         f"# {slug} factory secrets\n"
         f"# ─────────────────────────────────────────────────────────────────\n"
         f"# 1. Create a GitHub PAT with these scopes:\n"
-        f"#      repo, admin:org, project, delete_repo\n"
+        f"#      repo, admin:org, workflow, project\n"
         f"#    (GitHub → Settings → Developer settings → Personal access tokens → Fine-grained)\n"
         f"# 2. Paste the token below (replace github_pat_REPLACE_ME)\n"
         f"# 3. Save, then run:  chmod 600 {path}\n"
@@ -466,7 +466,7 @@ def run_interview(
         format_next_box([
             f"1. Open: {env_display}",
             "Replace github_pat_REPLACE_ME with your GitHub PAT",
-            "Scopes: repo, admin:org, project",
+            "Scopes: repo, admin:org, workflow, project",
             f"2. chmod 600 {env_display}",
             f"3. launchpad --client {slug} doctor",
             f"4. launchpad --client {slug} init-client --meta --apply",

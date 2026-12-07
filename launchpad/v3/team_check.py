@@ -27,12 +27,13 @@ def _get(client: Rest, path: str, **kwargs: Any) -> Any | None:
 def team_problems(client: Rest, org: str, repo: str, team: str) -> list[str]:
     """What stops `@org/team` from reviewing `org/repo` (empty list: nothing)."""
     if _get(client, f"/orgs/{org}/teams/{team}") is None:
-        return [f"team {org}/{team} does not exist — create it (launchpad init-client) or map the decider "
-                f"to an existing team in delivery_roles"]
+        return [f"team {org}/{team} does not exist — declare it under teams: in governance-<org>.yaml and run "
+                f"launchpad init-client --meta --apply, or map the decider to an existing team in delivery_roles"]
     problems = []
     members = _get(client, f"/orgs/{org}/teams/{team}/members", params={"per_page": 1})
     if not members:
-        problems.append(f"team {org}/{team} has no members — add the people who sign for it")
+        problems.append(f"team {org}/{team} has no members — list them under teams.{team}.members in "
+                        f"governance-<org>.yaml and run launchpad init-client --meta --apply")
     access = None
     page = 1
     while access is None:
@@ -44,7 +45,8 @@ def team_problems(client: Rest, org: str, repo: str, team: str) -> list[str]:
     perms = (access or {}).get("permissions") or {}
     role = str((access or {}).get("role_name") or "")
     if not access or not (role in WRITE_ROLES or any(perms.get(k) for k in ("push", "maintain", "admin"))):
-        problems.append(f"team {org}/{team} cannot write to {org}/{repo} — grant it write access")
+        problems.append(f"team {org}/{team} cannot write to {org}/{repo} — run: gh api -X PUT "
+                        f"orgs/{org}/teams/{team}/repos/{org}/{repo} -f permission=push")
     return problems
 
 
@@ -71,6 +73,30 @@ def check_reviewer_teams(client: Rest, org: str, repo: str, entries: list[Any],
                 probs = [p for p in probs if "does not exist" in p]
             seen[team] = probs
         out += [f"{e.path}: {p}" for p in seen[team]]
+    return out
+
+
+def check_decider_teams(client: Rest, org: str, repo: str, delivery_roles: dict[str, str],
+                        deciders: list[str], met_by: str = "code-owner-review") -> list[str]:
+    """Every decider in the contract is bound to a team that can sign — not only those with
+    blocking REVIEWERS lines (an empty closure team would surface only at closure).
+
+    Under `code-owner-review` (github) the signer's approval counts only from a member with write
+    access; under `decider-attestation` (mandate) the team must exist."""
+    out: list[str] = []
+    seen: dict[str, list[str]] = {}
+    for decider in deciders:
+        team = str((delivery_roles or {}).get(decider) or "").strip()
+        if not team:
+            out.append(f"{decider}: no team in delivery_roles — add '{decider}: <team>' under delivery_roles "
+                       f"in harness-<org>.yaml")
+            continue
+        if team not in seen:
+            probs = team_problems(client, org, repo, team)
+            if met_by == "decider-attestation":
+                probs = [p for p in probs if "does not exist" in p]
+            seen[team] = probs
+        out += [f"{decider}: {p}" for p in seen[team]]
     return out
 
 

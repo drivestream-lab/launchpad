@@ -249,7 +249,7 @@ class HarnessSchema:
             raise SchemaError(
                 f"delivery_contract must be sdd-delivery/v3 (got {self.delivery_contract or 'nothing'!r})",
                 path=p,
-                hint="launchpad sets up sdd-delivery/v3 programmes only",
+                hint="set delivery_contract: sdd-delivery/v3 in this file; a v2 programme stays on launchpad v0.5.38",
             )
         roles_raw = raw.get("delivery_roles") or {}
         if not isinstance(roles_raw, dict):

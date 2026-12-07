@@ -234,9 +234,9 @@ def run_apply_scaffold(
         output_dir = ws
     else:
         if repo_name not in sca.repos:
-            print(f"ERROR: repo '{repo_name}' not in scaffold-<org>.yaml repos", file=sys.stderr)
-            print(f"  Known repos: {sorted(sca.repos)}", file=sys.stderr)
-            return 1
+            print(f"  scaffold is off for '{repo_name}' (not under repos: in {sca_path.name}) — nothing to do.")
+            print(f"  To scaffold it, add '{repo_name}' under repos: in {sca_path.name} and re-run.")
+            return 0
         entry = sca.repos[repo_name]
         label = repo_name
         output_dir = ws
