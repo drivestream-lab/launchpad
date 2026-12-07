@@ -72,3 +72,14 @@ def test_dry_run_refuses_like_apply_and_apply_writes_when_ready(tmp_path: Path) 
     assert not (tmp_path / "REVIEWERS").is_file()
     _seed(tmp_path, True, lambda entries: [])
     assert (tmp_path / "REVIEWERS").is_file()
+
+
+@pytest.mark.parametrize("role", ["meta", "service"])
+def test_an_undeclared_decider_team_is_refused_on_every_repo_role(tmp_path: Path, role: str) -> None:
+    roles = {d: "owners" for d in ("intent-decider", "design-decider", "release-decider")}
+    roles["housekeeping-decider"] = "nosuch"
+    (tmp_path / ".harness-pin.yaml").write_text("profile: x\n", encoding="utf-8")
+    with pytest.raises(ReviewersError, match="team org/nosuch is not declared"):
+        _seed_v3_governed(tmp_path, delivery_contract="sdd-delivery/v3", profile_name="python-backend", role=role,
+                          labels=[], enforcement_profile="github", apply=False, org="org", delivery_roles=roles,
+                          known_teams={"owners"}, pin_ref="contract-v3", team_checker=lambda e: [])

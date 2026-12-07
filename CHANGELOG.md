@@ -13,6 +13,24 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Fixed — forge gate GR re-check findings
+
+- **Moving the prayog pin no longer loops** (GR2-01): after `apply-harness`
+  moves the pin, NEXT lands it through a pull request (work branch
+  `chore/PIN-<sha>`, the changed paths, `gh pr create --base <integration>`).
+  `status` tells "pin moved, not committed yet" (open that PR) from "checkout
+  drifted off the pin" (`apply-harness`), and the pin row defers to the PR.
+- **One way to land changes** (GR2-03): every "commit these" hint is a work
+  branch named to the contract's pattern and a PR into the integration branch —
+  never a push to `develop`, never a PR into `main`, no placeholders.
+- **Meta and service repos refuse an undeclared team the same way** (GR2-02),
+  before REVIEWERS is rendered, with the same NEXT: declare the team (or re-map
+  the decider), then `init-client`, then `apply-harness`.
+- **Every printed command names the client** (GR2-04): errors, ✗ rows and tips,
+  not only the NEXT box.
+- **The pin row reports the pin recorded in the repo** (GR2-05), not the local
+  checkout, so a stale checkout no longer reads as a moved branch.
+
 ### Fixed — forge gate re-check findings
 
 - **Every NEXT targets the programme in use** (GR-02): the NEXT box adds

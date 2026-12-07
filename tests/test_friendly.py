@@ -145,3 +145,43 @@ def test_a_missing_team_refusal_says_declare_it(monkeypatch) -> None:
     msg = "not ready:\n    housekeeping-decider: team acme/nosuch does not exist — declare it …"
     out = _refusal_next(msg, True, "acme-meta", "acme")
     assert out.startswith("declare nosuch under teams: in governance-acme.yaml") and "harness-acme.yaml" in out
+
+
+def test_landing_changes_is_a_pull_request_into_integration(tmp_path) -> None:
+    """GR2-01/03: the rulesets take pull requests only — never 'commit and push', never a PR into main."""
+    import re
+
+    from launchpad.v3.contract import load_lock
+    from launchpad.v3.policies import work_branch_regex
+    from launchpad.v3.pr_hint import pr_command
+
+    lock = load_lock()
+    cmd = pr_command(tmp_path, ["prayog-skills", "AGENTS.md"], lock=lock, integration="develop", item="PIN-7fdf7d0")
+    branch = re.search(r"git switch -c (\S+)", cmd).group(1)
+    assert re.match(work_branch_regex(lock), branch), branch
+    assert "git add prayog-skills AGENTS.md" in cmd and "--base develop" in cmd and "<" not in cmd
+    assert "git push -u origin " + branch in cmd
+
+
+def test_every_printed_command_names_the_client(monkeypatch, capsys) -> None:
+    """GR2-04: errors, ✗ rows and tips carry --client too, not only the NEXT box."""
+    import sys
+
+    from launchpad.ui import client_output
+
+    monkeypatch.setenv("LAUNCHPAD_CLIENT", "acme")
+    with client_output():
+        print("  [✗] team acme/t has no members — run launchpad init-client --meta --apply")
+        print("ERROR: … then launchpad apply-harness --repo svc --apply", file=sys.stderr)
+    out = capsys.readouterr()
+    assert "launchpad --client acme init-client --meta --apply" in out.out
+    assert "launchpad --client acme apply-harness --repo svc --apply" in out.err
+
+
+def test_an_undeclared_team_refusal_says_declare_it_on_every_repo_role(monkeypatch) -> None:
+    """GR2-02: meta and service repos give the same refusal and NEXT."""
+    from launchpad.commands.apply_harness import _refusal_next
+
+    monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
+    msg = "decider teams are not declared:\n    housekeeping-decider → nosuch: team acme/nosuch is not declared …"
+    assert _refusal_next(msg, False, "acme-api", "acme").startswith("declare nosuch under teams: in governance-acme.yaml")

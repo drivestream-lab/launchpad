@@ -532,9 +532,17 @@ def _seed_v3_governed(
     if delivery_contract != _V3_CONTRACT:
         return
     if team_checker is not None:
+        lock = load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL)
+        if known_teams is not None:  # every decider, on every repo role, before REVIEWERS is rendered
+            undeclared = [f"{d} → {t}: team {org}/{t} is not declared under teams: in governance-{org}.yaml"
+                          for d in lock.get("deciders") or []
+                          for t in [str((delivery_roles or {}).get(d) or "")] if t and t not in known_teams]
+            if undeclared:
+                raise ReviewersError("decider teams are not declared — REVIEWERS / CODEOWNERS "
+                                     + ("not written" if apply else "would not be written") + ":\n"
+                                     + "\n".join(f"    {u}" for u in undeclared))
         entries = parse_reviewers(render_reviewers(
-            load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL), role, org=org,
-            delivery_roles=delivery_roles or {}, known_teams=known_teams))
+            lock, role, org=org, delivery_roles=delivery_roles or {}, known_teams=known_teams))
         problems = team_checker(entries)
         if problems:  # the dry run refuses exactly as apply would
             lines = "\n".join(f"    {p}" for p in problems)
@@ -564,7 +572,9 @@ def _refusal_next(message: str, meta: bool, target: str, org: str = "<org>") -> 
     lp = f"launchpad {'--client ' + client + ' ' if client else ''}"
     flag = "--meta" if meta else f"--repo {target}"
     import re
-    missing = re.search(r"team [\w.-]+/([\w.-]+) does not exist", message)
+    missing = (re.search(r"team [\w.-]+/([\w.-]+) does not exist", message)
+               or re.search(r"team [\w.-]+/([\w.-]+) is not declared", message)
+               or re.search(r"REVIEWERS team '([\w.-]+)' is not declared", message))
     if missing:
         return (f"declare {missing.group(1)} under teams: in governance-{org}.yaml (or map the decider to an "
                 f"existing team in harness-{org}.yaml), then: {lp}init-client --meta --apply, "
@@ -1118,9 +1128,15 @@ def _run_apply_harness(
         changed = [ln[3:] for ln in subprocess.run(["git", "status", "--porcelain"], cwd=repo_path,
                                                    capture_output=True, text=True).stdout.splitlines() if ln.strip()]
         if changed:
-            shown = " ".join(sorted(changed)[:8]) + (" …" if len(changed) > 8 else "")
-            next_steps.insert(0, f'git add -A && git commit -m "chore: sync harness and delivery workflows" '
-                                 f'&& git push   # changed: {shown}')
+            from launchpad.v3.policies import branch_names
+            from launchpad.v3.pr_hint import pr_command
+            lock = load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL)
+            integration = branch_names(lock, (gov.policy if gov else None)).get("integration", "develop")
+            tip = subprocess.run(["git", "-C", str(repo_path / PRAYOG_SKILLS_SUBMODULE_REL), "rev-parse",
+                                  "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
+            item = f"PIN-{tip}" if "prayog-skills" in changed and tip else None
+            next_steps.insert(0, pr_command(repo_path, sorted(changed), lock=lock, integration=integration,
+                                            item=item, message="chore: sync harness and delivery workflows"))
         print_next_box(next_steps)
 
     return done(0)

@@ -240,10 +240,10 @@ def _print_prayog_freshness(h: Any, repo_path: Path | None = None) -> bool:
         recorded = str(load_pin_decision().get("ref") or "").strip()
     except FileNotFoundError:
         recorded = ""
-    sha = ""
-    if repo_path is not None and (repo_path / "prayog-skills").is_dir():
-        sha = subprocess.run(["git", "-C", str(repo_path / "prayog-skills"), "rev-parse", "--short", "HEAD"],
-                             capture_output=True, text=True).stdout.strip()
+    sha = ""  # the pin recorded in the repo's last commit (not the local checkout)
+    if repo_path is not None:
+        tree = _git_out(repo_path, "ls-tree", "HEAD", "prayog-skills").split()
+        sha = tree[2][:7] if len(tree) >= 3 else ""
     at = f" at {sha}" if sha else ""
     for declared in refs:
         if not recorded:
@@ -256,11 +256,16 @@ def _print_prayog_freshness(h: Any, repo_path: Path | None = None) -> bool:
                 url = next((f"https://github.com/{sk.org}/{sk.repo}" for pr in h.profiles.values() for sk in pr.skills
                             if (sk.repo or "").split("/")[-1] == "prayog-skills"), "")
                 tip = subprocess.run(["git", "ls-remote", url, declared], capture_output=True, text=True).stdout.split()
+                checkout = _git_out(repo_path, "-C", "prayog-skills", "rev-parse", "HEAD") if repo_path else ""
                 if tip and not tip[0].startswith(sha):
-                    client = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
-                    lp = f"launchpad {'--client ' + client + ' ' if client else ''}"
-                    print(f"  [✗] {declared} has moved to {tip[0][:7]} — {lp}apply-harness --meta --apply")
-                    behind = True
+                    if checkout and checkout == tip[0]:
+                        print(f"  [→] the checkout is at the new tip {tip[0][:7]}; the pin move is not committed yet "
+                              f"(GitHub governance gives the pull request to open)")
+                    else:
+                        client = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
+                        lp = f"launchpad {'--client ' + client + ' ' if client else ''}"
+                        print(f"  [✗] {declared} has moved to {tip[0][:7]} — {lp}apply-harness --meta --apply")
+                        behind = True
         else:
             print(f"  [!] prayog-skills @{declared}{at}  — this launchpad release pins {recorded}; "
                   f"bump skills[].ref in the harness config when ready")
@@ -635,6 +640,23 @@ def _print_reviewer_teams_check(repo_path: Path, org: str, repo: str, policy: di
     return True
 
 
+def _git_out(cwd: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True).stdout.strip()
+
+
+def _declared_tips(h: Any) -> set[str]:
+    """The current commit of every prayog-skills ref the harness declares (branch tip or tag)."""
+    tips: set[str] = set()
+    for profile in h.profiles.values():
+        for sk in profile.skills:
+            if (sk.repo or "").split("/")[-1] != "prayog-skills" or not sk.ref:
+                continue
+            out = subprocess.run(["git", "ls-remote", f"https://github.com/{sk.org}/{sk.repo}", sk.ref],
+                                 capture_output=True, text=True).stdout.split()
+            tips.update(out[0::2])
+    return tips
+
+
 def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h, flag: str = "") -> str:
     """What the contract needs on GitHub and locally: every decider bound to a team that can sign,
     each branch role's branch on GitHub with its ruleset targeting it, Issues on, nothing
@@ -656,7 +678,9 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
         team = roles.get(decider, "")
         if team and team not in declared:
             problems.append((f"{decider} → {team}: not declared under teams: in governance-{org}.yaml",
-                             f"add {team} under teams: in governance-{org}.yaml, then {lp}init-client --meta --apply"))
+                             f"declare {team} under teams: in governance-{org}.yaml (or map {decider} to an existing "
+                             f"team in harness-{org}.yaml), then: {lp}init-client --meta --apply, then: "
+                             f"{lp}apply-harness {flag} --apply"))
     if os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"):
         from launchpad.github_client import GitHubClient, GitHubError
         met_by = (lock.get("reviewer_met_by") or {}).get(gov.profile or "", "code-owner-review")
@@ -698,18 +722,29 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
     else:
         problems.append(("not checked on GitHub (GITHUB_TOKEN not set)",
                          f"add GITHUB_TOKEN to ~/.config/launchpad/env.d/<client>.env, then {lp}doctor"))
+    from launchpad.v3.pr_hint import pr_command
+    integration = branch_names(lock, gov.policy).get("integration", "develop")
     dirty = subprocess.run(["git", "status", "--porcelain"], cwd=repo_path, capture_output=True, text=True).stdout
     paths = sorted({ln[3:].strip() for ln in dirty.splitlines() if ln.strip()})
     if "prayog-skills" in paths:
-        fix = f"{lp}apply-harness {flag} --apply"
-        problems.append((f"the prayog-skills checkout differs from the pin — {fix} (do not commit it by hand)", fix))
         paths.remove("prayog-skills")
+        checkout = _git_out(repo_path / "prayog-skills", "rev-parse", "HEAD")
+        tips = _declared_tips(h)
+        if checkout and checkout in tips:  # apply-harness moved the pin; it is not committed yet
+            fix = pr_command(repo_path, ["prayog-skills"] + paths, lock=lock, integration=integration,
+                             item=f"PIN-{checkout[:7]}", message="chore: move the prayog-skills pin")
+            problems.append((f"the prayog-skills pin moved to {checkout[:7]} and is not committed — land it "
+                             f"through a pull request: {fix}", fix))
+            paths = []
+        else:  # the checkout drifted off both the recorded pin and the declared ref
+            fix = f"{lp}apply-harness {flag} --apply"
+            problems.append((f"the prayog-skills checkout ({checkout[:7] or '?'}) is neither the recorded pin nor "
+                             f"the tip of the declared ref — {fix} (do not commit it by hand)", fix))
     if paths:
         shown = " ".join(paths[:6]) + (" …" if len(paths) > 6 else "")
-        fix = (f"cd {repo_path} && git switch -c chore/<CHORE-id>-sync && git add {shown} && "
-               f'git commit -m "chore: sync launchpad changes" && git push -u origin HEAD && gh pr create --fill')
-        problems.append((f"uncommitted changes in the clone: {shown} — commit them on a work branch and open a "
-                         f"pull request (develop and main take pull requests only): {fix}", fix))
+        fix = pr_command(repo_path, paths[:6], lock=lock, integration=integration)
+        problems.append((f"uncommitted changes in the clone: {shown} — land them through a pull request "
+                         f"({integration} takes pull requests only): {fix}", fix))
     ahead = subprocess.run(["git", "rev-list", "--count", "@{u}..HEAD"], cwd=repo_path, capture_output=True, text=True)
     if ahead.returncode == 0 and ahead.stdout.strip() not in ("", "0"):
         fix = f"git -C {repo_path} push"
