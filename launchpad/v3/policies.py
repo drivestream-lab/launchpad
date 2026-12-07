@@ -472,6 +472,65 @@ def list_event_policies(client: Any, org: str, repo: str) -> list[dict[str, Any]
     return [p for p in got.get("policies") or [] if p.get("source_type", "Repository") == "Repository"]
 
 
+def _is_bot(user: dict[str, Any] | None) -> bool:
+    """A bot account: a login ending in [bot] or a GitHub App user (type Bot)."""
+    user = user or {}
+    return str(user.get("login") or "").endswith("[bot]") or user.get("type") == "Bot"
+
+
+def unlisted_bots(client: Any, org: str, repo: str, agents: list[str], verified_label: str,
+                  recent: int = 10) -> dict[str, list[str]]:
+    """Bot accounts that reviewed, attested, set the verified label or merged in the repo's `recent` most
+    recently updated pull requests without being listed under governance agents (the policy checks count
+    them as people: agents.unlisted). login → acts, e.g. ['reviewed #12', 'merged #9']."""
+    from launchpad.v3.policy_eval import parse_attestation
+    found: dict[str, list[str]] = {}
+
+    def note(user: dict[str, Any] | None, act: str) -> None:
+        login = str((user or {}).get("login") or "")
+        if login and _is_bot(user) and login not in agents and act not in found.setdefault(login, []):
+            found[login].append(act)
+
+    prs = client.rest("GET", f"/repos/{org}/{repo}/pulls",
+                      params={"state": "all", "sort": "updated", "direction": "desc", "per_page": recent}) or []
+    for pr in prs[:recent]:
+        n = pr["number"]
+        for r in client.rest("GET", f"/repos/{org}/{repo}/pulls/{n}/reviews", params={"per_page": 100}) or []:
+            if r.get("state") in ("APPROVED", "CHANGES_REQUESTED"):
+                note(r.get("user"), f"reviewed #{n}")
+            if parse_attestation(r.get("body") or "") is not None:
+                note(r.get("user"), f"attested #{n}")
+        for c in client.rest("GET", f"/repos/{org}/{repo}/issues/{n}/comments", params={"per_page": 100}) or []:
+            if parse_attestation(c.get("body") or "") is not None:
+                note(c.get("user"), f"attested #{n}")
+        for e in client.rest("GET", f"/repos/{org}/{repo}/issues/{n}/events", params={"per_page": 100}) or []:
+            if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == verified_label:
+                note(e.get("actor"), f"set {verified_label} on #{n}")
+            elif e.get("event") == "merged":
+                note(e.get("actor"), f"merged #{n}")
+    return {k: v for k, v in found.items() if v}
+
+
+def open_pr_policy_rows(client: Any, org: str, repo: str, contexts: list[str], limit: int = 10) -> list[str]:
+    """One row per open pull request: each policy status the evaluator posted on its head (state and
+    description, which names who satisfied it and whether that identity is human or agent)."""
+    marks = {"success": "✔", "failure": "✗", "error": "✗", "pending": "…"}
+    rows = []
+    prs = client.rest("GET", f"/repos/{org}/{repo}/pulls", params={"state": "open", "per_page": limit}) or []
+    for pr in prs[:limit]:
+        head = pr["head"]["sha"]
+        got = client.rest("GET", f"/repos/{org}/{repo}/commits/{head}/status", params={"per_page": 100}) or {}
+        posted = {s["context"]: s for s in got.get("statuses") or [] if s.get("context") in contexts}
+        where = f"#{pr['number']} {pr['head']['ref']} → {pr['base']['ref']}"
+        if not posted:
+            rows.append(f"{where}: no policy status on {head[:7]} yet — comment on the pull request to run the checks")
+            continue
+        rows.append(f"{where}: " + "; ".join(f"{c} {marks.get(posted[c].get('state'), '?')} "
+                                                f"{posted[c].get('description') or ''}".rstrip()
+                                                for c in contexts if c in posted))
+    return rows
+
+
 def ensure_event_policies(client: Any, org: str, repo: str, lock: dict[str, Any]) -> list[str]:
     """Create or update policies A and B by name (idempotent). Returns what it did, one line each."""
     by_name = {p.get("name"): p for p in list_event_policies(client, org, repo)}

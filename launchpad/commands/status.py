@@ -801,8 +801,8 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
     import json as _json
     from launchpad.v3.contract import load_lock
     from launchpad.v3.policies import (actions_event_policies, branch_names, decider_drift, drift,
-                                       event_policy_problems, generated_files, list_event_policies, policy_config,
-                                       pr_needs, team_members)
+                                       event_policy_problems, generated_files, list_event_policies,
+                                       open_pr_policy_rows, policy_config, pr_needs, team_members, unlisted_bots)
     from launchpad.v3.reviewers import ReviewersError, render_reviewers
     from launchpad.v3.ruleset import RULESET_NAME, BypassError, github_rulesets, resolve_bypass, ruleset_drift
 
@@ -884,6 +884,17 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
                           f"{rulesets_fix}", rulesets_fix) for g in gaps]
         except GitHubError as exc:
             print(f"  [?] Actions event policies not checked ({exc.status})")
+        try:
+            for row in open_pr_policy_rows(client, org, repo, list(lock["generated_workflows"]["policy"]["posts"])):
+                print(f"  [→] {row}")
+            gov_file = f"governance-{org}.yaml"
+            for login, acts in unlisted_bots(client, org, repo, list(gov.agent_logins),
+                                             lock["policy_json"]["shape"]["verified_label"]).items():
+                print(f"  [!] {login} is a bot that {', '.join(acts[:4])} but is not listed under agents: in "
+                      f"{gov_file}, so the policy checks count it as a person — list it under agents: (login, "
+                      f"type, model) in {gov_file} and run {harness}, or remove its access to {repo}")
+        except GitHubError as exc:
+            print(f"  [?] open pull requests not checked ({exc.status})")
         client.close()
     else:
         print("  [?] rulesets, bypass and Actions event policies not checked on GitHub (GITHUB_TOKEN not set)")

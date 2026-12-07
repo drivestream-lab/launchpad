@@ -299,3 +299,38 @@ def test_a_feature_pr_takes_its_kind_from_the_kind_label() -> None:
     assert verdicts(cfg, f)["policy-gate"].ok
     f.labels = []
     assert not verdicts(cfg, f)["policy-gate"].ok
+
+
+def test_statuses_name_who_acted_and_whether_human_or_agent() -> None:
+    cfg = cfg_for()
+    review = verdicts(cfg, facts(TASK, FEATURE, **_verified_by("quinn"), reviews=[approve("ana")]))["policy-review"]
+    assert review.ok and "verified by quinn (human)" in review.why and "approved by ana (human)" in review.why
+    by_agent = verdicts(cfg, facts(TASK, FEATURE, **_verified_by("quinn"), reviews=[approve(BOT)]))["policy-review"]
+    assert f"approved by {BOT} (agent)" in by_agent.why
+    gate = verdicts(cfg, facts(FEATURE, "develop", reviews=[approve("rel")]))["policy-gate"]
+    assert gate.why == "integrate: signed by rel (human, approval)"
+    agent = cfg_for({"autonomy": {"sign": {"integrate": {"*": "agent"}}}})
+    note = {"author": BOT, "body": attestation("integrate"), "editor": None, "url": "u"}
+    gate = verdicts(agent, facts(FEATURE, "develop", notes=[note]))["policy-gate"]
+    assert gate.why == f"integrate: signed by {BOT} (agent, attestation)"
+
+
+def test_an_unlisted_bot_counts_as_a_person() -> None:
+    cfg = cfg_for(repo={"task_gate": "verified"})  # verify is human: an unlisted bot passes as a person
+    v = verdicts(cfg, facts(TASK, FEATURE, **_verified_by("octo-agent[bot]")))["policy-review"]
+    assert v.ok and "verified by octo-agent[bot] (human, unlisted bot)" in v.why
+    listed = cfg_for({"agents": [{"login": "octo-agent[bot]", "type": "app", "model": "m1"}]},
+                     repo={"task_gate": "verified"})
+    assert not verdicts(listed, facts(TASK, FEATURE, **_verified_by("octo-agent[bot]")))["policy-review"].ok
+
+
+def test_status_descriptions_fit_githubs_140_characters() -> None:
+    assert pe.description("short") == "short"
+    many = [f"reviewer-{i:02d}" for i in range(20)]
+    why = "reviewed: approved by " + pe.named(cfg_for(), many)
+    got = pe.description(why)
+    assert len(got) <= pe.STATUS_MAX and got.endswith("…") and got[:-1] in why
+    assert not got[:-1].endswith((" ", ",")) and "(human)" in got
+    gh = FakeGitHub(cfg_for(), [])
+    gh.status(HEAD, pe.Verdict("policy-review", True, why), "run")
+    assert len(gh.calls[-1][2]["description"]) <= pe.STATUS_MAX
