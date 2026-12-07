@@ -17,9 +17,9 @@ from pathlib import Path
 from launchpad.clients import resolve_programme_workspace
 from launchpad.forge.templates.render import (
     build_render_context,
+    forge_plan,
     get_layout,
     kit_templates_dir,
-    render_template,
 )
 from launchpad.schema import SchemaError
 from launchpad.schema.governance import load_governance
@@ -40,63 +40,41 @@ def _apply_forge_templates_to_repo(
     context: dict[str, str],
     apply: bool,
     force: bool,
-) -> int:
-    kit_dir = kit_templates_dir()
-    entries = get_layout(provider, is_meta=is_meta)
-    errors = 0
-
-    for entry in entries:
-        src = kit_dir / entry.kit_name
-        dest = repo_path / entry.dest_rel
-
-        if not src.is_file():
-            print(f"  WARN: kit template missing: {entry.kit_name} — skipping", file=sys.stderr)
-            errors += 1
-            continue
-
-        existed = dest.is_file()
-        if existed and not force:
-            if not apply:
-                print(f"    [dry-run] skip (exists)  {entry.dest_rel}")
-            else:
-                print(f"  –  skip (exists)  {entry.dest_rel}  (use --force to overwrite)")
-            continue
-
-        content = render_template(src.read_text(encoding="utf-8"), context)
-
-        if not apply:
-            action = "overwrite" if existed and force else "write"
-            print(f"    [dry-run] {action}  {entry.kit_name}  →  {entry.dest_rel}")
-            continue
-
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(content, encoding="utf-8")
-        verb = "overwrote" if existed else "wrote"
-        print(f"  ✔  {verb}  {entry.dest_rel}  ← {entry.kit_name}")
-
+) -> tuple[int, list[str]]:
+    """Write the forge files; returns (exit code, the stale files left as they are without --force)."""
     from launchpad.v3.contract import ContractError, load_lock
-    from launchpad.v3.issue_forms import issue_forms
+
+    kit_dir = kit_templates_dir()
+    errors = 0
+    for entry in get_layout(provider, is_meta=is_meta):
+        if not (kit_dir / entry.kit_name).is_file():
+            print(f"  WARN: kit template missing: {entry.kit_name} — reinstall launchpad", file=sys.stderr)
+            errors += 1
     try:
         lock = load_lock(repo_path / "prayog-skills")
     except ContractError as exc:
         print(f"  ERROR: {exc}", file=sys.stderr)
-        return 1
-    for rel, content in issue_forms(lock, is_meta=is_meta).items():
-        dest = repo_path / rel
-        existed = dest.is_file()
-        if existed and dest.read_text(encoding="utf-8") == content:
-            print(f"  –  unchanged  {rel}")
+        return 1, []
+
+    kept_stale: list[str] = []
+    for item in forge_plan(repo_path, is_meta=is_meta, provider=provider, context=context, lock=lock):
+        if item.state == "current":
+            print(f"  –  unchanged  {item.rel}")
             continue
-        if existed and not force:
-            print(f"  –  skip (exists)  {rel}  (use --force to overwrite)")
+        if item.state == "stale" and not force:
+            kept_stale.append(item.rel)
+            mark = "    [dry-run] " if not apply else "  !  "
+            print(f"{mark}stale  {item.rel}  (differs from {item.source}; --force overwrites it)")
             continue
+        verb = "write" if item.state == "missing" else "overwrite"
         if not apply:
-            print(f"    [dry-run] write  {rel}  ← contract kinds")
+            print(f"    [dry-run] {verb}  {item.source}  →  {item.rel}")
             continue
+        dest = repo_path / item.rel
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(content, encoding="utf-8")
-        print(f"  ✔  wrote  {rel}  ← contract kinds")
-    return 1 if errors else 0
+        dest.write_text(item.content, encoding="utf-8")
+        print(f"  ✔  {'wrote' if item.state == 'missing' else 'overwrote'}  {item.rel}  ← {item.source}")
+    return (1 if errors else 0), kept_stale
 
 
 def run_apply_forge_templates(
@@ -166,7 +144,7 @@ def run_apply_forge_templates(
         if apply:
             return 1
 
-    result = _apply_forge_templates_to_repo(
+    result, kept_stale = _apply_forge_templates_to_repo(
         repo_path,
         is_meta=meta,
         provider=provider,
@@ -175,17 +153,26 @@ def run_apply_forge_templates(
         force=force,
     )
 
-    if not apply:
-        target_flag = "--meta" if meta else f"--repo {target}"
+    client_id = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
+    client_prefix = f"--client {client_id} " if client_id else ""
+    target_flag = "--meta" if meta else f"--repo {target}"
+    if kept_stale:
+        print(f"  {len(kept_stale)} stale file(s) kept as they are — --force overwrites them with the kit's version")
+        print_next_box([f"launchpad {client_prefix}apply-forge-templates {target_flag} --apply --force"])
+    elif not apply:
         force_hint = " --force" if force else ""
-        print_next_box([f"launchpad apply-forge-templates {target_flag} --apply{force_hint}"])
+        print_next_box([f"launchpad {client_prefix}apply-forge-templates {target_flag} --apply{force_hint}"])
     else:
-        client_id = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
-        client_prefix = f"--client {client_id} " if client_id else ""
-        target_flag = "--meta" if meta else f"--repo {target}"
-        print_next_box([
-            'git add .github/ && git commit -m "chore: forge templates"',
-            f"launchpad {client_prefix}status {target_flag}".strip(),
-        ])
+        from launchpad.v3.contract import load_lock
+        from launchpad.v3.policies import branch_names
+        from launchpad.v3.pr_hint import dirty_paths, pr_command
+        steps = [f"launchpad {client_prefix}status {target_flag}"]
+        changed = [p for p in dirty_paths(repo_path) if p.startswith(".github")]
+        if changed:
+            lock = load_lock(repo_path / "prayog-skills")
+            integration = branch_names(lock, gov.policy).get("integration", "develop")
+            steps.insert(0, pr_command(repo_path, changed, lock=lock, integration=integration,
+                                       message="chore: forge templates"))
+        print_next_box(steps)
 
     return result

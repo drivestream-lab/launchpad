@@ -7,6 +7,8 @@ Checks:
   • env.d/<id>.env exists with a real GITHUB_TOKEN (not placeholder)
   • GitHub API is reachable with the token
   • .launchpad-version pin at meta root matches installed version
+  • the channel: launchpad and the declared prayog-skills ref are a matching pair,
+    and a stable programme carries no pre-release build
 """
 
 from __future__ import annotations
@@ -28,6 +30,44 @@ from launchpad.github_client import GitHubClient, GitHubError
 
 
 _TOKEN_PLACEHOLDER = "github_pat_REPLACE_ME"
+
+
+def pair_problems(harness, version: str) -> list[str]:
+    """The launchpad build and the declared prayog-skills refs match, on the programme's channel.
+
+    A stable programme runs a stable launchpad and pins release tags only; every tag pinned is the
+    one this launchpad build carries the contract of (the pin decision). Prints the pair."""
+    from packaging.version import InvalidVersion, Version
+
+    from launchpad.harness.skills_ref import pin_ref_problem
+    from launchpad.v3.pin import supported_pin
+
+    cfg = f"config/harness-{harness.org}.yaml"
+    pair = supported_pin()
+    print(f"channel: {harness.channel}  (launchpad v{version} pairs with prayog-skills {pair or 'none'})")
+    problems: list[str] = []
+    try:
+        pre = Version(version).is_prerelease
+    except InvalidVersion:
+        pre = True
+    if harness.channel == "stable" and pre:
+        problems.append(f"launchpad v{version} is a pre-release build and the programme's channel is stable\n"
+                        f"  Install a stable launchpad release, or set channel: pre-release in {cfg} "
+                        "to opt into pre-release work.")
+    for pname, profile in harness.profiles.items():
+        for sk in profile.skills:
+            if (sk.repo or "").split("/")[-1] != "prayog-skills":
+                continue
+            ref = (sk.ref or "").strip()
+            problem = pin_ref_problem(sk.org, sk.repo, ref, channel=harness.channel)
+            if problem:
+                head, _, fix = problem.partition(" — ")
+                problems.append(f"{head} (profile {pname})\n  Fix in {cfg}: {fix}")
+            elif pair and ref.startswith("v") and ref != pair:
+                problems.append(f"prayog-skills @{ref} (profile {pname}) is not the build launchpad v{version} "
+                                f"pairs with ({pair})\n  Set skills[].ref to {pair} in {cfg}, or install the "
+                                f"launchpad release that pairs with {ref}.")
+    return problems
 
 
 def run(*, verbose: bool = False) -> int:
@@ -110,6 +150,8 @@ def run(*, verbose: bool = False) -> int:
                 from launchpad.schema.harness import load_harness
 
                 harness = load_harness(harness_matches[0])
+                pair_errors = pair_problems(harness, __version__)
+                errors.extend(pair_errors)
                 if harness.delivery_contract:
                     print(f"delivery_contract: {harness.delivery_contract}")
                     print(

@@ -218,11 +218,26 @@ def test_a_pin_is_a_tag_or_a_branch(monkeypatch) -> None:
     from launchpad.v3 import pin
 
     monkeypatch.setattr(pin, "supported_pin", lambda: "v9.9.9")
-    for bad in ("latest", "f6e912657b56c2e7da8d8581f0710ab5a52ebdc9", "f6e9126"):
-        msg = pin_ref_problem("o", "prayog-skills", bad)
-        assert msg and "v9.9.9" in msg, bad
-    for ok in ("v3.0.0-rc.7", "some-branch"):
-        assert pin_ref_problem("o", "prayog-skills", ok) == ""
+    for channel in pin.CHANNELS:
+        for bad in ("latest", "f6e912657b56c2e7da8d8581f0710ab5a52ebdc9", "f6e9126"):
+            msg = pin_ref_problem("o", "prayog-skills", bad, channel=channel)
+            assert msg and "v9.9.9" in msg and _has_fix(msg), bad
+    for ok in ("v3.0.0-rc.7", "some-branch", "v3.0.0"):
+        assert pin_ref_problem("o", "prayog-skills", ok, channel="pre-release") == ""
+
+
+@pytest.mark.parametrize("carried", ["v9.9.9", "v9.9.9-rc.2"])
+def test_a_stable_programme_refuses_an_rc_and_names_the_fix(monkeypatch, carried) -> None:
+    """#131: ref v3.0.0-rc.8 with channel: stable is refused; the refusal says how to fix it."""
+    from launchpad.harness.skills_ref import pin_ref_problem
+    from launchpad.v3 import pin
+
+    monkeypatch.setattr(pin, "supported_pin", lambda: carried)
+    for rc in ("v3.0.0-rc.8", "some-branch"):
+        msg = pin_ref_problem("o", "prayog-skills", rc, channel="stable")
+        assert "channel is stable" in msg and "channel: pre-release" in msg and _has_fix(msg), msg
+        assert (f"stable release {carried}" in msg) == (carried == "v9.9.9"), msg
+    assert pin_ref_problem("o", "prayog-skills", "v3.0.0", channel="stable") == ""
 
 
 def test_launchpad_code_names_no_prayog_branch() -> None:
@@ -233,3 +248,51 @@ def test_launchpad_code_names_no_prayog_branch() -> None:
             for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1)
             if re.search(r"\bcontract-v\d\b", line)]
     assert not hits, hits
+
+
+def test_a_reviewers_removal_is_never_silent() -> None:
+    """#139: a regeneration that drops REVIEWERS lines names each one and how to keep it."""
+    from launchpad.v3.reviewers import removal_row, removed_lines
+
+    old = "docs/prd/ @o/pm blocking\ndocs/prd/ @o-bot blocking\n"
+    new = "docs/prd/ @o/pm blocking\n"
+    for apply in (False, True):
+        row = removal_row(removed_lines(old, new), apply=apply)
+        assert "docs/prd/ @o-bot blocking" in row and _has_fix(row), row
+
+
+def test_a_worktree_never_reaches_a_next(tmp_path) -> None:
+    """#139: a nested git worktree is not a change to land — never in a ✗ row, a NEXT or a git add."""
+    import subprocess
+
+    from launchpad.v3.pr_hint import dirty_paths
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "develop")
+    git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init")
+    git("worktree", "add", "-q", ".worktrees/w", "-b", "w")
+    assert dirty_paths(tmp_path) == []
+
+
+def test_a_stale_forge_template_names_force_everywhere(tmp_path, capsys, monkeypatch) -> None:
+    """#139: the dry run and the apply say what status says — stale, and the --force that fixes it."""
+    from launchpad.commands.apply_forge_templates import run_apply_forge_templates
+
+    monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
+    fixtures = ROOT / "tests" / "fixtures" / "forge_config"
+    cdir = tmp_path / "config"
+    cdir.mkdir()
+    for name in ("programme.yaml", "governance-example-org.yaml"):
+        (cdir / name).write_text((fixtures / name).read_text(encoding="utf-8"), encoding="utf-8")
+    repo = tmp_path / "example-meta"
+    (repo / ".git").mkdir(parents=True)
+    run_apply_forge_templates(meta=True, apply=True, config_dir=cdir, workspace=tmp_path)
+    (repo / ".github" / "pull_request_template.md").write_text("edited\n", encoding="utf-8")
+    for apply in (False, True):
+        capsys.readouterr()
+        run_apply_forge_templates(meta=True, apply=apply, config_dir=cdir, workspace=tmp_path)
+        out = capsys.readouterr().out
+        assert "stale  .github/pull_request_template.md" in out
+        assert "launchpad apply-forge-templates --meta --apply --force" in out.replace("║", " ").replace("\n", " ")

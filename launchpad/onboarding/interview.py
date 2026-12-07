@@ -2,7 +2,8 @@
 
 Flow:
   1. Programme name / slug / GitHub org / workspace
-  2. The prayog-skills ref to pin (default: the recorded pin), then one team
+  2. The channel (stable | pre-release) and the prayog-skills ref to pin (default:
+     the recorded pin for that channel), then one team
      per decider the pinned delivery contract names, and each team's members
   3. Creates <workspace>/<slug>-meta/config/ with all 5 YAML files
   4. Patches ~/.config/launchpad/clients.yaml with path + workspace
@@ -153,7 +154,7 @@ project_board:
 
 
 def _render_harness(org: str, *, contract: str, delivery_roles: dict[str, str], ref: str,
-                    meta_repo: str) -> str:
+                    meta_repo: str, channel: str) -> str:
     roles = "".join(f"  {d}: {t}\n" for d, t in delivery_roles.items())
     return f"""\
 apiVersion: launchpad/v1
@@ -163,6 +164,8 @@ org: {org}
 # The delivery contract and its deciders come from prayog-skills at the pin;
 # each decider is bound to the team that signs for it.
 delivery_contract: {contract}
+# stable: release tags only; pre-release: rc tags and branches (work in progress).
+channel: {channel}
 delivery_roles:
 {roles}
 profiles:
@@ -364,17 +367,28 @@ def run_interview(
     workspace = _ask("Workspace path", default_ws, input_fn=input_fn, out=out)
 
     from launchpad.v3.contract import contract_id, deciders, load_lock
-    from launchpad.v3.pin import load_pin_decision
+    from launchpad.v3.pin import CHANNELS, channel_pin, supported_pin
 
     lock = load_lock()
     contract = contract_id(lock)
-    pinned = str(load_pin_decision().get("ref") or "").strip()
-    out.write(f"\n  prayog-skills defines the delivery ({contract}). Pin a tag for a real\n")
-    out.write("  programme; a branch only to try a pre-release (never a bare commit).\n")
+    out.write("\n  Channel: stable pins release tags only (a production programme); pre-release\n")
+    out.write("  opts into rc tags and branches, to try work in progress.\n")
+    if not channel_pin("stable"):
+        out.write(f"  This launchpad build carries {supported_pin() or 'no prayog release'}, a pre-release — a stable\n")
+        out.write("  programme needs a stable launchpad release.\n")
+    default_channel = "stable" if channel_pin("stable") else "pre-release"
+    while True:
+        channel = _ask(f"Channel ({' | '.join(CHANNELS)})", default_channel, input_fn=input_fn, out=out)
+        if channel in CHANNELS:
+            break
+        out.write(f"    One of: {', '.join(CHANNELS)}\n")
+    pinned = channel_pin(channel)
+    out.write(f"\n  prayog-skills defines the delivery ({contract}). Pin a release tag; on the\n")
+    out.write("  pre-release channel an rc tag or a branch (never a bare commit).\n")
     from launchpad.harness.skills_ref import pin_ref_problem
     ref = _ask("prayog-skills ref", pinned, input_fn=input_fn, out=out)
-    while pin_ref_problem(org, "prayog-skills", ref):
-        out.write(f"  {pin_ref_problem(org, 'prayog-skills', ref)}\n")
+    while pin_ref_problem(org, "prayog-skills", ref, channel=channel):
+        out.write(f"  {pin_ref_problem(org, 'prayog-skills', ref, channel=channel)}\n")
         ref = _ask("prayog-skills ref", pinned, input_fn=input_fn, out=out)
 
     out.write("\n  One team signs each decider's gates (one team may sign several).\n")
@@ -424,6 +438,7 @@ def run_interview(
     out.write(f"  contract:        {contract}\n")
     for d, t in delivery_roles.items():
         out.write(f"  {d + ':':<23}{t}  ({', '.join(members[t])})\n")
+    out.write(f"  channel:         {channel}\n")
     out.write(f"  prayog skills:   ref: {ref}\n")
     out.write(f"  profile:         {profile}\n")
     out.write(f"  visibility:      {visibility}\n")
@@ -440,7 +455,7 @@ def run_interview(
             profile=profile, visibility=visibility
         ),
         f"harness-{org}.yaml": _render_harness(
-            org, contract=contract, delivery_roles=delivery_roles, ref=ref, meta_repo=meta_repo
+            org, contract=contract, delivery_roles=delivery_roles, ref=ref, meta_repo=meta_repo, channel=channel
         ),
         f"scaffold-{org}.yaml": _render_scaffold(org),
         f"service-catalog-{org}.yaml": _render_catalog(
