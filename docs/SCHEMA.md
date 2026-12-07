@@ -34,12 +34,12 @@ programme_slug: kola           # Lowercase machine id; auto-derived if omitted
 org: apex-common               # GitHub org slug (exact spelling)
 meta_repo: kola-meta           # Control-plane repo name
 forge:
-  provider: github                # Only "github" is supported in v0.5.10
+  provider: github             # only github is supported
 ```
 
 **Rules:**
 - `programme_slug` must match `~/.config/launchpad/clients.yaml` `id` field.
-- `forge.provider: gitlab` is **rejected** with a clear error (planned v0.6).
+- `forge.provider: gitlab` is **rejected** with a clear error.
 - **Do not** put `workspace` (or any machine path) in this file — use `clients.yaml`:
 
 ```yaml
@@ -159,7 +159,7 @@ recommendation, and writes each answer, even one equal to the default.
 | `verifiers` | a team from `teams:`, or none | none | A team that verifies task PRs. |
 | `verify_independent` | true, false | true | The verifier is never an author of the task. |
 | `kind_flows` | `{kind: {flow, integrate_decider}}` | `kind_flows` | Override the flow (feature, shortcut, shortcut-if-single-task) or the integrate decider per building kind. Kinds that build nothing (flow none) cannot be overridden; the integrate gate always stays. |
-| `bypass` | `[{actor, type: team\|user\|integration\|org-admin, mode: always\|pull-request}]` (types and modes from the contract's shape) | [] | Declared ruleset bypass actors that `apply-rulesets` writes and never drops (launchpad#140). A team must be declared; org-admin takes no actor; an agent identity is refused. Launchpad's own pin move needs none: it goes through the `harness` gate as `harness/PIN-<sha>`. |
+| `bypass` | `[{actor, type: team\|repository-role\|integration\|org-admin, mode: always\|pull-request}]` (types and modes from the contract's shape) | [] | Declared ruleset bypass actors that `apply-rulesets` resolves to actor ids, writes on every run and never drops. A team must be declared; org-admin takes no actor; an agent identity is refused. GitHub repo rulesets take no single user, so a user entry is refused with the fix (use a team). Launchpad's own pin move needs none: it goes through the `harness` gate as `harness/PIN-<sha>`. |
 | `repo_visibility` | — (`preflight: launchpad`) | required | Not a setting: launchpad checks the requirement (public-repo-or-paid-plan) in `init-client`, `apply-rulesets` and `status`. |
 | `decider_source` | `{type: generated}` or `{type: app-token, secret: <NAME>}` | generated | launchpad mechanics. How the generated policy checks know decider team members: a list launchpad writes into `.github/prayog/policy.json` (drift-checked by `status`), or a GitHub App token kept in a repo secret. |
 
@@ -170,8 +170,51 @@ recommendation, and writes each answer, even one equal to the default.
 - `init-client`, `apply-rulesets` and `status` refuse a private repo in an org on GitHub Free: rulesets are not enforced there, so every gate would be advisory. Fix: `visibility: public`, or upgrade the org.
 - `status` shows each repo's task-gate level and what a task PR needs, its wave sign-off and required checks, the flow per kind, autonomy, agents, verifiers, bypass and the decider source.
 
-Declare stacks, harness profiles, and scaffold blocks in YAML — the kit does not
-inject a built-in stack list. See [docs/stacks.md](stacks.md).
+---
+
+## Stacks
+
+A **stack** is a named technology profile. It picks the harness: constitution
+and prayog profile (skill lists and repo layout). The kit ships no stack list;
+you declare each one. One string names it everywhere:
+
+```text
+governance stack_profiles key == repos.<name>.stack == harness profiles.<key>
+  == .harness-pin.yaml profile == prayog-skills profiles/<key>.yaml
+```
+
+Profile aliases are refused. A stack is not a team (one team may own many
+stacks), and a scaffold flavour is not a stack. A repo has one stack.
+CODEOWNERS is not per stack: `apply-harness` renders it from the contract's
+REVIEWERS lines plus the repo's `reviewers_extra`.
+
+Add a stack only when it needs a different constitution, a different repo
+layout (source roots, ADR folder) or a different skill lane. To add one:
+
+1. Add it to `stack_profiles` in governance.
+2. Add `profiles.<key>` in harness (constitution and skills).
+3. Make sure the pinned prayog-skills ships `profiles/<key>.yaml`.
+4. Optionally, a scaffold block.
+
+`apply-harness --repo <name>` resolves the profile from `harness.repos.<name>`,
+else the repo's `stack`; with neither it says so and exits cleanly. `stack`
+drives the harness only, never which template scaffolds the repo.
+
+Common stacks:
+
+| Stack | Constitution | Foundation template |
+|---|---|---|
+| `meta-pm` | none | `tenant-meta-foundation` |
+| `python-backend` | `python-services-rules` | `python-fastapi-foundation` |
+| `nextjs-frontend` | `nextjs-bff-rules` | `nextjs-bff-foundation` |
+| `terraform-iac` | `terraform-infra-rules` | `terraform-*-foundation` |
+| `flink` | `data-platform-rules` | none yet (brownfield) |
+| `edge-agent` | `edge-agent-rules` | `edge-agent-foundation` |
+| `edge-inference-engine` | `edge-inference-engine-rules` | `edge-pytorch-inference-foundation` |
+| `rust-device` | `rust-device-rules` | `rust-device-foundation` |
+| `android-kotlin` | `android-kotlin-rules` | `android-kotlin-foundation` |
+| `ios-swift` | `ios-swift-rules` | `ios-swift-foundation` |
+| `platform-tooling` | none | none |
 
 ---
 
@@ -323,6 +366,8 @@ repos:
 **Rules:**
 - `enabled: true` requires both `template` and `ref`.
 - `enabled: false` (or omitted): all other fields are ignored and scaffold is skipped.
+- `apply-scaffold` writes a `.launchpad-scaffold` marker; `status` reads it.
+  The foundation template for each common stack is in [Stacks](#stacks).
 
 ---
 
@@ -361,8 +406,8 @@ services:
 
 | Provider | Status |
 |---|---|
-| `github` | Supported in v0.5.10 |
-| `gitlab` | Planned (v0.6) — rejected with a clear error if used |
+| `github` | Supported |
+| `gitlab` | Planned — rejected with a clear error if used |
 
 All provider-specific logic lives in `launchpad/forge/providers/`.  Adding a
 new provider requires only implementing the `ForgeProvider` protocol there.

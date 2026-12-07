@@ -57,50 +57,50 @@ repos:
   example-meta:
     stack: meta-pm                  # must be a key in stack_profiles
     teams: [platform-devs, pm-team] # must reference entries in teams[] above
-    visibility: private
+    visibility: public
     description: Control-plane for example-org
 
   # ─── Day N: add app repos (uncomment when ready) ──────────────────────────
   # example-api:
   #   stack: python-backend
   #   teams: [platform-devs, backend-devs]
-  #   visibility: private
+  #   visibility: public
   #   description: Core API service
 
   # example-portal:
   #   stack: nextjs-frontend
   #   teams: [frontend-devs, platform-devs]
-  #   visibility: private
+  #   visibility: public
   #   description: Customer-facing web portal
 
   # example-infra:
   #   stack: terraform-iac
   #   teams: [platform-devs]
-  #   visibility: private
+  #   visibility: public
   #   description: Terraform infrastructure modules
 
   # example-streaming:
   #   stack: flink
   #   teams: [data-platform-devs]
-  #   visibility: private
+  #   visibility: public
   #   description: Flink streaming monorepo
 
   # example-edge-agent:
   #   stack: edge-agent
   #   teams: [edge-agent-devs]
-  #   visibility: private
+  #   visibility: public
   #   description: Edge agent service
 
   # example-android:
   #   stack: android-kotlin
   #   teams: [mobile-devs]
-  #   visibility: private
+  #   visibility: public
   #   description: Android Kotlin app
 
   # example-ios:
   #   stack: ios-swift
   #   teams: [mobile-devs]
-  #   visibility: private
+  #   visibility: public
   #   description: iOS Swift app
 
 policy:

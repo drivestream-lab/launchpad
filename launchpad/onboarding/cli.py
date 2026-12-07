@@ -29,12 +29,12 @@ def cmd_onboard_interview(args: argparse.Namespace) -> int:
 def add_onboard_parser(sub: "argparse._SubParsersAction[argparse.ArgumentParser]") -> None:
     p = sub.add_parser(
         "onboard",
-        help="Onboard a new programme — interactive 4-question setup",
+        help="Onboard a new programme — interactive setup",
     )
     onboard_sub = p.add_subparsers(dest="onboard_command", required=True)
 
     p_interview = onboard_sub.add_parser(
         "interview",
-        help="4 questions → writes config YAMLs, registry entry, and env stub",
+        help="Questions → writes config YAMLs, registry entry, and env stub",
     )
     p_interview.set_defaults(func=cmd_onboard_interview)
