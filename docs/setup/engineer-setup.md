@@ -10,7 +10,7 @@ Join an **existing** app repo on a new machine. PM/platform has already onboarde
 |-------|-------|-------------|
 | Code + specs | `example-api/` | Write (PRs to `develop`) |
 | Config YAML | `example-meta/config/` | Read-only clone (launchpad reads this) |
-| PRDs | `example-meta/prd/` on GitHub | Read |
+| PRDs | `example-meta/docs/prd/` on GitHub | Read |
 | Skill symlinks | `.harness/skills/`, `.agents/skills/*` | Local only — `apply-harness` after clone |
 
 **Home repo:** `example-api`. Launchpad is setup/verify only — not your daily workbench.
@@ -95,10 +95,10 @@ After a spec PR merges to `develop`:
 
 ```bash
 launchpad --client example board-bind
-/sync-tickets INIT-<id>
-# /write-spec → /write-tests → /review-spec → /sign-gate
-# /build-wave → /review-code → /close-wave → /sign-gate
-# last sign folds tests; no /purge
+/sync-board <id>
+# /ground-prd → /write-spec → /write-tests → /review-spec → /sign-gate spec
+# per task: /build-task → /review-change → task/verified   (rc.8, in progress; today /build-wave, /review-code)
+# per wave: /close-wave; then /sign-gate integrate folds tests and drops the papers
 gh auth refresh -s project
 ```
 
@@ -122,10 +122,10 @@ gh auth refresh -s project
 
 | Task | Tool |
 |------|------|
-| Implement feature | `/write-spec` … `/build-wave` in the app repo |
+| Implement feature | `/write-spec` … `/build-task` in the app repo |
 | Open PR | `gh` / GitHub |
 | Read PRD | GitHub `example-meta` `docs/prd/` or local meta clone |
-| Board | `launchpad board-bind` → `/sync-tickets` |
+| Board | `launchpad board-bind` → `/sync-board` |
 | Process | `AGENTS.md` → [contract-v3.md](../contract-v3.md) |
 
 Do **not** run `apply-harness --meta` or commit to meta unless explicitly asked.
@@ -169,7 +169,7 @@ Platform may open a `chore: sync harness pins` PR instead — review and merge.
 |---------|-----|
 | `no client active` | `clients.yaml` + `--client example` |
 | `config_dir not resolved` | Meta path in `clients.yaml` must exist on disk |
-| Skills missing (`/spec-draft` etc.) | `apply-harness --repo example-api --apply` |
+| Skills missing (`/write-spec` etc.) | `apply-harness --repo example-api --apply` |
 | `status` skill path ✗ | Same — re-run `apply-harness` |
 | Forge templates missing | `apply-forge-templates --repo example-api --apply` |
 
@@ -200,5 +200,4 @@ Factory automation uses **`GITHUB_TOKEN` in `~/.config/launchpad/env.d/`** on op
 
 - [PM setup](pm-setup.md)
 - [Multi-laptop](multi-laptop.md)
-- [Harness pins](../../playbook/harness/harness-pins.md) — symlinks, submodules, pin file
-- [SDD workflow](../../playbook/ship/sdd-workflow.md)
+- [prayog `docs/guide.md`](https://github.com/drivestream-lab/prayog-skills/blob/contract-v3/docs/guide.md) — the walk

@@ -1,8 +1,4 @@
-# PRDs
+# prd/ (not used in v3)
 
-Product requirements (`INIT-*.md`) and validation reports live here after PM sign-off.
-
-- Draft PRDs: `prd/INIT-<id>.md`
-- Reports: `prd/reports/`
-
-Agent skills for the PM pipeline: [prayog-skills](https://github.com/drivestream-lab/prayog-skills).
+prayog v3 writes the PRD to `docs/prd/{id}.md` in the meta repo, not here.
+Slated for removal.

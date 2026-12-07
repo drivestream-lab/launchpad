@@ -27,8 +27,7 @@ Release notes: [CHANGELOG.md](../../CHANGELOG.md).
 | Org name, repo list, team slugs | No | `config/governance-<org>.yaml` |
 | Board title, project # | No | `config/governance-<org>.yaml` |
 | Stack profiles, issue types | No | `config/governance-<org>.yaml` |
-| PRDs, work manifests, wiki copy | No | `prd/`, `work/`, `wiki/` |
-| Playbook **deltas** (enterprise quirks) | No | `<client>-meta/playbook/` |
+| PRDs | No | `docs/prd/` |
 | PAT, `clients.yaml` paths | No | `~/.config/launchpad/` (never commit) |
 
 **Examples** use fictional programmes only (`example`, `example-org`) — see `examples/tenant-meta/config/`.
@@ -56,23 +55,18 @@ Release notes: [CHANGELOG.md](../../CHANGELOG.md).
 |-------|--------|
 | `tenant-config` | Close with pointer: fix in `<client>-meta` |
 | `kit-bug` / `kit-feature` | Schedule; reproduce with fictional org |
-| `docs` | `docs/` or `playbook/` only — still no customer names |
+| `docs` | `docs/` only — still no customer names |
 
 ### 3. Implement
 
-- Branch from `main` on `drivestream-lab/launchpad`
+- Branch from `contract-v3` on `drivestream-lab/launchpad` (v3 work)
 - Reproduce with `examples/` or unit tests — **not** a customer clone
 - PR diff must stay generic
 - Add/update tests where behaviour is new
 
 ### 4. Release
 
-1. Merge PR to `main`
-2. Bump `launchpad/__init__.py` + `pyproject.toml`
-3. Update [CHANGELOG.md](../../CHANGELOG.md)
-4. Tag: `git tag v0.x.y && git push origin v0.x.y`
-5. GitHub Release from changelog section
-6. Notify tenant operators: bump `.launchpad-version` and reinstall
+See [Releasing (maintainers)](#releasing-maintainers).
 
 ### 5. Tenant adoption
 
