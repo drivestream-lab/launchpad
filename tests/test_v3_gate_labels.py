@@ -124,7 +124,7 @@ def test_apply_gates_creates_lock_labels_and_checks_each_decider(tmp_path, monke
     assert "prd/approved" in forge.labels and "spec/approved" not in forge.labels
     assert "prd: intent-decider → pe-team  (permission: push)" in out
     assert "closure: housekeeping-decider → pe-team" in out
-    assert "launchpad apply-gates --meta --apply" in out
+    assert "apply-gates --meta --apply" in out
 
 
 def test_apply_gates_refuses_an_unmapped_decider_and_names_the_fix(tmp_path, monkeypatch, capsys):

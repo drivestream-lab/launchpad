@@ -21,7 +21,12 @@ from pathlib import Path
 from typing import Any
 
 from launchpad.clients import ClientRegistryError, resolve_programme_workspace
-from launchpad.harness.community_skills import community_skill_names, install_community_skills
+from launchpad.harness.community_skills import (
+    REGISTRY_PATH,
+    check_community_pins,
+    community_skill_names,
+    install_community_skills,
+)
 from launchpad.harness.paths import (
     HARNESS_PROFILE_REL,
     PM_HARNESS_PROFILE,
@@ -718,6 +723,24 @@ def _apply_harness_to_repo(
                                else "the release tag this launchpad pairs with")
                             + f", then: launchpad apply-harness {flag}"])
             return 1
+    # Community pins are checked against the registry of the prayog-skills the core pin lands on.
+    community_pins: list[str] = []
+    if profile.community_skills:
+        from launchpad.v3.contract import file_at_commit, resolve_commit
+        core_pins = [(f"{skill.org}/{skill.repo}", concrete_ref) for skill, concrete_ref in skill_pins]
+        prayog = next((skill for skill, _ in skill_pins if (skill.repo or "").split("/")[-1] == "prayog-skills"), None)
+        registry_text = (file_at_commit(prayog.org, prayog.repo, target_commit, REGISTRY_PATH, prayog_submodule)
+                         if prayog is not None and target_commit else None)
+        community_pins, refusals = check_community_pins(
+            profile, core_pins, registry_text, harness_file=f"config/harness-{org}.yaml", resolve=resolve_commit)
+        if refusals:
+            for refusal in refusals:
+                print(f"ERROR: {refusal}", file=sys.stderr)
+            print("  nothing was changed.", file=sys.stderr)
+            flag = "--meta" if target == meta_repo else f"--repo {target}"
+            print_next_box([f"fix the community_skills entries in config/harness-{org}.yaml as above, then: "
+                            f"launchpad apply-harness {flag}"])
+            return 1
     # the plan (and the apply) read the target commit's lock, not the current checkout's;
     # run_apply_harness resets this when the repo is done
     if target_lk is not None:
@@ -744,7 +767,7 @@ def _apply_harness_to_repo(
                 f"    [dry-run] skills submodule: {PRAYOG_SKILLS_SUBMODULE_REL} "
                 f"← {skill_url}@{concrete_ref}{suffix}"
             )
-        install_community_skills(repo_path, profile, apply=False)
+        install_community_skills(repo_path, profile, community_pins, apply=False)
         try:
             preview = _preview_or_resolve_skills(prayog_submodule, profile, profile_name)
         except HarnessResolveError as exc:
@@ -930,7 +953,7 @@ def _apply_harness_to_repo(
         apply=True,
     )
 
-    community_names = install_community_skills(repo_path, profile, apply=True)
+    community_names = install_community_skills(repo_path, profile, community_pins, apply=True)
     all_skill_names = skill_names + community_names
 
     _seed_harness_pin(

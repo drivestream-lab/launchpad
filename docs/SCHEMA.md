@@ -252,7 +252,25 @@ pinned is the one this launchpad carries the contract of (its pin decision).
 **Identity equality:** skill names resolve from prayog `profiles/{stack_key}.yaml`
 (same string as the harness profile name). Profile aliases are **rejected**.
 Lane lists (`requirements_skills` for `meta-pm`, `development_skills` for app
-profiles) plus required `forge_skills`.
+profiles) plus required `forge_skills`. Enabler skills (they help a programme set
+up its own tooling against the contract, sit on no lane and sign nothing) are
+listed in the prayog profile's `development_skills`; there is no separate
+`enabler_skills` key. They mount and update exactly like lane skills, and the
+prayog skills catalog says which skills are enablers.
+
+**`community_skills`** (optional, per profile): `{source: org/repo, ref, skill}`.
+A tag can move, so `apply-harness` checks each pin before anything changes:
+
+| `ref` | What launchpad checks | What it pins |
+|-------|----------------------|--------------|
+| a full 40-char commit sha | nothing (a commit cannot move) | that commit |
+| the curated copy (`source` = the profile's prayog-skills repo) | `ref` is the core pin's ref, and `skill` is an active entry in `skills/community/registry.yaml` at that release | the core pin's ref |
+| an upstream tag | the core pin's `skills/community/registry.yaml` has an active entry for that repo, tag and skill, and the tag still points at the entry's `commit` | the reviewed commit |
+
+Anything else is refused and nothing changes: a moved tag (the refusal names the
+reviewed commit to pin, or the curated copy to mount), a tag or branch prayog
+has not reviewed (pin a full commit after your own review), or a curated copy at
+a different release from the core pin.
 
 **Resolution order:** `repos.<name>` → `repo.stack` from governance → no harness.
 
