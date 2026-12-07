@@ -46,7 +46,7 @@ from launchpad.schema.harness import HarnessProfile, load_harness
 from launchpad.schema.governance import load_governance
 from launchpad.ui import print_next_box
 from launchpad.v3.contract import load_lock
-from launchpad.v3.reviewers import ReviewersError, parse_reviewers, render_reviewers
+from launchpad.v3.reviewers import ReviewersError, parse_reviewers, removal_row, removed_lines, render_reviewers
 from launchpad.v3.scaffold import seed_governed_repo
 from launchpad.v3.team_check import check_decider_teams, check_reviewer_teams
 
@@ -549,6 +549,10 @@ def _seed_v3_governed(
             raise ReviewersError(
                 "decider / reviewer teams are not ready on GitHub — REVIEWERS / CODEOWNERS "
                 + ("not written" if apply else "would not be written") + ":\n" + lines)
+    reviewers_file = repo_path / "REVIEWERS"
+    removed = removed_lines(reviewers_file.read_text(encoding="utf-8"), render_reviewers(
+        load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL), role, org=org, delivery_roles=delivery_roles or {},
+        known_teams=known_teams)) if reviewers_file.is_file() else []
     planned = seed_governed_repo(
         repo_path,
         role=role,
@@ -564,6 +568,8 @@ def _seed_v3_governed(
     for key, rel in planned.items():
         prefix = "    [dry-run] " if not apply else "  ✔  "
         print(f"{prefix}v3 {key}  →  {rel}")
+    if removed:
+        print(f"{'    [dry-run] ' if not apply else '  !  '}{removal_row(removed, apply=apply)}")
 
 
 def _refusal_next(message: str, meta: bool, target: str, org: str = "<org>") -> str:
@@ -1150,8 +1156,8 @@ def _run_apply_harness(
         client_prefix = f"--client {client_id} " if client_id else ""
         target_flag = "--meta" if meta else f"--repo {target}"
         next_steps = [f"launchpad {client_prefix}status {target_flag}".strip()]
-        changed = [ln[3:] for ln in subprocess.run(["git", "status", "--porcelain"], cwd=repo_path,
-                                                   capture_output=True, text=True).stdout.splitlines() if ln.strip()]
+        from launchpad.v3.pr_hint import dirty_paths
+        changed = dirty_paths(repo_path)
         if changed:
             from launchpad.v3.policies import branch_names
             from launchpad.v3.pr_hint import pr_command
@@ -1160,8 +1166,15 @@ def _run_apply_harness(
             tip = subprocess.run(["git", "-C", str(repo_path / PRAYOG_SKILLS_SUBMODULE_REL), "rev-parse",
                                   "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
             item = f"PIN-{tip}" if "prayog-skills" in changed and tip else None
-            next_steps.insert(0, pr_command(repo_path, sorted(changed), lock=lock, integration=integration,
+            next_steps.insert(0, pr_command(repo_path, changed, lock=lock, integration=integration,
                                             item=item, message="chore: sync harness and delivery workflows"))
+            if "REVIEWERS" in changed:
+                head = subprocess.run(["git", "show", "HEAD:REVIEWERS"], cwd=repo_path,
+                                      capture_output=True, text=True).stdout
+                dropped = removed_lines(head, (repo_path / "REVIEWERS").read_text(encoding="utf-8"))
+                if dropped:
+                    next_steps.insert(0, f"git -C {repo_path} diff REVIEWERS .github/CODEOWNERS   (check the "
+                                         f"{len(dropped)} removed reviewer line(s) before you land the pull request)")
         print_next_box(next_steps)
 
     return done(0)

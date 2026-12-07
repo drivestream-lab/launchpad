@@ -9,7 +9,7 @@ import pytest
 from launchpad.commands.apply_forge_templates import run_apply_forge_templates
 from launchpad.forge.templates.render import (
     build_render_context,
-    forge_templates_present,
+    forge_plan,
     get_layout,
     render_template,
 )
@@ -144,16 +144,24 @@ def test_apply_forge_templates_force_overwrite(forge_config_dir: Path, meta_repo
     assert "kind/initiative" in feature.read_text(encoding="utf-8")
 
 
-def test_forge_templates_present_meta(forge_config_dir: Path, meta_repo_path: Path) -> None:
-    entries = get_layout("github", is_meta=True)
-    assert not forge_templates_present(meta_repo_path, entries)
+def test_forge_plan_meta(forge_config_dir: Path, meta_repo_path: Path) -> None:
+    gov = load_governance(forge_config_dir / "governance-example-org.yaml")
+    prog = load_programme(forge_config_dir / "programme.yaml")
+    ctx = build_render_context(gov, prog)
+    from launchpad.v3.contract import load_lock
+
+    def states() -> set[str]:
+        plan = forge_plan(meta_repo_path, is_meta=True, provider="github", context=ctx, lock=load_lock())
+        return {f.state for f in plan}
+
+    assert states() == {"missing"}
     run_apply_forge_templates(
         meta=True,
         apply=True,
         config_dir=forge_config_dir,
         workspace=meta_repo_path.parent,
     )
-    assert forge_templates_present(meta_repo_path, entries)
+    assert states() == {"current"}
 
 
 def test_gitlab_layout_not_implemented() -> None:

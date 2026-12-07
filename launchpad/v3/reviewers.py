@@ -99,6 +99,23 @@ def render_reviewers(
     return "\n".join(lines) + "\n"
 
 
+def removed_lines(old_text: str, new_text: str) -> list[str]:
+    """Entry lines in the current REVIEWERS that a regeneration drops (comments and blanks ignored)."""
+    def entries(text: str) -> list[str]:
+        return [" ".join(ln.split()) for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    keep = set(entries(new_text))
+    return [ln for ln in entries(old_text) if ln not in keep]
+
+
+def removal_row(removed: list[str], *, apply: bool) -> str:
+    """The row that names every line a regeneration drops — never a silent removal."""
+    verb = "removed" if apply else "removes"
+    noun = "line" if len(removed) == 1 else "lines"
+    return (f"REVIEWERS {verb} {len(removed)} {noun} not in the contract: {'; '.join(removed)} — to keep one, add "
+            f"it to the contract's github.reviewers rules in prayog-skills (a programme cannot declare its own "
+            f"reviewer lines yet), then re-run apply-harness")
+
+
 def generate_codeowners(entries: list[ReviewerEntry]) -> str:
     blocking = [item for item in entries if item.mode == "blocking"]
     lines = [CODEOWNERS_HEADER.rstrip(), ""]

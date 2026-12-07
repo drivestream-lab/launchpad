@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -76,5 +77,41 @@ def render_template(content: str, context: dict[str, str]) -> str:
     return rendered
 
 
-def forge_templates_present(repo_path: Path, entries: tuple[ForgeTemplateEntry, ...]) -> bool:
-    return all((repo_path / entry.dest_rel).is_file() for entry in entries)
+@dataclass(frozen=True)
+class ForgeFile:
+    """One forge file as apply-forge-templates would write it, and how the clone's copy compares."""
+
+    rel: str
+    source: str  # the kit template, or "contract kinds" for an issue form
+    content: str
+    state: str  # "missing" | "stale" | "current"
+
+
+def forge_plan(
+    repo_path: Path,
+    *,
+    is_meta: bool,
+    provider: str,
+    context: dict[str, str],
+    lock: dict[str, Any] | None,
+) -> list[ForgeFile]:
+    """Every forge file (kit templates + the contract's issue forms) with its state.
+
+    The one staleness check: the apply-forge-templates dry run, its apply and
+    `status` all read this, so they cannot disagree."""
+    from launchpad.v3.issue_forms import issue_forms
+
+    wanted: list[tuple[str, str, str]] = []
+    for entry in get_layout(provider, is_meta=is_meta):
+        src = kit_templates_dir() / entry.kit_name
+        if src.is_file():
+            wanted.append((entry.dest_rel, entry.kit_name, render_template(src.read_text(encoding="utf-8"), context)))
+    if lock is not None:
+        wanted += [(rel, "contract kinds", content) for rel, content in issue_forms(lock, is_meta=is_meta).items()]
+    plan: list[ForgeFile] = []
+    for rel, source, content in wanted:
+        dest = repo_path / rel
+        state = ("missing" if not dest.is_file()
+                 else "current" if dest.read_text(encoding="utf-8") == content else "stale")
+        plan.append(ForgeFile(rel, source, content, state))
+    return plan
