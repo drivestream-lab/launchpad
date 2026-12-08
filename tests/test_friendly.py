@@ -609,7 +609,7 @@ def test_a_clean_status_names_the_next_delivery_step() -> None:
     from launchpad.v3.policies import delivery_next
 
     meta = delivery_next(load_lock(), "meta")
-    assert meta.startswith("file an item with the intake form") and "/write-outline <id> (initiative" in meta
+    assert meta.startswith("file an item with the intake form") and "/triage-item <id> (initiative" in meta
     assert "/ground-prd <id> (initiative" in delivery_next(load_lock(), "service")
 
 

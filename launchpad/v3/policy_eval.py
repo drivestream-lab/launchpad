@@ -153,8 +153,9 @@ class Facts:
     notes: list[dict[str, Any]] = field(default_factory=list)     # attestation sources: {author, body, editor, url}
     open_findings: list[str] = field(default_factory=list)        # policy-audit issue titles on the head branch
     wave_accepted: bool = False                                   # wave/accepted on the wave ticket
-    contents: dict[str, dict[str, str]] = field(default_factory=dict)  # commit → {path: content sha256}, for the
+    contents: dict[str, dict[str, str]] = field(default_factory=dict)  # commit → {path: content digest}, for the
     #                                                               files under an attestation's artifact-paths
+    ancestors: set[str] = field(default_factory=set)  # facts-heads that are the head or an ancestor of it
 
 
 def authors(f: Facts) -> set[str]:
@@ -323,22 +324,27 @@ def parse_attestation(body: str) -> dict[str, Any] | None:
     return None
 
 
-def content_digest(data: bytes) -> str:
-    """records.attestation.digest for a file: the hex sha256 of its content."""
-    return hashlib.sha256(data).hexdigest()
+def algorithm(cfg: dict[str, Any] | None = None) -> str:
+    """The digest algorithm (policy.json attestation_digest.algorithm, from the lock's attestation_digest)."""
+    return str(((cfg or {}).get("attestation_digest") or {}).get("algorithm") or "sha256")
 
 
-def path_digest(files: dict[str, str], path: str) -> str | None:
-    """records.attestation.digest for a repo-relative path: a file's content digest, or for a folder the
-    sha256 of its files' sorted `{path} {file-digest}` lines, each ending in a newline. None when absent.
-    files: path → content digest, for the files at one commit."""
+def content_digest(data: bytes, algo: str = "sha256") -> str:
+    """attestation_digest for a file: the hex digest of its raw bytes."""
+    return hashlib.new(algo, data).hexdigest()
+
+
+def path_digest(files: dict[str, str], path: str, algo: str = "sha256") -> str | None:
+    """attestation_digest for a repo-relative path: a file's content digest, or for a folder the digest of
+    the UTF-8 text of its files' sorted `{path} {file-digest}` lines joined by \\n with a trailing \\n.
+    None when absent. files: path → content digest, for the files at one commit."""
     if path in files:
         return files[path]
     prefix = path.rstrip("/") + "/"
     lines = sorted(f"{p} {d}" for p, d in files.items() if p.startswith(prefix))
     if not lines:
         return None
-    return hashlib.sha256(("\n".join(lines) + "\n").encode("utf-8")).hexdigest()
+    return hashlib.new(algo, ("\n".join(lines) + "\n").encode("utf-8")).hexdigest()
 
 
 def signs(cfg: dict[str, Any], gate: str) -> list[str]:
@@ -370,32 +376,35 @@ def unsigned_changes(cfg: dict[str, Any], f: Facts, gate: str, item: str, paths:
 
 
 def digest_problem(cfg: dict[str, Any], f: Facts, fields: dict[str, Any], gate: str, item: str) -> str:
-    """'' when every signed path's digest matches the pull request at its head ('digests match'), else why.
-
-    A path the pull request drops after the facts were read (a gate may sign what it drops: integrate
-    signs the closeouts and drops them) is checked at facts-head, which must be one of its commits."""
+    """'' when the attestation's digests hold ('digests'), else why: digest-algorithm is the contract's;
+    artifact-paths are exactly the keys of digests; facts-head is the head or an ancestor of it; each path's
+    digest at facts-head is the recorded one, and where the path still exists at the head it is the same
+    there (a path the gate drops after signing, e.g. integrate's closeouts, may be absent at the head)."""
     paths = fields.get("artifact-paths")
     digests = fields.get("digests")
+    algo = algorithm(cfg)
+    if str(fields.get("digest-algorithm") or "") != algo:
+        return f"digest-algorithm {fields.get('digest-algorithm') or '?'} is not {algo}"
     if not isinstance(paths, list) or not paths or not all(isinstance(p, str) for p in paths):
         return "it lists no artifact-paths"
-    if not isinstance(digests, dict):
-        return "it has no digests"
-    at_head = f.contents.get(f.head_sha)
-    if at_head is None:
-        return f"the files at {short(f.head_sha)} could not be read"
+    if not isinstance(digests, dict) or set(digests) != set(paths):
+        return "its artifact-paths are not the paths of its digests"
     facts_head = str(fields.get("facts-head") or "")
-    ours = {c.get("sha") for c in f.commits}
+    if facts_head not in f.ancestors:
+        return f"facts-head {short(facts_head) or '?'} is not {short(f.head_sha)} or an ancestor of it"
+    at_facts, at_head = f.contents.get(facts_head), f.contents.get(f.head_sha)
+    if at_facts is None or at_head is None:
+        return f"the signed files at {short(facts_head)} could not be read"
     for p in paths:
         want = str(digests.get(p) or "")
-        if not want:
-            return f"no digest for {p}"
-        got, where = path_digest(at_head, p), f.head_sha
-        if got is None and facts_head != f.head_sha and facts_head in ours and facts_head in f.contents:
-            got, where = path_digest(f.contents[facts_head], p), facts_head
-        if got is None:
-            return f"{p} is not in the pull request at {short(f.head_sha)}"
-        if got != want:
-            return f"digest mismatch: {p} at {short(where)} is not the signed content"
+        signed_at = path_digest(at_facts, p, algo)
+        if signed_at is None:
+            return f"{p} is not in the repo at facts-head {short(facts_head)}"
+        if signed_at != want:
+            return f"digest mismatch: {p} at {short(facts_head)} is not the signed content"
+        now = path_digest(at_head, p, algo)
+        if now is not None and now != want:
+            return f"digest mismatch: {p} changed after signing (at {short(f.head_sha)})"
     loose = unsigned_changes(cfg, f, gate, item, paths)
     if loose:
         return f"{loose[0]} is changed but not in its artifact-paths"
@@ -856,7 +865,7 @@ class GitHub:
         return [i["title"] for i in self.paginate(self.r("/issues"), {"state": "open"})
                 if "pull_request" not in i and str(i.get("title", "")).startswith(prefix)]
 
-    def file_digests(self, sha: str, paths: list[str]) -> dict[str, str] | None:
+    def file_digests(self, sha: str, paths: list[str], algo: str = "sha256") -> dict[str, str] | None:
         """path → content digest for the files at a commit under the given paths, read through the API (one
         recursive tree, then each blob); None when the tree is too large to list in one read."""
         tree = self.req("GET", self.r(f"/git/trees/{sha}"), params={"recursive": "1"})
@@ -868,24 +877,37 @@ class GitHub:
             if e.get("type") != "blob" or not any(path == p or path.startswith(p.rstrip("/") + "/") for p in paths):
                 continue
             blob = self.req("GET", self.r(f"/git/blobs/{e['sha']}"))
-            out[path] = content_digest(base64.b64decode(blob.get("content") or ""))
+            out[path] = content_digest(base64.b64decode(blob.get("content") or ""), algo)
         return out
 
-    def signed_contents(self, f: Facts) -> None:
-        """Read the files each attestation on the current head signs, at the head and at its facts-head
-        (when that is one of the pull request's commits), into f.contents."""
-        ours = {c.get("sha") for c in f.commits}
+    def is_ancestor(self, sha: str, head: str) -> bool:
+        """sha is head or an ancestor of it (compare API: identical or ahead)."""
+        if sha == head:
+            return True
+        try:
+            got = self.req("GET", self.r(f"/compare/{sha}...{head}"))
+        except urllib.error.HTTPError:
+            return False
+        return got.get("status") in ("identical", "ahead")
+
+    def signed_contents(self, f: Facts, algo: str) -> None:
+        """Read the files each attestation on the current head signs, at the head and at its facts-head (when
+        that is the head or an ancestor of it), into f.contents; the facts-heads that are, into f.ancestors."""
         wanted: dict[str, set[str]] = {}
         for note in f.notes:
             got = parse_attestation(note.get("body") or "")
             paths = (got or {}).get("artifact-paths")
             if not got or got.get("head") != f.head_sha or not isinstance(paths, list):
                 continue
-            for ref in {f.head_sha, str(got.get("facts-head") or "")}:
-                if ref == f.head_sha or ref in ours:
-                    wanted.setdefault(ref, set()).update(str(p) for p in paths)
+            facts_head = str(got.get("facts-head") or "")
+            if not re.fullmatch(r"[0-9a-f]{40}", facts_head) or not (
+                    facts_head in f.ancestors or self.is_ancestor(facts_head, f.head_sha)):
+                continue
+            f.ancestors.add(facts_head)
+            for ref in (f.head_sha, facts_head):
+                wanted.setdefault(ref, set()).update(str(p) for p in paths)
         for ref, paths in wanted.items():
-            read = self.file_digests(ref, sorted(paths))
+            read = self.file_digests(ref, sorted(paths), algo)
             if read is not None:
                 f.contents[ref] = read
 
@@ -917,7 +939,7 @@ class GitHub:
             notes=[{"author": (n.get("author") or {}).get("login"), "body": n.get("body") or "",
                     "editor": (n.get("editor") or {}).get("login"), "url": n.get("url")} for n in notes],
         )
-        self.signed_contents(f)
+        self.signed_contents(f, algorithm(cfg))
         head = classify(f.head_ref, cfg) or {}
         if head.get("type") in cfg.get("audited", []):
             f.open_findings = self.open_findings(f.head_ref)

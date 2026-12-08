@@ -238,6 +238,7 @@ def policy_config(
         "audited": list((lock["policy_checks"].get("policy-audit") or {}).get("applies_to") or []),
         "provenance": dict(lock["provenance"]),
         "repair": lock["receipts"]["repair"],
+        "attestation_digest": dict(lock["attestation_digest"]),
         "decider_source": {"type": src["type"], **({"secret": src["secret"]} if src.get("secret") else {})},
     }
 

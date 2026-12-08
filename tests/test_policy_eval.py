@@ -19,6 +19,7 @@ def cfg_for(extra: dict | None = None, repo: dict | None = None, name: str = "sh
 
 
 def facts(head_ref: str, base_ref: str, **kw) -> Facts:
+    kw.setdefault("ancestors", {HEAD})
     return Facts(number=7, head_sha=HEAD, head_ref=head_ref, base_ref=base_ref, opener=kw.pop("opener", "dev"),
                  commits=kw.pop("commits", [{"author": "dev", "parents": ["x"]}]), **kw)
 
@@ -35,6 +36,7 @@ def attestation(gate: str, head: str = HEAD, item: str = "INIT-SHOP-012", digest
     sums = "".join(f"\n    {p}: {d}" for p, d in digests.items()) or " {}"
     return (f"signed\n```yaml\nattestation:\n  item: {item}\n  kind: initiative\n  gate: {gate}\n"
             f"  repo: acme/shop-api\n  pull-request: 7\n  head: {head}\n  facts-head: {facts_head or head}\n"
+            f"  digest-algorithm: sha256\n"
             f"  artifact-paths:{paths}\n  digests:{sums}\n  upstream-heads: []\n  stamp:\n    act: sign\n```\n")
 
 
@@ -578,6 +580,12 @@ def test_an_attestation_must_name_the_item_sign_every_changed_artifact_and_be_by
     assert not stranger.ok and "ops is not a shop-pm decider" in stranger.why
     unread = _prd(notes=[signed("prd", "pat", PRD)])
     assert not unread.ok and "could not be read" in unread.why
+    md5 = signed("prd", "pat", PRD)
+    md5["body"] = md5["body"].replace("digest-algorithm: sha256", "digest-algorithm: md5")
+    assert "digest-algorithm md5 is not sha256" in _prd(notes=[md5], contents=at_head(PRD)).why
+    extra = signed("prd", "pat", PRD)
+    extra["body"] = extra["body"].replace(f"  artifact-paths:\n    - {PRD}", f"  artifact-paths:\n    - {PRD}\n    - docs/x.md")
+    assert "not the paths of its digests" in _prd(notes=[extra], contents=at_head(PRD)).why
     cfg = cfg_for(name="shop-meta", role="meta")
     two = [*PRD_FILES, {"filename": "docs/prd/INIT-SHOP-012/1.md", "status": "added"}]
     cfg["gates"]["prd"]["signs"] = ["docs/prd/{id}.md", "docs/prd/{id}/"]
@@ -590,10 +598,17 @@ def test_a_signed_file_the_pull_request_drops_is_checked_at_facts_head() -> None
     facts_head = "c" * 40
     note = signed("integrate", "rel", CLOSEOUT, facts_head=facts_head)
     dropped = {HEAD: {}, facts_head: at_head(CLOSEOUT)[HEAD]}
-    ours = [{"sha": facts_head, "author": "dev", "parents": ["x"]}, {"sha": HEAD, "author": "dev", "parents": ["c"]}]
-    assert verdicts(cfg_for(), facts(FEATURE, "develop", notes=[note], contents=dropped, commits=ours))["policy-gate"].ok
+    ok = facts(FEATURE, "develop", notes=[note], contents=dropped, ancestors={HEAD, facts_head})
+    assert verdicts(cfg_for(), ok)["policy-gate"].ok
     foreign = verdicts(cfg_for(), facts(FEATURE, "develop", notes=[note], contents=dropped))["policy-gate"]
-    assert not foreign.ok and f"{CLOSEOUT} is not in the pull request" in foreign.why
+    assert not foreign.ok and f"facts-head {facts_head[:7]} is not {HEAD[:7]} or an ancestor of it" in foreign.why
+    edited = {HEAD: {CLOSEOUT: pe.content_digest(b"edited")}, facts_head: at_head(CLOSEOUT)[HEAD]}
+    v = verdicts(cfg_for(), facts(FEATURE, "develop", notes=[note], contents=edited, ancestors={HEAD, facts_head}))
+    assert not v["policy-gate"].ok and "changed after signing" in v["policy-gate"].why
+    at_facts_only = {HEAD: at_head(CLOSEOUT)[HEAD], facts_head: {CLOSEOUT: pe.content_digest(b"other")}}
+    v = verdicts(cfg_for(), facts(FEATURE, "develop", notes=[note], contents=at_facts_only,
+                                  ancestors={HEAD, facts_head}))
+    assert not v["policy-gate"].ok and f"at {facts_head[:7]} is not the signed content" in v["policy-gate"].why
 
 
 def test_the_digest_rule_matches_the_contract_example() -> None:
@@ -608,7 +623,11 @@ def test_the_digest_rule_matches_the_contract_example() -> None:
 
 def test_the_evaluator_reads_the_fields_the_lock_declares_for_an_attestation() -> None:
     from launchpad.v3.contract import load_lock
-    assert {"item", "gate", "head", "facts-head", "artifact-paths", "digests"} <= set(load_lock()["records"]["attestation"])
+    lock = load_lock()
+    assert {"item", "gate", "head", "facts-head", "digest-algorithm", "artifact-paths", "digests"} <= set(
+        lock["records"]["attestation"])
+    assert lock["attestation_digest"]["algorithm"] == "sha256" and lock["attestation_digest"]["trailing-newline"]
+    assert cfg_for()["attestation_digest"]["algorithm"] == "sha256"
 
 
 def test_attestation_parsing_reads_lists_and_maps() -> None:
@@ -685,3 +704,13 @@ def test_the_audit_next_names_a_second_human_when_every_decider_is_an_author() -
     assert pe.repair_pool(cfg, "develop", agent_opened)[0] == ["ops"]
     assert pe.audit_next(cfg, "develop", HEAD, agent_opened).startswith(
         "NEXT: repair it with `/sign-gate harness PIN-7fdf7d0 --repair`")
+
+
+def test_facts_head_ancestry_comes_from_the_compare_api() -> None:
+    class _Compare(FakeGitHub):
+        def req(self, method, path, body=None, params=None):
+            self.calls.append((method, path, body))
+            return {"status": {f"/compare/{OLD}...{HEAD}": "ahead"}.get(path.split("/shop-api")[1], "diverged")}
+
+    gh = _Compare(cfg_for(), [])
+    assert gh.is_ancestor(HEAD, HEAD) and gh.is_ancestor(OLD, HEAD) and not gh.is_ancestor("c" * 40, HEAD)
