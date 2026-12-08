@@ -700,3 +700,61 @@ def test_drift_reads_the_integration_branch_not_the_checked_out_one(tmp_path) ->
     assert drift(tmp_path, files) == [".github/workflows/policy.yml (differs)"]  # the checked-out branch
     assert read_file(tmp_path, ".github/prayog/policy.json", "develop") == files[".github/prayog/policy.json"]
     assert integration_ref(tmp_path, "trunk") == ""
+
+
+def test_status_builds_the_expected_policy_files_from_the_integration_branch_pin(tmp_path, capsys,
+                                                                                monkeypatch) -> None:
+    """launchpad#175 LP-6: on a stale work branch (its prayog-skills checkout behind the integration branch's pin),
+    the expected files come from the lock at the integration branch's gitlink — no false drift."""
+    import copy
+    import subprocess
+    from types import SimpleNamespace
+
+    from launchpad.commands.status import _print_policy_checks
+
+    def git(cwd, *args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
+                               "-c", "protocol.file.allow=always", *args],
+                              cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+    for var in ("GITHUB_TOKEN", "GH_TOKEN", "LAUNCHPAD_CLIENT"):
+        monkeypatch.delenv(var, raising=False)
+    gov = _gov()
+    new = copy.deepcopy(LOCK)
+    new["policy_json"]["path"] = ".github/prayog/policy-next.json"  # a contract change that moves a generated file
+    up = tmp_path / "prayog-skills"
+    up.mkdir()
+    git(up, "init", "-q", "-b", "contract-v3")
+    for lock, msg in ((LOCK, "old"), (new, "new")):
+        (up / "delivery-contract.lock.json").write_text(json.dumps(lock), encoding="utf-8")
+        git(up, "add", ".")
+        git(up, "commit", "-qm", msg)
+    old_sha = git(up, "rev-parse", "HEAD~1")
+    repo = tmp_path / "shop-api"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "develop")
+    git(repo, "submodule", "-q", "add", str(up), "prayog-skills")  # develop pins the new contract
+    text = render_reviewers(new, "service", org="acme", delivery_roles=ROLES)
+    cfg = policy_config(new, gov, "shop-api", repo_role="service", delivery_roles=ROLES, reviewers_text=text,
+                        members=lambda t: MEMBERS.get(t, []))
+    for rel, body in generated_files(new, gov, cfg).items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(body, encoding="utf-8")
+    git(repo, "add", ".")
+    git(repo, "commit", "-qm", "harness")
+    git(repo, "switch", "-qc", "feature/INIT-SHOP-012")  # a work branch whose checkout is the old contract
+    git(repo / "prayog-skills", "checkout", "-q", old_sha)
+    git(repo, "commit", "-qam", "stale pin")
+    skill = SimpleNamespace(org="acme", repo="prayog-skills", ref="contract-v3")
+    h = SimpleNamespace(delivery_roles=ROLES, profiles={"python-backend": SimpleNamespace(skills=[skill])})
+    assert _print_policy_checks(repo, "acme", "shop-api", gov, h, "--repo shop-api") == ""
+    assert "differ from the contract" not in capsys.readouterr().out
+    # a real difference on the integration branch is still drift, and names the pin it was built from
+    git(repo, "switch", "-q", "develop")
+    git(repo, "rm", "-q", ".github/prayog/policy-next.json")
+    git(repo, "commit", "-qm", "lose a file")
+    git(repo, "switch", "-q", "feature/INIT-SHOP-012")
+    assert _print_policy_checks(repo, "acme", "shop-api", gov, h, "--repo shop-api")
+    out = capsys.readouterr().out
+    pinned = git(repo, "ls-tree", "develop", "prayog-skills").split()[2][:7]
+    assert f"pinned on develop ({pinned})" in out and "policy-next.json (missing)" in out

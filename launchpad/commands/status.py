@@ -12,8 +12,10 @@ Two views depending on flag:
   --repo <name>   (Engineer / Repo-owner view)
     Kit version check
     Repo phase checklist: governance, clone, scaffold, harness
-    Constitution / skills: local HEAD vs origin tip for declared ref (SSOT)
-    Exit code 1 if drift detected — safe for CI pipelines
+    Exit code 1 only with a ✗ row — safe for CI pipelines
+
+  Both views: the recorded pin (the gitlink in the repo's last commit) vs the origin tip of the declared ref,
+  one rule — at the tip ✔ (checked); a moved branch tip [!] (exit 0, NEXT names apply-harness); off its tag ✗.
 
 check-harness is removed — status --repo covers its functionality.
 
@@ -26,6 +28,7 @@ Usage:
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -45,7 +48,7 @@ from launchpad.output import CommandReport
 from launchpad.programme.board_binding import resolve_board_binding
 from launchpad.harness.paths import HARNESS_PROFILE_REL, PM_HARNESS_PROFILE, PRAYOG_SKILLS_SUBMODULE_REL
 from launchpad.harness.skills_materialize import all_runtime_skills_present, hub_skill_present, runtime_skill_present
-from launchpad.harness.submodules import compare_local_to_origin
+from launchpad.harness.submodules import local_head_sha, resolve_origin_tip_sha
 from launchpad.harness.skills_resolve import (
     HarnessResolveError,
     resolve_delivery_contract,
@@ -222,164 +225,93 @@ def _print_governance_pins(h: Any) -> None:
                 print(f"  [→] {pname:<20}  {label:<34}  @ {skill.ref or 'HEAD'}")
 
 
-def _print_prayog_freshness(h: Any, repo_path: Path | None = None) -> bool:
-    """Advisory: declared prayog-skills refs vs the pin this launchpad records (v3/pin.py)."""
-    from launchpad.v3.pin import load_pin_decision
+def _print_prayog_freshness(h: Any) -> None:
+    """Advisory: declared prayog-skills refs vs the pin this launchpad records (v3/pin.py). Names refs only;
+    whether the repo's pin is at the ref's tip is the Skills bundle row (_print_pin_freshness)."""
+    from launchpad.v3.pin import supported_pin
 
     refs = sorted({(skill.ref or "").strip() for profile in h.profiles.values() for skill in profile.skills
                    if (skill.repo or "").split("/")[-1] == "prayog-skills" and (skill.ref or "").strip()})
     if not refs:
-        return False
+        return
     _section("Prayog skills pin")
-    behind = False
-    from launchpad.v3.pin import supported_pin
     recorded = supported_pin()
-    sha = ""  # the pin recorded in the repo's last commit (not the local checkout)
-    if repo_path is not None:
-        tree = _git_out(repo_path, "ls-tree", "HEAD", "prayog-skills").split()
-        sha = tree[2][:7] if len(tree) >= 3 else ""
-    at = f" at {sha}" if sha else ""
     for declared in refs:
         if not recorded:
-            print(f"  [?] prayog-skills @{declared}{at}  (this launchpad pins no prayog version — install launchpad from a release tag)")
-        elif declared == recorded:
-            print(f"  [✔] prayog-skills @{declared}{at}  (the version whose contract this launchpad carries)")
+            print(f"  [?] prayog-skills @{declared}  (this launchpad pins no prayog version — install launchpad from a release tag)")
         elif not re.match(r"^v\d", declared):
-            print(f"  [→] prayog-skills @{declared}{at}  (a branch, for pre-release use; this launchpad carries the contract of {recorded})")
-            if sha:
-                url = next((f"https://github.com/{sk.org}/{sk.repo}" for pr in h.profiles.values() for sk in pr.skills
-                            if (sk.repo or "").split("/")[-1] == "prayog-skills"), "")
-                tip = subprocess.run(["git", "ls-remote", url, declared], capture_output=True, text=True).stdout.split()
-                checkout = _git_out(repo_path, "-C", "prayog-skills", "rev-parse", "HEAD") if repo_path else ""
-                if tip and not tip[0].startswith(sha):
-                    if checkout and checkout == tip[0]:
-                        print(f"  [→] the checkout is at the new tip {tip[0][:7]}; the pin move is not committed yet "
-                              f"(GitHub governance gives the pull request to open)")
-                    else:
-                        client = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
-                        lp = f"launchpad {'--client ' + client + ' ' if client else ''}"
-                        print(f"  [✗] {declared} has moved to {tip[0][:7]} — {lp}apply-harness --meta --apply")
-                        behind = True
+            same = "the branch whose contract this launchpad carries" if declared == recorded else \
+                f"this launchpad carries the contract of {recorded}"
+            print(f"  [→] prayog-skills @{declared}  (a branch, for pre-release use; {same})")
+        elif declared == recorded:
+            print(f"  [✔] prayog-skills @{declared}  (the version whose contract this launchpad carries)")
         else:
-            print(f"  [!] prayog-skills @{declared}{at}  — this launchpad carries the contract of {recorded}; "
+            print(f"  [!] prayog-skills @{declared}  — this launchpad carries the contract of {recorded}; "
                   f"bump skills[].ref in the harness config when ready")
-    return behind
 
 
-# ── Submodule drift (Engineer view) ───────────────────────────────────────────
+# ── Pin freshness (meta and service, one rule) ────────────────────────────────
 
 
-def _get_local_submodule_ref(repo_path: Path, submodule_rel: str) -> str | None:
-    """Return the current HEAD ref of a submodule, or None if not present."""
-    sub_path = repo_path / submodule_rel
-    if not sub_path.is_dir():
-        return None
-    result = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=sub_path,
-        capture_output=True,
-        text=True,
-    )
-    sha = result.stdout.strip()
-    # Try to resolve the SHA to a tag name
-    tag_result = subprocess.run(
-        ["git", "describe", "--tags", "--exact-match", sha],
-        cwd=sub_path,
-        capture_output=True,
-        text=True,
-    )
-    if tag_result.returncode == 0:
-        return tag_result.stdout.strip()
-    return sha[:7] if sha else None
+def _print_pin_freshness(*, section: str, repo_label: str, declared_ref: str, submodule_rel: str,
+                         repo_path: Path, fix: str) -> tuple[bool, str]:
+    """The repo's recorded pin (the gitlink in its last commit) vs the origin tip of the declared ref — one rule for
+    the meta repo and every service repo. Returns (failed, warning_fix):
 
-
-def _print_submodule_drift(
-    *,
-    section: str,
-    repo_label: str,
-    declared_ref: str,
-    submodule_rel: str,
-    repo_path: Path,
-) -> bool:
-    """Print local HEAD vs origin tip for declared ref. Returns True if drift."""
+    - pin is the tip → ✔ (checked on origin);
+    - origin not reachable → ? (nothing claimed);
+    - checkout already at the new tip, pin move not committed → → (GitHub governance gives the pull request);
+    - a moved branch tip (pre-release work) → ! warning, exit 0, warning_fix = the apply-harness command;
+    - a tag the pin is not at → ✗, failed."""
     _section(section)
     print(f"  [→] declared:  {repo_label} @ {declared_ref}")
-
-    local_ref = _get_local_submodule_ref(repo_path, submodule_rel)
-    if local_ref is None:
-        print("  [✗] local:     not pinned yet")
-        return True
-
     sub_path = repo_path / submodule_rel
-    tip = compare_local_to_origin(sub_path, declared_ref)
-    local_disp = local_ref
-    local_short = (tip.local_sha or "")[:7] or "?"
-    origin_short = (tip.origin_sha or "")[:7] or "?"
-
-    if not tip.unavailable and tip.origin_sha:
-        if tip.in_sync:
-            print(
-                f"  [✔] local:     {repo_label} @ {local_disp}  "
-                f"(in sync with origin tip {origin_short})"
-            )
-            return False
-        print(
-            f"  [!] origin tip moved: local {local_short} → origin {origin_short}  "
-            f"(ref {declared_ref})"
-        )
-        print(f"  [!] local:     {repo_label} @ {local_disp}  ← behind origin tip")
-        return True
-
-    # Origin unreachable — do not claim remote-current; fall back to local objects.
-    print("  [?] origin:    tip check unavailable — check the network and GITHUB_TOKEN, then re-run status")
-    declared_sha = ""
-    for candidate in (f"origin/{declared_ref}", declared_ref):
-        result = subprocess.run(
-            ["git", "rev-parse", "--verify", candidate],
-            cwd=sub_path,
-            capture_output=True,
-            text=True,
-        )
-        if result.returncode == 0:
-            declared_sha = result.stdout.strip()
-            break
-
-    if local_ref == declared_ref or (tip.local_sha and tip.local_sha == declared_sha):
-        print(
-            f"  [✔] local:     {repo_label} @ {local_disp}  "
-            f"(local objects match declared; origin not verified)"
-        )
-        return False
-
-    print(f"  [!] local:     {repo_label} @ {local_disp}  ← behind declared {declared_ref}")
-    return True
+    tree = _git_out(repo_path, "ls-tree", "HEAD", submodule_rel).split()
+    checkout = local_head_sha(sub_path) or ""
+    pin = tree[2] if len(tree) >= 3 else checkout
+    if not pin:
+        print(f"  [✗] pin:       not pinned yet — {fix}")
+        return True, ""
+    tip = resolve_origin_tip_sha(sub_path, declared_ref)
+    if not tip:
+        print(f"  [?] pin:       {pin[:7]}; the origin tip of {declared_ref} was not checked (offline, or no access) — "
+              f"check the network and GITHUB_TOKEN, then re-run status")
+        return False, ""
+    if pin == tip:
+        print(f"  [✔] pin:       {pin[:7]} is the origin tip of {declared_ref} (checked)")
+        return False, ""
+    if checkout == tip:
+        print(f"  [→] pin:       the checkout is at the new tip {tip[:7]} of {declared_ref}; the pin move is not "
+              f"committed yet (GitHub governance gives the pull request to open)")
+        return False, ""
+    branch = bool(_git_out(sub_path, "ls-remote", "origin", f"refs/heads/{declared_ref}"))
+    if branch:
+        print(f"  [!] pin:       {pin[:7]}; the branch {declared_ref} has moved on to {tip[:7]} (pre-release work) — "
+              f"to take it: {fix}, then land the pin through a pull request")
+        return False, fix
+    print(f"  [✗] pin:       {pin[:7]} is not {declared_ref} ({tip[:7]}) — {fix}")
+    return True, ""
 
 
-def _print_constitution_drift(profile: Any, repo_path: Path) -> bool:
-    """Print declared vs local constitution state. Returns True if drift detected."""
+def _print_constitution_drift(profile: Any, repo_path: Path, fix: str) -> tuple[bool, str]:
+    """Declared vs pinned constitution. Returns (failed, warning_fix)."""
     con = profile.constitution
     if con is None:
         _section("Constitution")
         print("  –   no constitution for this profile (by design)")
-        return False
-
-    return _print_submodule_drift(
-        section="Constitution",
-        repo_label=con.repo,
-        declared_ref=con.ref,
-        submodule_rel=".cursor/rules",
-        repo_path=repo_path,
-    )
+        return False, ""
+    return _print_pin_freshness(section="Constitution", repo_label=con.repo, declared_ref=con.ref,
+                                submodule_rel=".cursor/rules", repo_path=repo_path, fix=fix)
 
 
-def _print_skills_drift(profile: Any, repo_path: Path) -> bool:
-    """Print declared vs local skills submodule state. Returns True if any drift."""
+def _print_skills_drift(profile: Any, repo_path: Path, fix: str) -> tuple[bool, str]:
+    """Declared vs pinned skills bundle. Returns (failed, warning_fix)."""
     if not profile.skills:
         _section("Skills")
         print("  –   no skills for this profile (by design)")
-        return False
+        return False, ""
 
-    drift = False
+    failed, warn = False, ""
     legacy_nested = repo_path / ".agents" / "skills" / "prayog-skills"
     if legacy_nested.is_dir() and not (repo_path / PRAYOG_SKILLS_SUBMODULE_REL).is_dir():
         _section("Skills bundle  (prayog-skills)")
@@ -387,21 +319,14 @@ def _print_skills_drift(profile: Any, repo_path: Path) -> bool:
             "  [✗] local:     nested .agents/skills/prayog-skills/ "
             f"(expected {PRAYOG_SKILLS_SUBMODULE_REL}/ at repo root — re-run apply-harness)"
         )
-        drift = True
+        failed = True
 
     for skill in profile.skills:
-        declared = skill.ref or "HEAD"
-        label = f"{skill.org}/{skill.repo}"
-        rel = PRAYOG_SKILLS_SUBMODULE_REL
-        if _print_submodule_drift(
-            section=f"Skills bundle  ({skill.repo})",
-            repo_label=label,
-            declared_ref=declared,
-            submodule_rel=rel,
-            repo_path=repo_path,
-        ):
-            drift = True
-    return drift
+        f, w = _print_pin_freshness(section=f"Skills bundle  ({skill.repo})", repo_label=f"{skill.org}/{skill.repo}",
+                                    declared_ref=skill.ref or "HEAD", submodule_rel=PRAYOG_SKILLS_SUBMODULE_REL,
+                                    repo_path=repo_path, fix=fix)
+        failed, warn = failed or f, warn or w
+    return failed, warn
 
 
 def _expected_skill_names(repo_path: Path, profile: Any, profile_name: str) -> list[str]:
@@ -820,6 +745,34 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
     return next((f for _, f in problems if f), "fix the ✗ rows above")
 
 
+def _landed_lock(repo_path: Path, ref: str, h: Any, local: dict) -> tuple[dict | None, str]:
+    """(the contract lock at the prayog-skills gitlink of ref, a note naming that commit) — the contract the integration
+    branch pins, read from its commit, not from the clone's checkout. The checkout's lock when ref pins the commit the
+    checkout is at (or there is no ref); None, with why, when that commit's lock cannot be read."""
+    from launchpad.v3.contract import LOCK_NAME, file_at_commit, missing_keys
+    sub = repo_path / PRAYOG_SKILLS_SUBMODULE_REL
+    tree = _git_out(repo_path, "ls-tree", ref, PRAYOG_SKILLS_SUBMODULE_REL).split() if ref else []
+    pinned = tree[2] if len(tree) >= 3 else ""
+    if not pinned or pinned == local_head_sha(sub):
+        return local, ""
+    skill = next((sk for pr in (getattr(h, "profiles", None) or {}).values() for sk in pr.skills
+                  if (sk.repo or "").split("/")[-1] == "prayog-skills"), None)
+    org, name = (skill.org, skill.repo.split("/")[-1]) if skill else ("", "prayog-skills")
+    raw = file_at_commit(org, name, pinned, LOCK_NAME, sub)
+    if raw is None:
+        return None, (f"the contract lock at {pinned[:7]} (the prayog-skills pin on {ref}) could not be read — "
+                      f"check the network and GITHUB_TOKEN, then re-run status")
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None, f"the contract lock at {pinned[:7]} (the prayog-skills pin on {ref}) is not valid JSON"
+    gone = missing_keys(data)
+    if gone:
+        return None, (f"prayog-skills at {pinned[:7]} (the pin on {ref}) is older than this launchpad reads "
+                      f"(its contract lock lacks {', '.join(gone)})")
+    return data, f" pinned on {ref} ({pinned[:7]})"
+
+
 def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any, flag: str) -> str:
     """The generated policy checks (#125-#130, #140): what each pull request needs, whether the generated
     files and policy.json's decider lists match the contract, governance and the teams, and on GitHub the
@@ -852,28 +805,35 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
     if token:
         from launchpad.github_client import GitHubClient
         client = GitHubClient(dry_run=False)
-    try:
-        reviewers_text = render_reviewers(lock, role, org=org, delivery_roles=roles, known_teams=set(gov.team_names),
-                                          extra=gov.reviewers_extra(repo))
-    except ReviewersError as exc:
-        print(f"  [✗] policy.json not checked: {exc}")
-        return f"{lp}apply-harness {flag} --apply"
+    # the landed files: the integration branch's, whatever branch the clone has checked out — and the files they
+    # should be come from the contract that branch pins, not from the clone's checkout (a stale branch is no drift)
     harness = f"{lp}apply-harness {flag} --apply"
-    config = policy_config(lock, gov, repo, repo_role=role, delivery_roles=roles, reviewers_text=reviewers_text,
-                           members=team_members(gov, client))
-    lonely = independence_warning(config, flag, has_task_prs(lock, role))
-    if lonely:
-        print(f"  [!] {lonely}")
-    files = generated_files(lock, gov, config)
-    # the landed files: the integration branch's, whatever branch the clone has checked out
     integration_name = branch_names(lock, gov.policy)["integration"]
     ref = integration_ref(repo_path, integration_name)
-    stale = drift(repo_path, files, ref)
-    if stale:
-        on = f" on {ref}" if ref else ""
-        problems.append((f"generated policy files{on} differ from the contract and governance: {', '.join(stale)} — "
-                         f"{harness}, then land them through a pull request", harness))
-    written = read_file(repo_path, lock["policy_json"]["path"], ref)
+    landed, note = _landed_lock(repo_path, ref, h, lock)
+    if landed is None:
+        print(f"  [?] generated policy files not compared: {note}")
+        written, paths = None, []
+    else:
+        try:
+            reviewers_text = render_reviewers(landed, role, org=org, delivery_roles=roles,
+                                              known_teams=set(gov.team_names), extra=gov.reviewers_extra(repo))
+        except ReviewersError as exc:
+            print(f"  [✗] policy.json not checked: {exc}")
+            return harness
+        config = policy_config(landed, gov, repo, repo_role=role, delivery_roles=roles,
+                               reviewers_text=reviewers_text, members=team_members(gov, client))
+        lonely = independence_warning(config, flag, has_task_prs(landed, role))
+        if lonely:
+            print(f"  [!] {lonely}")
+        files = generated_files(landed, gov, config)
+        paths = sorted(files)
+        stale = drift(repo_path, files, ref)
+        if stale:
+            on = f" on {ref}" if ref else ""
+            problems.append((f"generated policy files{on} differ from the contract{note} and governance: "
+                             f"{', '.join(stale)} — {harness}, then land them through a pull request", harness))
+        written = read_file(repo_path, landed["policy_json"]["path"], ref)
     if written is not None and gov.decider_source["type"] == "generated":
         try:
             rows = decider_drift(_json.loads(written), config)
@@ -938,7 +898,7 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
             for row in held_rows(client, org, repo, config["hold_label"]):
                 print(f"  [‖] {row}")
             names = branch_names(lock, gov.policy)
-            for row in stale_feature_rows(client, org, repo, names["integration"], names["feature"], sorted(files)):
+            for row in stale_feature_rows(client, org, repo, names["integration"], names["feature"], paths):
                 print(f"  [!] {row}")
             gov_file = f"governance-{org}.yaml"
             for login, acts in unlisted_bots(client, org, repo, list(gov.agent_logins),
@@ -1046,6 +1006,9 @@ def _run_status(
         stack = gov.repos[repo_name].stack if gov and repo_name in gov.repos else ""
 
     report.repo = target
+    _client = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
+    lp_prefix = f"--client {_client} " if _client else ""
+    flag = "--meta" if meta else f"--repo {target}"
     print(f"\nstatus  →  {org}/{target}")
 
     # ── Kit version ──────────────────────────────────────────────────────────
@@ -1219,6 +1182,7 @@ def _run_status(
     if gov_ok:
         _print_governance_section(gov, target)
 
+    drift_detected = False
     ref_fix = ""
     if clone_ok and profile and h and h.delivery_contract:
         ref_fix = _print_declared_ref_check(profile, repo_path, org, "--meta" if meta else f"--repo {target}",
@@ -1229,7 +1193,6 @@ def _run_status(
             _print_work_branch_note(repo_path, gov)
 
     # ── PM view: constitution pins + foundation freshness ────────────────────
-    drift_detected = False
     gate_drift = False
     if profile and clone_ok and h:
         if not h.delivery_contract:
@@ -1266,39 +1229,25 @@ def _run_status(
     if meta:
         if h:
             _print_governance_pins(h)
-            if _print_prayog_freshness(h, repo_path):
-                drift_detected = True
+            _print_prayog_freshness(h)
         if sca:
             _print_foundation_section(sca)
-        if profile and clone_ok and profile.skills:
-            if _print_materialized_skills_check(profile_name, repo_path, profile):
-                drift_detected = True
-                client = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
-                prefix = f"--client {client} " if client else ""
-                print(f"      Fix: launchpad {prefix}apply-harness --meta --apply")
 
-    # ── Engineer view: constitution + skills drift ────────────────────────────
-    else:
-        if profile and clone_ok:
-            harness_drift = _print_constitution_drift(profile, repo_path)
-            if harness_drift:
-                drift_detected = True
-            if _print_skills_drift(profile, repo_path):
-                drift_detected = True
-                harness_drift = True
-            if _print_materialized_skills_check(profile_name, repo_path, profile):
-                drift_detected = True
-                harness_drift = True
-            if harness_drift:
-                client = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
-                prefix = f"--client {client} " if client else ""
-                print(f"      Fix: launchpad {prefix}apply-harness --repo {target} --apply")
+    # ── Pins: the same freshness rule for the meta repo and every service repo ──
+    pin_warn = ""
+    if profile and clone_ok:
+        harness_fix = f"launchpad {lp_prefix}apply-harness {flag} --apply"
+        con_failed, con_warn = _print_constitution_drift(profile, repo_path, harness_fix)
+        skills_failed, skills_warn = _print_skills_drift(profile, repo_path, harness_fix)
+        pin_warn = con_warn or skills_warn
+        materialized_failed = _print_materialized_skills_check(profile_name, repo_path, profile)
+        if con_failed or skills_failed or materialized_failed:
+            drift_detected = True
+            print(f"      Fix: {harness_fix}")
 
     # ── NEXT ─────────────────────────────────────────────────────────────────
     print()
-    client_id = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
-    client_prefix = f"--client {client_id} " if client_id else ""
-    flag = "--meta" if meta else f"--repo {target}"
+    client_prefix = lp_prefix
     if kit_upgrade_needed:
         next_cmd = "upgrade launchpad kit (see Kit section above)"
     elif not gov_ok:
@@ -1326,6 +1275,8 @@ def _run_status(
         next_cmd = f"launchpad {client_prefix}init-client --meta --apply  (teams and members), then apply-harness {flag} --apply"
     elif drift_detected:
         next_cmd = f"launchpad {client_prefix}apply-harness {flag} --apply"
+    elif pin_warn:  # a warning, not a failure: exit 0
+        next_cmd = f"{pin_warn}   (the pinned branch moved on; then land the pin through a pull request)"
     else:
         from launchpad.v3.contract import load_lock
         from launchpad.v3.policies import delivery_next, item_steps
