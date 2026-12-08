@@ -15,5 +15,5 @@ decision: >-
   (sdd-delivery/v3). Mandate W8 can use online-signal schema on this tag.
   Mandate reads the pin from the base branch and refuses an unrecorded change.
 lock_ref: contract-v3
-lock_commit: 9708ce8056033dec70122e381ca74cec25f2d999
-lock_sha256: 764bddc302e130de9c97b8ef5e2e8dae3414623f01a4d2fd97dd76837b9a0975
+lock_commit: 954b2ffc8586372bcf08e78d606263247ea92415
+lock_sha256: 52252ccbfccc488745ed88688d64ebf5525794eca146d65440ef3a6c3000975c
