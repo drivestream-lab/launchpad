@@ -1813,6 +1813,7 @@
       "web-flow",
       "noreply@github.com"
     ],
+    "merge_exempt_requires": "github-signature",
     "not_authors": [
       "co-authors"
     ],
