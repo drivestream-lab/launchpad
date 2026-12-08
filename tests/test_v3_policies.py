@@ -239,7 +239,9 @@ def test_status_says_what_each_pull_request_needs() -> None:
     assert "task/verified" in task and "approval on the head by a non-author" in task
     assert any(r.startswith("closeout PR") and "wave/accepted" in r for r in rows)
     integrate = next(r for r in rows if r.startswith("integrate PR"))
-    assert "feature/{id} → develop" in integrate and "shop-rel" in integrate and "shop-bot" in integrate
+    assert "({kind}/{id}-integrate → develop)" in integrate and "shop-rel" in integrate and "shop-bot" in integrate
+    assert "it contains the tip of feature/{id}" in integrate and "policy-audit finding on feature/{id}" in integrate
+    assert integrate.endswith("after the merge delete feature/{id}")
     assert "up to date with develop" in integrate and "pytest" in integrate and "policy-audit" in integrate
     assert any(r.startswith("harness PR") and "shop-ops" in r for r in rows)
     assert rows[-1].startswith("every PR") and "shop-rel" in rows[-1]
@@ -359,3 +361,59 @@ def test_status_policy_section_with_a_token_shows_pull_requests_and_unlisted_bot
     warn = next(ln for ln in out.splitlines() if "octo-agent[bot]" in ln)
     assert warn.strip().startswith("[!]") and "not listed under agents: in governance-acme.yaml" in warn
     assert "list it under agents:" in warn and "remove its access" in warn and "shop-bot is a bot" not in out
+
+
+def test_policy_json_carries_every_branch_kind_and_the_containment_rule_from_the_lock() -> None:
+    cfg = _config(_gov())
+    b = cfg["branches"]
+    assert b["integrate"] == LOCK["branches"]["integrate"] and b["accepts"]["integration"] == ["work", "integrate"]
+    assert b["match_order"][-1] == "work" and set(b["match_order"]) == {"work", "task", "closeout", "integrate", "feature"}
+    assert cfg["routes"]["integrate"] == {"from": "integrate", "into": "integration"}
+    rule = LOCK["gates"]["integrate"]["contains"]
+    assert cfg["gates"]["integrate"]["contains"] == {k: rule[k] for k in ("branch", "applies_to", "refuses")}
+
+
+# ── the next delivery step per item (launchpad#160 LB3: never the first skill again while in build) ──────
+
+NAMES = {"integration": "develop", "feature": "feature/{id}", "release": "main"}
+
+
+@pytest.mark.parametrize("role, trees, want", [
+    ("service", {"develop": ["README.md"]}, []),
+    ("service", {"develop": ["docs/spec/INIT-SHOP-012/spec.md"]}, ["INIT-SHOP-012 (spec passed): /build-task INIT-SHOP-012"]),
+    ("service", {"develop": ["docs/spec/INIT-SHOP-012/spec.md"],
+                 "feature/INIT-SHOP-012": ["docs/spec/INIT-SHOP-012/closeout/W1.md"]},
+     ["INIT-SHOP-012 (spec, wave passed): /build-task INIT-SHOP-012 (next wave), or /sign-gate integrate INIT-SHOP-012 "
+      "(after the last wave)"]),
+    ("service", {"develop": [], "feature/INIT-SHOP-012": ["docs/spec/INIT-SHOP-099/closeout/W1.md"]}, []),  # not its own
+    ("meta", {"develop": ["docs/prd/INIT-SHOP-012.md"]},
+     ["INIT-SHOP-012 (prd passed): /ground-prd INIT-SHOP-012 (in each service repo)"]),
+])
+def test_status_names_each_items_next_step_from_the_gates_it_passed(role, trees, want) -> None:
+    from launchpad.v3.policies import item_steps
+    got = item_steps(LOCK, role, NAMES, trees)
+    assert got == want
+    assert not any("/ground-prd" in line for line in got if role == "service")
+
+
+def test_status_reads_the_items_from_the_remote_branches(tmp_path) -> None:
+    import subprocess
+    from launchpad.commands.status import _item_trees
+    from launchpad.v3.policies import item_steps
+
+    def git(cwd, *args):
+        subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True)
+
+    origin, clone = tmp_path / "origin.git", tmp_path / "shop-api"
+    git(tmp_path, "init", "--bare", "-b", "develop", str(origin))
+    git(tmp_path, "clone", str(origin), str(clone))
+    git(clone, "config", "user.email", "t@example.com")
+    git(clone, "config", "user.name", "t")
+    (clone / "docs/spec/INIT-SHOP-012").mkdir(parents=True)
+    (clone / "docs/spec/INIT-SHOP-012/spec.md").write_text("spec\n", encoding="utf-8")
+    git(clone, "add", ".")
+    git(clone, "commit", "-m", "spec")
+    git(clone, "push", "origin", "HEAD:develop", "HEAD:feature/INIT-SHOP-012")
+    names, trees = _item_trees(clone, LOCK, _gov())
+    assert set(trees) == {"develop", "feature/INIT-SHOP-012"}
+    assert item_steps(LOCK, "service", names, trees) == ["INIT-SHOP-012 (spec passed): /build-task INIT-SHOP-012"]

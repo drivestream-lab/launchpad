@@ -1,6 +1,7 @@
 # Placeholder CI — replace steps with repo-specific lint/test (Python, Next.js, …).
-# To require it, keep the job name "ci" and list it under repos.<name>.required_checks in governance
-# (per branch role, e.g. {feature: [ci], integration: [ci]}); apply-rulesets adds it to the rulesets.
+# The job name "ci" is a required check by default on every branch role below (governance required_checks
+# defaults to this workflow's jobs; apply-rulesets adds it to the rulesets). Keep the name, or set
+# repos.<name>.required_checks in governance to the checks your CI posts ({} requires none).
 #
 # Triggers: every pull request into a branch the rulesets govern (task PRs into feature/*, feature and
 # work PRs into develop, release PRs into main). Push-triggered runs are left out to save Actions minutes.

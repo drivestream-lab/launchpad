@@ -18,7 +18,8 @@ Modes (argv[1]):
                 posts policy-audit=failure and opens an issue with a NEXT line. The merge that
                 first adds the policy files passes when its gate passes on its head.
   branch-name   policy-branch-name.yml: the head branch is a branch kind the base accepts.
-  merge-source  policy-merge-source.yml: the head's branch kind may merge into the base.
+  merge-source  policy-merge-source.yml: the head's branch kind may merge into the base, and the head meets
+                its containment rules (an integrate branch contains the tip of feature/{id}: compare API).
 
 A pull request leads to one gate, derived from its head branch (kind and item) and the repo's routes. A work
 branch (`{kind}/{id}`) can lead to more than one gate on the same item (prd or closure on meta; spec or
@@ -73,15 +74,16 @@ def _pattern_regex(pattern: str, cfg: dict[str, Any]) -> re.Pattern[str]:
 
 
 def classify(ref: str, cfg: dict[str, Any]) -> dict[str, str] | None:
-    """What a branch is: {type: integration|release|feature|task|closeout|work, kind?, id?, task?, wave?}.
+    """What a branch is: {type: <a branch role or kind>, kind?, id?, task?, wave?}.
 
-    Task and closeout branches are matched before work branches (`{kind}/{id}` would swallow them)."""
+    The standing roles (integration, release) match by name; every other branch kind by its pattern, in
+    policy.json branches.match_order (the most specific pattern first: `{kind}/{id}` would swallow a task,
+    closeout or integrate branch)."""
     b = cfg["branches"]
-    if ref == b["integration"]:
-        return {"type": "integration"}
-    if ref == b["release"]:
-        return {"type": "release"}
-    for kind in ("feature", "task", "closeout", "work"):
+    for role in b["accepts"]:
+        if "{" not in b[role] and ref == b[role]:
+            return {"type": role}
+    for kind in b["match_order"]:
         m = _pattern_regex(b[kind], cfg).match(ref)
         if m:
             got = {k: v for k, v in m.groupdict().items() if v is not None}
@@ -92,16 +94,37 @@ def classify(ref: str, cfg: dict[str, Any]) -> dict[str, str] | None:
 
 
 def base_role(ref: str, cfg: dict[str, Any]) -> str | None:
-    """The branch role of a pull request's base: integration, release or feature (None: not governed)."""
+    """The branch role of a pull request's base (integration, release, feature: branches.accepts), else None."""
     got = classify(ref, cfg)
     if not got:
         return None
-    return got["type"] if got["type"] in ("integration", "release", "feature") else None
+    return got["type"] if got["type"] in cfg["branches"]["accepts"] else None
 
 
 def is_shortcut(kind: str, cfg: dict[str, Any]) -> bool:
     flow = (cfg.get("kind_flows") or {}).get(kind) or {}
     return str(flow.get("flow") or "").startswith("shortcut")
+
+
+def fill(pattern: str, head: dict[str, str]) -> str:
+    """A branch pattern with the head's fields filled in (`feature/{id}` → `feature/INIT-SHOP-012`)."""
+    for key, value in head.items():
+        pattern = pattern.replace("{" + key + "}", value)
+    return pattern
+
+
+def containment(cfg: dict[str, Any], head: dict[str, str], role: str) -> list[dict[str, str]]:
+    """The containment rules (policy.json gates.<gate>.contains) a head branch into `role` must meet: for each,
+    {gate, branch (the branch whose tip the head must contain, filled in), refuses (the lock's text)}."""
+    out = []
+    for gate, rule in (cfg.get("gates") or {}).items():
+        contains = rule.get("contains") or {}
+        r = (cfg.get("routes") or {}).get(gate) or {}
+        if not contains or contains.get("applies_to") != head.get("type") or r.get("into") != role:
+            continue
+        out.append({"gate": gate, "branch": fill(cfg["branches"][contains["branch"]], head),
+                    "refuses": str(contains.get("refuses") or "")})
+    return out
 
 
 def branch_name_verdict(head: str, base: str, cfg: dict[str, Any]) -> tuple[bool, str]:
@@ -118,9 +141,14 @@ def branch_name_verdict(head: str, base: str, cfg: dict[str, Any]) -> tuple[bool
     return True, f"{head} is a {got['type']} branch"
 
 
-def merge_source_verdict(head: str, base: str, cfg: dict[str, Any]) -> tuple[bool, str]:
+def merge_source_verdict(head: str, base: str, cfg: dict[str, Any],
+                         tips: dict[str, tuple[str, bool]] | None = None) -> tuple[bool, str]:
     """policy-merge-source: the head's branch kind is in the base's accepts (or accepts_shortcut for a
-    shortcut kind flow); a task or closeout branch merges into its own item's feature branch."""
+    shortcut kind flow); a task or closeout branch merges into its own item's feature branch; and the head
+    meets every containment rule for it (an integrate branch contains the tip of feature/{id}).
+
+    tips: branch → (its tip sha, whether the head contains it), read through the compare API; a branch
+    missing from it does not exist."""
     role = base_role(base, cfg)
     if role is None:
         return True, f"{NA}: {base} is not a governed branch"
@@ -132,12 +160,22 @@ def merge_source_verdict(head: str, base: str, cfg: dict[str, Any]) -> tuple[boo
     if not got or (kind not in accepts and not (kind in shortcut and is_shortcut(got.get("kind", ""), cfg))):
         extra = (f" (a {kind} branch merges into {base} only for a shortcut kind flow)" if kind in shortcut else "")
         return False, f"{base} accepts {names}, not {head}{extra} — open the pull request from an accepted branch"
-    if role == "feature":
+    if "{" in cfg["branches"][role]:
         want = classify(base, cfg) or {}
         if got.get("id") != want.get("id"):
             return False, (f"{head} belongs to {got.get('id')}, not {want.get('id')} — open it into "
-                           f"{cfg['branches']['feature'].replace('{id}', got.get('id', '{id}'))}")
-    return True, f"{head} → {base}"
+                           f"{fill(cfg['branches'][role], got)}")
+    for rule in containment(cfg, got, role):
+        tip = (tips or {}).get(rule["branch"])
+        if tip is None:
+            return False, (f"{rule['branch']} does not exist, so {head} cannot show it contains its tip — open the "
+                           f"pull request from the integrate branch of an item whose {rule['branch']} is on the "
+                           f"remote (git push origin {rule['branch']})")
+        if not tip[1]:
+            text = rule["refuses"] or f"{head} does not contain the tip of {rule['branch']} ({{sha}}) — merge it"
+            return False, fill(text, {**got, "head": head, "sha": short(tip[0])})
+    contained = "; ".join(f"contains the tip of {r['branch']}" for r in containment(cfg, got, role))
+    return True, f"{head} → {base}" + (f" ({contained})" if contained else "")
 
 
 # ── facts ────────────────────────────────────────────────────────────────────
@@ -154,7 +192,7 @@ class Facts:
     title: str = ""
     draft: bool = False
     labels: list[str] = field(default_factory=list)
-    commits: list[dict[str, Any]] = field(default_factory=list)   # {sha, author, parents}
+    commits: list[dict[str, Any]] = field(default_factory=list)   # {sha, author, committer, parents}
     reviews: list[dict[str, Any]] = field(default_factory=list)   # {user, state, commit_id} in order
     files: list[dict[str, str]] = field(default_factory=list)     # {filename, status}
     label_events: list[dict[str, str]] = field(default_factory=list)  # {event, label, actor} in order
@@ -164,13 +202,31 @@ class Facts:
     contents: dict[str, dict[str, str]] = field(default_factory=dict)  # commit → {path: content digest}, for the
     #                                                               files under an attestation's artifact-paths
     ancestors: set[str] = field(default_factory=set)  # facts-heads that are the head or an ancestor of it
+    tips: dict[str, tuple[str, bool]] | None = None   # containment: branch → (tip, contained); None: not read
+
+
+# GitHub's own committer identity: it commits what a person does in the web UI (an edit, a merge), so it is
+# never a person who changed the code.
+GITHUB_COMMITTER = "web-flow"
 
 
 def authors(f: Facts) -> set[str]:
-    """The change's authors: the opener and every non-merge commit author (independence.authors)."""
+    """The change's authors (independence.authors): the opener and every non-merge commit's author and
+    committer, by their GitHub login. Co-Authored-By trailers never count: a co-author named in a commit
+    message is not an identity that acted on the forge."""
     out = {f.opener}
-    out |= {c["author"] for c in f.commits if c.get("author") and len(c.get("parents") or []) < 2}
+    for c in f.commits:
+        if len(c.get("parents") or []) >= 2:
+            continue
+        out |= {c[k] for k in ("author", "committer") if c.get(k) and c[k] != GITHUB_COMMITTER}
     return out
+
+
+def commit_facts(c: dict[str, Any]) -> dict[str, Any]:
+    """A pull-request commit as Facts reads it: the author's and committer's GitHub logins (the API's
+    `author` / `committer` users, never the message's Co-Authored-By trailers) and its parents."""
+    return {"sha": c.get("sha"), "author": (c.get("author") or {}).get("login"),
+            "committer": (c.get("committer") or {}).get("login"), "parents": c.get("parents") or []}
 
 
 def latest_reviews(f: Facts) -> dict[str, dict[str, Any]]:
@@ -535,9 +591,11 @@ def route(cfg: dict[str, Any], f: Facts, role: str, head: dict[str, str]) -> tup
     kind = head.get("kind", "")
     if role == "feature" and head["type"] == "closeout":
         return ([cfg["wave_gate"]] if cfg.get("wave_signoff") == "gate" else []), ""
-    if role == "integration" and head["type"] == "task":
-        return [g for g in cfg["routes"] if cfg["routes"][g]["from"] == "feature"
-                and cfg["routes"][g]["into"] == role], ""
+    if head["type"] in cfg["branches"]["accepts_shortcut"].get(role, []):
+        # a shortcut task branch carries the task and the gate its kind's path merges into this role from a
+        # branch other than a work branch (integrate)
+        return [g for g, r in cfg["routes"].items() if r["into"] == role and r["from"] != "work"
+                and g in (cfg.get("kind_gates") or {}).get(kind, [])], ""
     found = [g for g, r in cfg["routes"].items() if r["into"] == role and r["from"] == head["type"]
              and (head["type"] != "work" or g in (cfg.get("kind_gates") or {}).get(kind, []))]
     if head["type"] != "work" or len(found) < 2:
@@ -569,12 +627,14 @@ def candidate_gates(cfg: dict[str, Any], f: Facts, role: str, head: dict[str, st
 
 
 def guard_verdict(cfg: dict[str, Any], f: Facts, gates: list[str] | None = None,
-                  kind: str = "") -> tuple[bool, str, list[str]]:
+                  kind: str = "") -> tuple[bool, list[str]]:
     """guarded_paths: a change under a guarded path (.github/) needs a fresh, independent approval by its
     decider at every level, whatever else passes. An agent's approval counts only where autonomy lets an
-    agent sign the pull request's gate."""
+    agent sign the pull request's gate. Returns (ok, the unmet needs, each naming who acts): the caller lists
+    them with its own, so one refusal names everything still missing."""
     gates = gates or ["*"]
     approvers = [a for a in fresh_approvers(f) if independent(cfg, f, a)]
+    needs: list[str] = []
     for guard in cfg.get("guarded_paths") or []:
         hit = [x["filename"] for x in f.files if path_matches(x["filename"], guard["path"])]
         if not hit:
@@ -583,11 +643,12 @@ def guard_verdict(cfg: dict[str, Any], f: Facts, gates: list[str] | None = None,
         if any(all(allowed(cfg, "sign", kind, a, g) for g in gates) for a in deciders):
             continue
         team = guard.get("decider_team") or "the decider team"
-        why = f"changes {guard['path']} ({len(hit)} file(s)): needs a {team} approval on {short(f.head_sha)}"
         if deciders:
-            why = f"changes {guard['path']}: needs a human {team} signer; {deciders[0]} is an agent"
-        return False, why, [f"an approval by a member of {team} (it changes {guard['path']})"]
-    return True, "", []
+            needs.append(f"a human {team} approval on {short(f.head_sha)} (it changes {guard['path']}; "
+                         f"{deciders[0]} is an agent)")
+        else:
+            needs.append(f"a {team} approval on {short(f.head_sha)} (it changes {guard['path']})")
+    return not needs, needs
 
 
 def review_verdict(cfg: dict[str, Any], f: Facts) -> Verdict:
@@ -633,11 +694,9 @@ def review_verdict(cfg: dict[str, Any], f: Facts) -> Verdict:
             passed.append(f"code-owner approval by {named(cfg, approvers)}")
     if ("approval" in needs or "code-owner-approval" in needs) and blockers(f):
         missing.append(f"changes requested by {', '.join(blockers(f))} are resolved (they approve or dismiss)")
-    ok, why, more = guard_verdict(cfg, f)
-    if not ok:
-        missing += more
+    missing += guard_verdict(cfg, f)[1]
     if missing:
-        return Verdict(ctx, False, why or f"{cfg['task_gate']}: needs " + "; ".join(missing), missing)
+        return Verdict(ctx, False, f"{cfg['task_gate']}: needs " + "; ".join(missing), missing)
     return Verdict(ctx, True, f"{cfg['task_gate']}: " + ("; ".join(passed) or "nothing required"))
 
 
@@ -645,6 +704,21 @@ def sign_command(cfg: dict[str, Any], gate: str, item: str) -> str:
     """The command that signs a gate for an item (policy.json gates.<gate>.sign, from the contract's gate node)."""
     cmd = str(((cfg.get("gates") or {}).get(gate) or {}).get("sign") or "")
     return cmd.replace("{id}", item or "{id}")
+
+
+def containment_needs(cfg: dict[str, Any], f: Facts) -> list[str]:
+    """The containment rules the head fails now (policy-merge-source ran when the pull request opened; the
+    feature branch may have moved since): each as its fix. Nothing when the tips were not read."""
+    if f.tips is None:
+        return []
+    out = []
+    head = classify(f.head_ref, cfg) or {}
+    for rule in containment(cfg, head, base_role(f.base_ref, cfg) or ""):
+        tip = f.tips.get(rule["branch"])
+        if tip is not None and not tip[1]:
+            out.append(f"{f.head_ref} to contain the tip of {rule['branch']} ({short(tip[0])}): merge {rule['branch']} "
+                       f"into {f.head_ref} and push")
+    return out
 
 
 def gate_verdict(cfg: dict[str, Any], f: Facts, gates: list[str], kind: str) -> Verdict:
@@ -693,17 +767,17 @@ def gate_verdict(cfg: dict[str, Any], f: Facts, gates: list[str], kind: str) -> 
     if blockers(f):
         missing.append(f"needs changes requested by {', '.join(blockers(f))} resolved")
     if f.open_findings:
-        missing.append(f"needs the policy-audit finding on {f.head_ref} repaired and its issue closed "
-                       f"({f.open_findings[0]}), then a comment on this pull request")
-    ok, why, more = guard_verdict(cfg, f, gates, kind)
-    missing += [f"needs {m}" for m in more]
+        missing.append(f"needs the policy-audit finding on {audited_branch(cfg, f.head_ref) or f.head_ref} repaired "
+                       f"and its issue closed ({f.open_findings[0]}), then a comment on this pull request")
+    missing += [f"needs {m}" for m in guard_verdict(cfg, f, gates, kind)[1]]
+    missing += [f"needs {m}" for m in containment_needs(cfg, f)]
     if missing:
         detail = "; ".join(missing)
         if ignored and plain:
             detail += f" (ignored: {ignored[0]})"
         if refused and not signers and not attested:
             return Verdict(ctx, False, f"{refused[0]} — {detail}", missing)
-        return Verdict(ctx, False, why or f"{label}: {detail}", missing)
+        return Verdict(ctx, False, f"{label}: {detail}", missing)
     by = named(cfg, signers, "approval") if signers else named(cfg, attested, "attestation")
     return Verdict(ctx, True, f"{label}: signed by {by}")
 
@@ -717,15 +791,31 @@ def wave_label_verdict(cfg: dict[str, Any], f: Facts, head: dict[str, str]) -> V
     return Verdict("policy-gate", False, f"wave sign-off label: needs {need}", [need])
 
 
+def audited_branch(cfg: dict[str, Any], head_ref: str) -> str:
+    """The audited branch whose findings a pull request from head_ref answers for: the head itself when it is
+    an audited branch; for a head bound by a containment rule (an integrate branch), the branch it contains
+    (feature/{id}); else '' (nothing audited)."""
+    head = classify(head_ref, cfg) or {}
+    audited = cfg.get("audited", [])
+    if head.get("type") in audited:
+        return head_ref
+    for rule in (cfg.get("gates") or {}).values():
+        contains = rule.get("contains") or {}
+        if contains and contains.get("applies_to") == head.get("type") and contains.get("branch") in audited:
+            return fill(cfg["branches"][contains["branch"]], head)
+    return ""
+
+
 def audit_status(cfg: dict[str, Any], f: Facts) -> Verdict:
-    """policy-audit on a PR into integration / release: the head branch's audit result."""
-    head = classify(f.head_ref, cfg) or {}
-    if head.get("type") not in cfg.get("audited", []):
+    """policy-audit on a PR into integration / release: the audit result of the head branch (of the feature
+    branch an integrate head contains)."""
+    branch = audited_branch(cfg, f.head_ref)
+    if not branch:
         return Verdict("policy-audit", True, f"{NA}: {f.head_ref} is not an audited branch")
     if f.open_findings:
         need = f"repair or revert, close the finding ({f.open_findings[0]}), then comment on this pull request"
-        return Verdict("policy-audit", False, f"open finding on {f.head_ref}: {need}", [need])
-    return Verdict("policy-audit", True, f"no open finding on {f.head_ref}")
+        return Verdict("policy-audit", False, f"open finding on {branch}: {need}", [need])
+    return Verdict("policy-audit", True, f"no open finding on {branch}")
 
 
 def pr_kind(f: Facts, cfg: dict[str, Any]) -> str:
@@ -954,6 +1044,17 @@ class GitHub:
             return False
         return got.get("status") in ("identical", "ahead")
 
+    def tip_contained(self, branch: str, head: str) -> tuple[str, bool] | None:
+        """(the branch's tip sha, whether head contains it: the tip is head or an ancestor of it), or None when
+        the branch does not exist."""
+        try:
+            tip = self.req("GET", self.r(f"/branches/{urllib.parse.quote(branch, safe='')}"))["commit"]["sha"]
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            raise
+        return tip, self.is_ancestor(tip, head)
+
     def signed_contents(self, f: Facts, algo: str) -> None:
         """Read the files each attestation on the current head signs, at the head and at its facts-head (when
         that is the head or an ancestor of it), into f.contents; the facts-heads that are, into f.ancestors."""
@@ -992,8 +1093,7 @@ class GitHub:
             number=number, head_sha=pr["head"]["sha"], head_ref=pr["head"]["ref"], base_ref=pr["base"]["ref"],
             opener=pr["user"]["login"], title=str(pr.get("title") or ""), draft=bool(pr.get("draft")),
             labels=[lb["name"] for lb in pr.get("labels") or []],
-            commits=[{"sha": c.get("sha"), "author": (c.get("author") or {}).get("login"),
-                      "parents": c.get("parents") or []} for c in commits],
+            commits=[commit_facts(c) for c in commits],
             reviews=[{"user": (r.get("user") or {}).get("login"), "state": r.get("state"),
                       "commit_id": r.get("commit_id")} for r in reviews],
             files=[{"filename": x["filename"], "status": x.get("status", "")} for x in files],
@@ -1005,8 +1105,12 @@ class GitHub:
         )
         self.signed_contents(f, algorithm(cfg))
         head = classify(f.head_ref, cfg) or {}
-        if head.get("type") in cfg.get("audited", []):
-            f.open_findings = self.open_findings(f.head_ref)
+        rules = containment(cfg, head, base_role(f.base_ref, cfg) or "")
+        if rules:
+            f.tips = {r["branch"]: tip for r in rules if (tip := self.tip_contained(r["branch"], f.head_sha))}
+        audited = audited_branch(cfg, f.head_ref)
+        if audited:
+            f.open_findings = self.open_findings(audited)
         if head.get("type") == "closeout" and cfg.get("wave_signoff") == "label":
             title = f"{head.get('id')} wave {head.get('wave')}: {cfg['repo']}"
             issues = self.paginate(self.r("/issues"), {"state": "all", "labels": cfg["wave_label"]})
@@ -1151,7 +1255,14 @@ def run_branch_check(mode: str, gh: GitHub, event: dict[str, Any]) -> int:
     if cfg is None:
         print(f"OK: {BOOTSTRAP}")
         return 0
-    ok, why = (branch_name_verdict if mode == "branch-name" else merge_source_verdict)(head, base, cfg)
+    if mode == "branch-name":
+        ok, why = branch_name_verdict(head, base, cfg)
+    else:
+        role = base_role(base, cfg)
+        got = classify(head, cfg) or {}
+        rules = containment(cfg, got, role) if role else []
+        tips = {r["branch"]: tip for r in rules if (tip := gh.tip_contained(r["branch"], pr["head"]["sha"]))}
+        ok, why = merge_source_verdict(head, base, cfg, tips)
     print(("OK: " if ok else "REFUSED: ") + why)
     return 0 if ok else 1
 

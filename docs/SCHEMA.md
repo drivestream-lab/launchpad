@@ -147,7 +147,7 @@ recommendation, and writes each answer, even one equal to the default.
 |---|---|---|---|
 | `task_gate` | `task_gates.levels`: open, verified, reviewed, code-owner | reviewed | What a task PR into the feature branch needs (cumulative: verified = `task/verified` after the last push; reviewed = verified + an approval by a non-author person or an allowed agent; code-owner = verified + code-owner approval of every touched path). Enforced by the generated `policy-review` check. A meta repo has no task PRs. |
 | `wave_signoff` | `wave_signoff.options`: none, label, gate | none | How a wave's closeout PR (`{kind}/{id}-W{wave}` into feature) merges: none = required checks only; label = `wave/accepted` on the wave ticket; gate = the wave gate signs it. Never task rules. |
-| `required_checks` | `{branch-role: [check-name]}`, roles from `branches.roles` | {} | The programme's own CI checks that rulesets require on top of the contract's policy checks. |
+| `required_checks` | `{branch-role: [check-name]}`, roles from `branches.roles` | the seeded `ci.yml` jobs (`ci`) on every role its pull requests run on | The programme's own CI checks that rulesets require on top of the contract's policy checks. Unset, the `ci` job launchpad seeds is required on integration, feature and release; set it to the checks your CI posts, or `{}` to require none. |
 | `reviewers_extra` | REVIEWERS lines `path @owner blocking\|advisory` | [] | launchpad mechanics. Rendered after the contract's lines under a `# programme` marker; an owner that names a declared team becomes `@org/team`. A path the contract already owns is refused (the contract's line wins). No catch-all blocking. |
 
 ### Programme

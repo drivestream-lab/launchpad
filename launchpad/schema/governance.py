@@ -93,6 +93,28 @@ def contract_default(lock: dict[str, Any], key: str) -> Any:
     return default
 
 
+SEEDED_CI = Path(__file__).resolve().parent.parent / "templates" / "github" / "workflows" / "ci.yml"
+
+
+def seeded_ci_checks(lock: dict[str, Any], workflow: Path = SEEDED_CI) -> dict[str, list[str]]:
+    """The checks the seeded CI workflow posts, per branch role it runs on: each job's name (the check
+    context), on every role whose contract default branch its `pull_request.branches` filter covers
+    (`feature/**` covers `feature/{id}`)."""
+    if not workflow.is_file():
+        return {}
+    raw = yaml.safe_load(workflow.read_text(encoding="utf-8")) or {}
+    on = raw.get("on", raw.get(True)) or {}  # YAML 1.1 reads a bare `on:` key as True
+    filters = [str(b) for b in ((on.get("pull_request") or {}) if isinstance(on, dict) else {}).get("branches") or []]
+    jobs = [str((spec or {}).get("name") or job) for job, spec in (raw.get("jobs") or {}).items()]
+    out: dict[str, list[str]] = {}
+    for role, spec in ((lock.get("branches") or {}).get("roles") or {}).items():
+        branch = str(spec.get("default") or "")
+        prefix = branch.split("{", 1)[0]
+        if any(f == branch or ("{" in branch and f == prefix + "**") for f in filters) and jobs:
+            out[role] = jobs
+    return out
+
+
 def shape_fields(shape: str) -> list[str]:
     """The field names a contract shape string names in braces: `kind: {flow, integrate_decider}`."""
     m = re.search(r"\{([^}]*)\}", shape or "")
@@ -625,8 +647,16 @@ class GovernanceSchema:
         return str(self.setting("wave_signoff", repo))
 
     def required_checks(self, repo: str) -> dict[str, list[str]]:
-        """The programme's own required check names per branch role, for one repo."""
-        return dict(self.setting("required_checks", repo) or {})
+        """The programme's own required check names per branch role, for one repo: the repo's
+        required_checks when it sets them (`{}` requires none), else the contract default plus the jobs of
+        the CI workflow launchpad seeds (its `ci` job) on every branch role whose pull requests it runs on."""
+        entry = self.repos.get(repo)
+        if entry is not None and "required_checks" in entry.settings:
+            return dict(entry.settings["required_checks"] or {})
+        out = {r: list(c) for r, c in (contract_default(self._lock, "required_checks") or {}).items()}
+        for role, checks in seeded_ci_checks(self._lock).items():
+            out[role] = list(dict.fromkeys([*out.get(role, []), *checks]))
+        return out
 
     def reviewers_extra(self, repo: str) -> list[str]:
         """The repo's programme REVIEWERS lines, owners bound to @org/team when they name a declared team."""
