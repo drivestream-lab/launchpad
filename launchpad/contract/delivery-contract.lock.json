@@ -495,7 +495,8 @@
   "stamp_since": {
     "act": "3.0.0-rc.8",
     "actor-type": "3.0.0-rc.8",
-    "bad-supersedes": "3.0.0-rc.8"
+    "bad-supersedes": "3.0.0-rc.8",
+    "closeout.learnings": "3.0.0-rc.9"
   },
   "question_fields": [
     "question",
@@ -2737,8 +2738,9 @@
   },
   "policy_json": {
     "path": ".github/prayog/policy.json",
-    "read_at": "base-ref",
+    "read_at": "the commit the evaluator runs from",
     "shape": {
+      "schema_version": "1 \u2014 the shape of this file (raised when a key changes meaning)",
       "org": "the programme org",
       "task_gate": "a task_gates level",
       "independent": "governance verify_independent",
