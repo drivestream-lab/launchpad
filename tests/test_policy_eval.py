@@ -1317,3 +1317,41 @@ def test_when_every_signer_is_an_author_policy_gate_names_the_fix() -> None:
     assert pe.description(v["policy-gate"].why).startswith(
         "integrate: no independent signer left (authors: nik, shop-bot) — add a signer to shop-rel, or the agent "
         "redoes the change in a new PR")
+
+
+# ── attestations under stamp.since; upstream-heads naming an intake issue (prayog#176) ─────────
+
+
+def _without_algorithm(version: str) -> dict:
+    note = signed("prd", "pat", PRD)
+    body = note["body"].replace("  digest-algorithm: sha256\n", "").replace(
+        "    act: sign\n", f"    act: sign\n    skill-version: {version}\n")
+    return {**note, "body": body}
+
+
+def test_an_attestation_stamped_before_digest_algorithm_was_required_uses_the_contracts() -> None:
+    cfg = cfg_for(name="shop-meta", role="meta")
+    since = cfg["attestation_since"]["digest-algorithm"]
+    prd = [{"filename": PRD, "status": "added"}]
+    old = facts("initiative/INIT-SHOP-012", "develop", files=prd, contents=at_head(PRD),
+                notes=[_without_algorithm("3.0.0-rc.7")])
+    assert pe.version_key("3.0.0-rc.7") < pe.version_key(since)
+    assert verdicts(cfg, old)["policy-gate"].ok
+    new = facts("initiative/INIT-SHOP-012", "develop", files=prd, contents=at_head(PRD),
+                notes=[_without_algorithm(since)])
+    v = verdicts(cfg, new)["policy-gate"]
+    assert not v.ok and "lacks digest-algorithm" in v.why
+
+
+def test_upstream_heads_may_name_an_intake_issue() -> None:
+    body = attestation("spec").replace("  upstream-heads: []\n",
+                                       "  upstream-heads:\n    - repo: acme/shop-api\n      issue: 32\n")
+    got = pe.parse_attestation(body)
+    assert got["upstream-heads"] == [{"repo": "acme/shop-api", "issue": "32"}] and got["gate"] == "spec"
+    cfg = cfg_for()
+    spec = [{"filename": SPEC, "status": "added"}]
+    note = {"author": "ana", "body": attestation("spec", digests={SPEC: pe.content_digest(SPEC.encode())}).replace(
+        "  upstream-heads: []\n", "  upstream-heads:\n    - repo: acme/shop-api\n      issue: 32\n"),
+        "editor": None, "url": "u"}
+    assert verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=spec, contents=at_head(SPEC),
+                               notes=[note]))["policy-gate"].ok

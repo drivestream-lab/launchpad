@@ -427,6 +427,8 @@ def test_policy_json_carries_the_item_id_formats_and_codes() -> None:
         assert key in LOCK["policy_json"]["shape"] and key in cfg, key
     assert cfg["item_ids"] == {**LOCK["item_id"]["formats"], "spike": "SPK-{repo}-{issue}"}
     assert cfg["programme_code"] == "SHOP" and cfg["repo_codes"] == {"shop-meta": "META", "shop-api": "API"}
+    assert cfg["board_marker"] == LOCK["board"]["marker"]  # read from the lock
+    assert cfg["attestation_since"]["digest-algorithm"] == LOCK["stamp_since"]["attestation.digest-algorithm"]
 
 
 def test_a_launchpad_change_takes_the_next_free_id_of_its_kind(tmp_path) -> None:
@@ -484,6 +486,13 @@ def test_a_launchpad_id_is_counted_across_the_programmes_repos(tmp_path, monkeyp
             self.calls.append(path)
             if path.startswith("/repos/acme/shop-meta/"):
                 raise GitHubError("GET failed", 404, "")  # unreadable: adds nothing
+            if path == "/search/issues":
+                assert params["q"] == '"prayog-board:" in:body org:acme'
+                return {"items": [
+                    {"repository_url": "https://api.github.com/repos/acme/shop-api",
+                     "body": "x\n<!-- prayog-board: HARNESS-SHOP-011 -->"},
+                    {"repository_url": "https://api.github.com/repos/acme/elsewhere",
+                     "body": "<!-- prayog-board: HARNESS-SHOP-050 -->"}]}  # not a programme repo
             if path.endswith("/git/matching-refs/heads/harness/"):
                 return [{"ref": "refs/heads/harness/HARNESS-SHOP-004"}]
             return [{"commit": {"message": "Merge pull request #9 from acme/harness/HARNESS-SHOP-007\n\nx"},
@@ -491,7 +500,10 @@ def test_a_launchpad_id_is_counted_across_the_programmes_repos(tmp_path, monkeyp
                     {"commit": {"message": "HARNESS-SHOP-099 in a plain commit"}, "parents": [{}]}]
 
     forge = _Forge()
-    assert next_item_id(api, LOCK, _gov(), "shop-api", forge) == "HARNESS-SHOP-008"  # merge subjects only
+    assert LOCK["item_id"]["nnn_scope"] == "programme"
+    assert next_item_id(api, LOCK, _gov(), "shop-api", forge) == "HARNESS-SHOP-012"  # an intake marker took 011
+    no_markers = {**LOCK, "item_id": {**LOCK["item_id"], "nnn_sources": ["branches", "merge-subjects"]}}
+    assert next_item_id(api, no_markers, _gov(), "shop-api", _Forge()) == "HARNESS-SHOP-008"  # merge subjects only
     assert "/repos/acme/shop-api/commits" in forge.calls
 
 
