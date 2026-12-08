@@ -40,7 +40,7 @@ def test_defaults_come_from_the_contract() -> None:
     assert gov.task_gate("shop-api") == LOCK["governance"]["task_gate"]["default"] == LOCK["task_gates"]["default"]
     assert gov.task_gate_needs("shop-api") == LOCK["task_gates"]["levels"][gov.task_gate("shop-api")]["needs"]
     assert gov.wave_signoff("shop-api") == LOCK["wave_signoff"]["default"]
-    assert gov.required_checks("shop-api") == {}
+    assert gov.required_checks("shop-api") == {"integration": ["ci"], "feature": ["ci"], "release": ["ci"]}
     assert gov.verify_independent is True and gov.verifiers == "none" and gov.agents == []
     assert gov.autonomy_summary() == {"sign": "human", "review": "agent", "verify": "human", "accept": "human"}
     assert gov.kind_flow("bug") == LOCK["kind_flows"]["bug"]
@@ -240,6 +240,8 @@ def test_status_flags_merge_settings_apply_rulesets_did_not_set() -> None:
     assert merge_settings_problems(good, LOCK, fix) == []
     probs = merge_settings_problems({**good, "delete_branch_on_merge": False}, LOCK, fix)
     assert len(probs) == 1 and "not deleted on merge" in probs[0][0] and probs[0][1] == fix
+    kinds = ", ".join(LOCK["branches"]["delete_on_merge"])
+    assert f"deletes {kinds} branches" in probs[0][0] and "feature" not in kinds  # the lock's list, integrate in it
     probs = merge_settings_problems({**good, "allow_squash_merge": True}, LOCK, fix)
     assert len(probs) == 1 and "squash" in probs[0][0]
     assert all(" — " in p for p, _ in probs)
@@ -279,3 +281,16 @@ def test_init_client_creates_teams_visible_to_the_org() -> None:
     for team in gov.teams:  # what init-client calls for each repo team (forge.ensure_team → github_ops)
         github_ops.ensure_team(client, "acme", team.name, description=team.description, privacy=team.privacy)
     assert client.posts and all(body["privacy"] == "closed" for _, body in client.posts)
+
+
+def test_the_seeded_ci_job_is_required_by_default(tmp_path) -> None:
+    """launchpad#160: the programme's `ci` (the seeded workflow's job) is required on every branch role its pull
+    requests run on, unless the repo sets required_checks (`{}` requires none)."""
+    from launchpad.schema.governance import seeded_ci_checks
+    assert seeded_ci_checks(LOCK) == {"integration": ["ci"], "feature": ["ci"], "release": ["ci"]}
+    wf = tmp_path / "ci.yml"
+    wf.write_text("on:\n  pull_request:\n    branches: [develop]\njobs:\n  test:\n    name: unit\n", encoding="utf-8")
+    assert seeded_ci_checks(LOCK, wf) == {"integration": ["unit"]}
+    assert seeded_ci_checks(LOCK, tmp_path / "none.yml") == {}
+    assert _gov(repo={"required_checks": {}}).required_checks("shop-api") == {}
+    assert _gov(repo={"required_checks": {"feature": ["pytest"]}}).required_checks("shop-api") == {"feature": ["pytest"]}

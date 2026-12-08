@@ -672,6 +672,24 @@ def _print_work_branch_note(repo_path: Path, gov: Any) -> None:
           f"git switch {integration} && git pull --ff-only && git branch -d {branch}")
 
 
+def _item_trees(repo_path: Path, lock: dict, gov: Any) -> tuple[dict[str, str], dict[str, list[str]]]:
+    """(the programme's branch names, branch → file paths at its remote tip) for the integration branch and
+    every feature branch on the remote: what item_steps reads to tell which gates each item has passed."""
+    from launchpad.v3.policies import branch_names
+    names = branch_names(lock, gov.policy if gov else {})
+    try:
+        subprocess.run(["git", "-C", str(repo_path), "fetch", "--quiet", "--prune", "origin"], capture_output=True,
+                       timeout=60)
+    except subprocess.TimeoutExpired:
+        pass  # offline: read the remote-tracking refs as they are
+    feature = re.compile(re.escape(names.get("feature", "")).replace(re.escape("{id}"), ".+"))
+    refs = _git_out(repo_path, "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/").splitlines()
+    branches = [names.get("integration", "")] + [r.removeprefix("origin/") for r in refs
+                                                 if feature.fullmatch(r.removeprefix("origin/"))]
+    trees = {b: _git_out(repo_path, "ls-tree", "-r", "--name-only", f"origin/{b}").splitlines() for b in branches if b}
+    return names, trees
+
+
 def _git_out(cwd: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True).stdout.strip()
 
@@ -1291,9 +1309,11 @@ def _run_status(
         next_cmd = f"launchpad {client_prefix}apply-harness {flag} --apply"
     else:
         from launchpad.v3.contract import load_lock
-        from launchpad.v3.policies import delivery_next
+        from launchpad.v3.policies import delivery_next, item_steps
         role = gov.repos[target].role if gov and target in gov.repos else ("meta" if meta else "service")
-        next_cmd = f"all checks pass; next delivery step: {delivery_next(load_lock(), role)}"
+        lock = load_lock()
+        items = item_steps(lock, role, *_item_trees(repo_path, lock, gov)) if clone_ok else []
+        next_cmd = ("all checks pass; next delivery step: " + ("; ".join(items) if items else delivery_next(lock, role)))
 
     print_next_box([next_cmd.strip()])
 

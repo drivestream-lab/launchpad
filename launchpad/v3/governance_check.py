@@ -68,8 +68,10 @@ def governance_rows(gov: Any, repo: str, lock: dict[str, Any]) -> list[tuple[str
                           f"{', '.join(needs) or 'required checks only'})"))
         rows.append(("✔", f"wave sign-off: {gov.wave_signoff(repo)}"))
     checks = gov.required_checks(repo)
+    default = "" if entry is not None and "required_checks" in entry.settings else (
+        f" (default: the seeded CI workflow's jobs; set repos.{repo}.required_checks to change it)")
     rows.append(("✔", "required checks: " + ("; ".join(f"{r}: {', '.join(c)}" for r, c in checks.items())
-                                            if checks else "contract policy checks only")))
+                                            if checks else "contract policy checks only") + (default if checks else "")))
     rows.append(("✔", "flow: " + "; ".join(f"{flow} ({', '.join(kinds)})"
                                           for flow, kinds in flow_groups(gov, lock).items())))
     rows.append(("✔", "autonomy: " + ", ".join(autonomy_overview(gov, lock))))

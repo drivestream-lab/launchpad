@@ -22,6 +22,7 @@ on pull_request_target in a public repo. `status` diffs all of it.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Callable
 
@@ -59,6 +60,22 @@ def branch_names(lock: dict[str, Any], policy: dict[str, Any] | None) -> dict[st
     roles = lock["branches"]["roles"]
     named = {"integration": policy.get("integration_branch"), "release": policy.get("release_branch")}
     return {role: str(named.get(role) or spec["default"]) for role, spec in roles.items()}
+
+
+def branch_patterns(lock: dict[str, Any], policy: dict[str, Any] | None) -> dict[str, str]:
+    """Every branch the contract names, role or kind: the roles' programme branches (branch_names) and each
+    branch kind's pattern (lock branches: work, task, closeout, integrate, …)."""
+    kinds = {k: str(v) for k, v in lock["branches"].items() if isinstance(v, str)}
+    return {**kinds, **branch_names(lock, policy)}
+
+
+def match_order(patterns: dict[str, str], names: dict[str, str]) -> list[str]:
+    """The pattern branches (per-item roles and branch kinds) in the order a branch is matched against them: the
+    most literal text first, so `{kind}/{id}` (which would also match `{kind}/{id}-integrate`) comes last."""
+    def literal(p: str) -> int:
+        return len(re.sub(r"\{[^}]+\}", "", p))
+    pattern = [k for k, p in patterns.items() if "{" in p or k not in names]
+    return sorted(pattern, key=lambda k: -literal(patterns[k]))
 
 
 def standing_branches(lock: dict[str, Any], policy: dict[str, Any] | None) -> dict[str, str]:
@@ -159,6 +176,7 @@ def policy_config(
     from launchpad.v3.governance_check import gate_applies
     names = branch_names(lock, gov.policy)
     b = lock["branches"]
+    patterns = branch_patterns(lock, gov.policy)
     agents = list(gov.agent_logins)
     kinds = list(lock["kinds"])
 
@@ -188,6 +206,9 @@ def policy_config(
             diff = {k: v for k, v in own.items() if v != base[k]}
             if diff:
                 by_kind[kind] = diff
+        contains = spec.get("contains")
+        if isinstance(contains, dict):
+            base["contains"] = {k: contains[k] for k in ("branch", "applies_to", "refuses") if k in contains}
         gates[gate] = {**base, **({"kinds": by_kind} if by_kind else {})}
         if isinstance(spec.get("merge"), dict):
             routes[gate] = {"from": spec["merge"]["from"], "into": spec["merge"]["into"]}
@@ -229,8 +250,8 @@ def policy_config(
         "item_id": lock["item_id"]["pattern"],
         "task_id": lock["ids"]["artifact"]["TSK"]["format"],
         "branches": {
-            "integration": names["integration"], "release": names["release"], "feature": names["feature"],
-            "work": b["work"], "task": b["task"], "closeout": b["closeout"],
+            **patterns,
+            "match_order": match_order(patterns, names),
             "accepts": {r: list(s.get("accepts") or []) for r, s in b["roles"].items()},
             "accepts_shortcut": {r: list(s.get("accepts_shortcut") or []) for r, s in b["roles"].items()},
         },
@@ -497,14 +518,13 @@ def open_audit_findings(client: Any, org: str, repo: str) -> list[dict[str, Any]
 
 def finding_facts(client: Any, org: str, repo: str, number: int) -> Any:
     """The merged pull request a policy-audit finding names, as the evaluator's Facts (authors, head, files)."""
-    from launchpad.v3.policy_eval import Facts
+    from launchpad.v3.policy_eval import Facts, commit_facts
     pr = client.rest("GET", f"/repos/{org}/{repo}/pulls/{number}") or {}
     commits = client.rest("GET", f"/repos/{org}/{repo}/pulls/{number}/commits", params={"per_page": 100}) or []
     files = client.rest("GET", f"/repos/{org}/{repo}/pulls/{number}/files", params={"per_page": 100}) or []
     return Facts(number=number, head_sha=pr["head"]["sha"], head_ref=pr["head"]["ref"], base_ref=pr["base"]["ref"],
                  opener=(pr.get("user") or {}).get("login") or "", title=str(pr.get("title") or ""),
-                 commits=[{"sha": c.get("sha"), "author": (c.get("author") or {}).get("login"),
-                           "parents": c.get("parents") or []} for c in commits],
+                 commits=[commit_facts(c) for c in commits],
                  files=[{"filename": x["filename"], "status": x.get("status", "")} for x in files])
 
 
@@ -747,8 +767,16 @@ def pr_needs(lock: dict[str, Any], gov: Any, repo: str, repo_role: str, delivery
         extra = "; up to date with " + names[merge["into"]] if spec.get("up_to_date") == "required" else ""
         audit = "; no open policy-audit finding on the head branch" if merge["from"] in (
             (lock["policy_checks"].get("policy-audit") or {}).get("applies_to") or []) else ""
+        contains = spec.get("contains") or {}
+        if contains.get("branch"):
+            held = names.get(contains["branch"]) or b.get(contains["branch"], contains["branch"])
+            extra += f"; policy-merge-source: it contains the tip of {held}"
+            if contains["branch"] in ((lock["policy_checks"].get("policy-audit") or {}).get("applies_to") or []):
+                audit = f"; no open policy-audit finding on {held}"
+        after = [names.get(r) or b.get(r, r) for r in spec.get("deletes_after_merge") or []]
+        done = f"; after the merge delete {', '.join(after)}" if after else ""
         rows.append(f"{gate} PR ({src} → {names[merge['into']]}), policy-gate: "
-                    f"{_who_signs(lock, gov, delivery_roles, gate)}{extra}{audit}{checks(merge['into'])}")
+                    f"{_who_signs(lock, gov, delivery_roles, gate)}{extra}{audit}{checks(merge['into'])}{done}")
     note = guard_note(lock, delivery_roles)
     if note:
         rows.append(f"every PR: {note}")
@@ -776,6 +804,102 @@ def delivery_next(lock: dict[str, Any], repo_role: str) -> str:
     if meta:
         return f"file an item with the intake form (Issues → New issue), then: {steps}"
     return f"once an item reaches this repo: {steps}"
+
+
+def _first_step(block: dict[str, Any]) -> dict[str, Any]:
+    """The block a loop or parallel starts with (itself for a step, review or gate)."""
+    while block.get("body"):
+        block = block["body"][0]
+    return block
+
+
+def _after_gate(graph: list[Any], gate: str) -> list[tuple[str, dict[str, Any]]] | None:
+    """What a kind graph runs after `gate` passes: [(when, block)], e.g. [('', build-task)] or, for a gate that
+    ends a loop's body, [('next <of>', the loop's first step), ('after the last <of>', what follows the loop)].
+    None when the gate is not on the graph."""
+    def search(blocks: list[Any], outer: list[tuple[str, dict[str, Any]]]) -> list[tuple[str, dict[str, Any]]] | None:
+        for i, b in enumerate(blocks):
+            rest = ([("", _first_step(blocks[i + 1]))] if i + 1 < len(blocks) else outer)
+            if b.get("block") == "gate" and b.get("id") == gate:
+                return rest
+            if b.get("body"):
+                inner = rest
+                if b.get("block") == "loop":
+                    inner = [(f"next {b.get('of', 'round')}", _first_step(b)),
+                             *[(f"after the last {b.get('of', 'round')}" + (f", {w}" if w else ""), x) for w, x in rest]]
+                got = search(b["body"], inner)
+                if got is not None:
+                    return got
+        return None
+    return search(graph, [])
+
+
+def item_steps(lock: dict[str, Any], repo_role: str, names: dict[str, str], trees: dict[str, list[str]]) -> list[str]:
+    """The next delivery step for each item already in this repo, from the gates it has passed (launchpad#160):
+    a gate has passed for an item when the artifacts it signs are on the branch it merges into (`trees`: branch
+    → the file paths at its tip, the integration branch and each feature/{id}). The step is what the item's
+    kind graph runs after the last gate passed (for every kind whose path holds those gates), so an item in
+    build never gets the first skill again. One line per item; [] when no item is in the repo."""
+    from launchpad.v3.governance_check import gate_applies
+    graphs = lock.get("kind_graphs") or {}
+    order = {k: [g for g in kind_gates(lock).get(k, [])] for k in graphs}
+    passed: dict[str, list[str]] = {}
+    for gate, spec in (lock.get("gates") or {}).items():
+        merge = spec.get("merge") if isinstance(spec.get("merge"), dict) else {}
+        if not merge or not gate_applies(str(spec.get("repo_role") or "any"), repo_role):
+            continue
+        into = names.get(merge["into"], "")
+        for art in spec.get("signs") or []:
+            path = str((lock["artifacts"].get(art) or {}).get("path") or "")
+            if "{id}" not in path or path.startswith("{"):
+                continue
+            rx = re.compile("^" + re.sub(r"\\\{[a-z]+\\\}", "[^/]+",
+                                         re.escape(path).replace(re.escape("{id}"), "(?P<id>[^/]+)"))
+                            + ("" if path.endswith("/") else "(?:/.*)?$"))
+            for branch, files in trees.items():
+                want = re.fullmatch(re.escape(into).replace(re.escape("{id}"), "(?P<id>.+)"), branch)
+                if not want:
+                    continue
+                for f in files:
+                    m = rx.match(f)
+                    if m and want.groupdict().get("id", m["id"]) == m["id"]:
+                        passed.setdefault(m["id"], [])
+                        if gate not in passed[m["id"]]:
+                            passed[m["id"]].append(gate)
+    lines = []
+    for item, gates in sorted(passed.items()):
+        steps: dict[str, list[str]] = {}
+        for kind, graph in graphs.items():
+            if not all(g in order[kind] for g in gates):
+                continue
+            last = max(gates, key=order[kind].index)
+            after = _after_gate(graph, last)
+            if after is None:
+                continue
+            text = ", or ".join(_describe(lock, repo_role, b, item) + (f" ({when})" if when else "")
+                                for when, b in after) or "nothing more in this repo"
+            steps.setdefault(text, []).append(kind)
+        if not steps:
+            continue
+        signed = ", ".join(gates)
+        if len(steps) == 1:
+            lines.append(f"{item} ({signed} passed): {next(iter(steps))}")
+        else:
+            lines.append(f"{item} ({signed} passed): " + "; ".join(f"{t} [{', '.join(k)}]" for t, k in steps.items()))
+    return lines
+
+
+def _describe(lock: dict[str, Any], repo_role: str, block: dict[str, Any], item: str) -> str:
+    """A graph block as the command that runs it, naming the repo role where it runs when that is not this one."""
+    if block.get("block") == "gate":
+        skill = ((lock.get("nodes") or {}).get(block["id"]) or {}).get("skill")
+        return f"/{skill} {block['id']} {item}" if skill else f"the {block['id']} gate"
+    if block.get("block") == "stop":
+        return "done"
+    made = {(lock["artifacts"].get(a) or {}).get("role") for a in block.get("produces") or []} - {None, "any"}
+    where = next(iter(made)) if len(made) == 1 else ""
+    there = f" (in each {where} repo)" if where and where != repo_role and not (where == "service" and repo_role != "meta") else ""
+    return f"/{block.get('skill')} {item}{there}"
 
 
 def harness_pr_approval(lock: dict[str, Any], gov: Any, delivery_roles: dict[str, str], paths: list[str]) -> str:

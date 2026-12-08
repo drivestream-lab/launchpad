@@ -114,14 +114,17 @@ approval counts:
 
 | Check | Passes when |
 |---|---|
+| `policy-branch-name` | the head branch is a branch kind the base accepts (into `develop`: a work branch `{kind}/{id}` or the integrate branch `{kind}/{id}-integrate`) |
+| `policy-merge-source` | the head's branch kind may merge into the base; an integrate branch also contains the tip of `feature/{id}` (read through the compare API), else it fails with `merge feature/{id} into <head>, push, and re-run` |
 | `policy-review` | a task pull request meets its repo's `task_gate` level |
-| `policy-gate` | a gate that signs artifacts (prd, spec, wave, integrate) has a valid attestation (`/sign-gate`): right gate and item, the current head, a decider `autonomy` allows, not an author, unedited, and digests that match the files at the head (read through the API); a gate that signs nothing (harness, closure, release) also passes on a decider-team approval; and no audit finding is open. A work branch that could lead to two gates (prd or closure on meta, spec or closure on a service repo, and a `/sign-gate --repair` pull request from that branch) is judged as the gate whose signed files it changes, else the gate its title (`<gate>: <id>`, `repair: <gate> <id>`) or attestation names, else the gate whose papers it drops; otherwise it fails and says how to title it, never falling back to a gate that signs nothing |
+| `policy-gate` | a gate that signs artifacts (prd, spec, wave, integrate) has a valid attestation (`/sign-gate`): right gate and item, the current head, a decider `autonomy` allows, not an author, unedited, and digests that match the files at the head (read through the API); a gate that signs nothing (harness, closure, release) also passes on a decider-team approval; and no audit finding is open (for an integrate pull request: on the `feature/{id}` it contains). A work branch that could lead to two gates (prd or closure on meta, spec or closure on a service repo, and a `/sign-gate --repair` pull request from that branch) is judged as the gate whose signed files it changes, else the gate its title (`<gate>: <id>`, `repair: <gate> <id>`) or attestation names, else the gate whose papers it drops; otherwise it fails and says how to title it, never falling back to a gate that signs nothing |
 | `policy-audit` | pushes to governed branches carry provenance; a finding opens an issue with its NEXT |
 
 `apply-rulesets` writes one ruleset per contract branch role (integration,
 feature, release): merge commits only, no native approvals, the role's policy
 checks pinned to GitHub Actions (so a status someone posts by hand never
-satisfies them), plus the repo's own `required_checks`. Bypass is empty unless
+satisfies them), plus the repo's own `required_checks` (by default the seeded
+`ci` job). Bypass is empty unless
 governance declares a `bypass:` list; launchpad writes that list on every run
 and never drops it.
 

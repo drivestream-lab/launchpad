@@ -155,8 +155,10 @@ def test_landing_changes_is_a_pull_request_into_integration(tmp_path) -> None:
     lock = load_lock()
     cmd = pr_command(tmp_path, ["prayog-skills", "AGENTS.md"], lock=lock, integration="develop", item="PIN-7fdf7d0")
     branch = re.search(r"git switch -c (\S+)", cmd).group(1)
-    cfg = {"branches": {"integration": "develop", "release": "main", "feature": lock["branches"]["feature"],
-                        **{k: lock["branches"][k] for k in ("work", "task", "closeout")}},
+    from launchpad.v3.policies import branch_names, branch_patterns, match_order
+    patterns = branch_patterns(lock, {})
+    cfg = {"branches": {**patterns, "match_order": match_order(patterns, branch_names(lock, {})),
+                        "accepts": {r: s.get("accepts") or [] for r, s in lock["branches"]["roles"].items()}},
            "item_id": lock["item_id"]["pattern"], "task_id": lock["ids"]["artifact"]["TSK"]["format"],
            "kinds": lock["kinds"]}
     assert (classify(branch, cfg) or {}).get("type") == "work", branch
