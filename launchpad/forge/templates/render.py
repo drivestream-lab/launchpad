@@ -94,8 +94,10 @@ def forge_plan(
     provider: str,
     context: dict[str, str],
     lock: dict[str, Any] | None,
+    formats: dict[str, str] | None = None,
 ) -> list[ForgeFile]:
-    """Every forge file (kit templates + the contract's issue forms) with its state.
+    """Every forge file (kit templates + the contract's issue forms) with its state. formats: governance
+    item_ids (an issue form asks for the id only when triage cannot propose it).
 
     The one staleness check: the apply-forge-templates dry run, its apply and
     `status` all read this, so they cannot disagree."""
@@ -107,7 +109,8 @@ def forge_plan(
         if src.is_file():
             wanted.append((entry.dest_rel, entry.kit_name, render_template(src.read_text(encoding="utf-8"), context)))
     if lock is not None:
-        wanted += [(rel, "contract kinds", content) for rel, content in issue_forms(lock, is_meta=is_meta).items()]
+        wanted += [(rel, "contract kinds", content)
+                   for rel, content in issue_forms(lock, is_meta=is_meta, formats=formats).items()]
     plan: list[ForgeFile] = []
     for rel, source, content in wanted:
         dest = repo_path / rel

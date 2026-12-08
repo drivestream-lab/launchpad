@@ -443,7 +443,8 @@ def _forge_state(repo_path: Path, *, is_meta: bool, gov: Any, prog: Any, provide
         lock = load_lock(repo_path / "prayog-skills")
     except ContractError:
         lock = None
-    plan = forge_plan(repo_path, is_meta=is_meta, provider=provider, context=build_render_context(gov, prog), lock=lock)
+    plan = forge_plan(repo_path, is_meta=is_meta, provider=provider, context=build_render_context(gov, prog), lock=lock,
+                      formats=gov.settings.get("item_ids") or None)
     return [f.rel for f in plan if f.state == "missing"], [f.rel for f in plan if f.state == "stale"]
 
 
@@ -829,7 +830,8 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
     from launchpad.v3.policies import (actions_event_policies, audit_finding_rows, branch_names, decider_drift, default_branch_problems,
                                        drift, event_policy_problems, generated_files, list_event_policies,
                                        held_rows, independence_warning, open_audit_findings, open_pr_policy_rows,
-                                       policy_config, pr_needs, team_members, unlisted_bots)
+                                       policy_config, pr_needs, stale_feature_rows, team_members,
+                                       unlisted_bots)
     from launchpad.v3.reviewers import ReviewersError, render_reviewers
     from launchpad.v3.ruleset import RULESET_NAME, BypassError, github_rulesets, resolve_bypass, ruleset_drift
 
@@ -926,6 +928,9 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
                 print(f"  [→] {row}")
             for row in held_rows(client, org, repo, config["hold_label"]):
                 print(f"  [‖] {row}")
+            names = branch_names(lock, gov.policy)
+            for row in stale_feature_rows(client, org, repo, names["integration"], names["feature"], sorted(files)):
+                print(f"  [!] {row}")
             gov_file = f"governance-{org}.yaml"
             for login, acts in unlisted_bots(client, org, repo, list(gov.agent_logins),
                                              lock["policy_json"]["shape"]["verified_label"]).items():

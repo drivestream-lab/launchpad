@@ -178,11 +178,45 @@ def next_item_id(repo_path: Path, lock: dict[str, Any], gov: Any, repo: str, cli
                           number=number)
 
 
+def _ok(repo_path: Path, *args: str) -> bool:
+    return subprocess.run(["git", *args], cwd=repo_path, capture_output=True, text=True).returncode == 0
+
+
+RESERVED = "launchpad-reserved"  # git config branch.<name>.launchpad-reserved: a branch pr_command reserved
+
+
+def reserved_branch(repo_path: Path, lock: dict[str, Any]) -> str:
+    """A work branch pr_command reserved in this clone for the next change and nobody has used yet: marked
+    reserved, never pushed (no upstream, no origin/<branch>) and without commits of its own (an ancestor of
+    HEAD). '' when there is none."""
+    prefix = str(lock["branches"]["work"]).replace("{kind}", launchpad_kind(lock)).split("{id}", 1)[0]
+    for name in _git(repo_path, "for-each-ref", "--format=%(refname:short)", f"refs/heads/{prefix}").split():
+        if (_git(repo_path, "config", f"branch.{name}.{RESERVED}").strip() == "true"
+                and not _git(repo_path, "config", f"branch.{name}.remote").strip()
+                and not _ok(repo_path, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{name}")
+                and _ok(repo_path, "merge-base", "--is-ancestor", name, "HEAD")):
+            return name
+    return ""
+
+
 def pr_command(repo_path: Path, paths: list[str], *, lock: dict[str, Any], gov: Any, repo: str, integration: str,
-               message: str = "harness: sync launchpad changes") -> str:
-    """A pasteable command: work branch → add the paths → commit → push → PR into the integration branch."""
-    branch = work_branch(lock, launchpad_kind(lock), next_item_id(repo_path, lock, gov, repo))
+               message: str = "harness: sync launchpad changes", reserve: bool = False) -> str:
+    """A pasteable command: work branch → add the paths → commit → push → PR into the integration branch.
+
+    With reserve (a command that wrote the changes: apply-harness, apply-forge-templates --apply), the work
+    branch is created locally at HEAD before the command is printed, so the id is taken at once: another
+    repo's apply-harness counts it (programme_names reads the clones beside this one) even before anyone runs
+    the printed command and pushes. A reserved branch that is still unpushed and has no commits of its own
+    is reused (`git switch -C` restarts it from HEAD), so a re-run never takes a second id."""
+    branch = reserved_branch(repo_path, lock)
+    if not branch:
+        branch = work_branch(lock, launchpad_kind(lock), next_item_id(repo_path, lock, gov, repo))
+        if reserve and _ok(repo_path, "branch", branch, "HEAD"):
+            _ok(repo_path, "config", f"branch.{branch}.{RESERVED}", "true")
+    # -C: the reserved branch has nothing of its own, so it starts again from HEAD with the changes
+    exists = _ok(repo_path, "rev-parse", "--verify", "-q", f"refs/heads/{branch}")
+    switch = "git switch -C" if exists else "git switch -c"
     shown = " ".join(paths)
     from launchpad.ui import shorten_path
-    return (f'cd {shorten_path(repo_path)} && git switch -c {branch} && git add {shown} && git commit -m "{message}" '
+    return (f'cd {shorten_path(repo_path)} && {switch} {branch} && git add {shown} && git commit -m "{message}" '
             f"&& git push -u origin {branch} && gh pr create --base {integration} --fill")

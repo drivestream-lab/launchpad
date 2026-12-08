@@ -1240,7 +1240,7 @@ def _run_apply_harness(
                                   "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
             pin = f" (prayog-skills pin {tip})" if "prayog-skills" in changed and tip else ""
             next_steps.insert(0, pr_command(repo_path, changed, lock=lock, gov=gov, repo=target, integration=integration,
-                                            message=f"harness: sync harness and delivery workflows{pin}"))
+                                            message=f"harness: sync harness and delivery workflows{pin}", reserve=True))
             from launchpad.v3.policies import harness_pr_approval
             approval = harness_pr_approval(lock, gov, h.delivery_roles, changed)
             if approval:

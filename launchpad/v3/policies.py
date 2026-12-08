@@ -692,6 +692,42 @@ def open_pr_policy_rows(client: Any, org: str, repo: str, contexts: list[str], l
     return rows
 
 
+def stale_feature_rows(client: Any, org: str, repo: str, integration: str, feature: str,
+                       paths: list[str]) -> list[str]:
+    """One row per open feature branch whose generated policy files differ from the integration branch's.
+    pull_request_target runs the base branch's files, so a task pull request into a feature branch cut before
+    the last harness update keeps the old evaluator and branch checks until the feature branch takes them in."""
+    prefix = feature.split("{", 1)[0]
+    if not prefix or prefix == feature:
+        return []
+    refs = client.rest("GET", f"/repos/{org}/{repo}/git/matching-refs/heads/{prefix}") or []
+    branches = [str(r.get("ref") or "").removeprefix("refs/heads/") for r in refs]
+    if not branches:
+        return []
+    dirs = sorted({p.rsplit("/", 1)[0] for p in paths})
+
+    def blobs(ref: str) -> dict[str, str]:
+        out: dict[str, str] = {}
+        for d in dirs:
+            try:
+                listed = client.rest("GET", f"/repos/{org}/{repo}/contents/{d}", params={"ref": ref}) or []
+            except Exception:  # noqa: BLE001 — the folder is not on that branch
+                continue
+            out.update({e.get("path"): e.get("sha") for e in listed if isinstance(e, dict)})
+        return out
+
+    want, *have = parallel(blobs, [integration, *branches])
+    rows = []
+    for branch, got in zip(branches, have):
+        old = [p for p in paths if p in want and got.get(p) != want[p]]
+        if old:
+            rows.append(f"{branch} runs older policy files than {integration} ({', '.join(old[:3])}"
+                        f"{' …' if len(old) > 3 else ''}): its task pull requests keep the old checks — have the agent "
+                        f"merge origin/{integration} into the next task branch for {branch} and land that pull request "
+                        f"(the .github/ change needs a decider approval), or let it catch up when the item integrates")
+    return rows
+
+
 def held_rows(client: Any, org: str, repo: str, label: str, limit: int = 10) -> list[str]:
     """One row per open issue or pull request in the repo that carries the hold label (an item ticket or a pull
     request): who added it, and that policy-review and policy-gate fail on its pull requests until it goes."""
@@ -724,7 +760,8 @@ def independence_warning(config: dict[str, Any], flag: str) -> str:
     who = pool[0] if pool else "nobody"
     return (f"only {who} may verify task pull requests: once {'they commit' if pool else 'anyone commits'} to a task "
             f"(a conflict fix, a fixup), nobody independent is left to verify it — add a verifier to {team} and run "
-            f"launchpad apply-harness {flag} --apply, or have the agent redo such a change in a new PR")
+            f"launchpad apply-harness {flag} --apply, or have the agent redo such a change in a new PR (close the old one "
+            f"and delete its branch first)")
 
 
 def ensure_event_policies(client: Any, org: str, repo: str, lock: dict[str, Any]) -> list[str]:

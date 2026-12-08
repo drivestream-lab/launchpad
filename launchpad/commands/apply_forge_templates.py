@@ -40,6 +40,7 @@ def _apply_forge_templates_to_repo(
     context: dict[str, str],
     apply: bool,
     force: bool,
+    formats: dict[str, str] | None = None,
 ) -> tuple[int, list[str]]:
     """Write the forge files; returns (exit code, the stale files left as they are without --force)."""
     from launchpad.v3.contract import ContractError, load_lock
@@ -57,7 +58,8 @@ def _apply_forge_templates_to_repo(
         return 1, []
 
     kept_stale: list[str] = []
-    for item in forge_plan(repo_path, is_meta=is_meta, provider=provider, context=context, lock=lock):
+    for item in forge_plan(repo_path, is_meta=is_meta, provider=provider, context=context, lock=lock,
+                           formats=formats):
         if item.state == "current":
             print(f"  –  unchanged  {item.rel}")
             continue
@@ -151,6 +153,7 @@ def run_apply_forge_templates(
         context=context,
         apply=apply,
         force=force,
+        formats=gov.settings.get("item_ids") or None,
     )
 
     client_id = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
@@ -172,7 +175,7 @@ def run_apply_forge_templates(
             lock = load_lock(repo_path / "prayog-skills")
             integration = branch_names(lock, gov.policy).get("integration", "develop")
             steps.insert(0, pr_command(repo_path, changed, lock=lock, gov=gov, repo=target, integration=integration,
-                                       message="harness: forge templates"))
+                                       message="harness: forge templates", reserve=True))
             harness_path = _find_config(cdir, "harness-*.yaml")
             if harness_path is not None:
                 from launchpad.schema.harness import load_harness

@@ -20,6 +20,20 @@ def test_one_form_per_kind_with_its_label() -> None:
     assert [o["label"] for o in opts] == LOCK["attributes"]
 
 
+def test_a_form_asks_for_the_id_only_when_triage_cannot_propose_it() -> None:
+    """LK6: bug/chore ids carry the intake issue's number and the others the next free number, so the person
+    filing cannot know the id: the form leaves it out and says triage proposes it."""
+    forms = issue_forms(LOCK, is_meta=False)
+    for kind in ("bug", "chore", "initiative", "spike"):
+        form = yaml.safe_load(forms[f".github/ISSUE_TEMPLATE/{kind}.yml"])
+        assert "work_item" not in [b["id"] for b in form["body"]], kind
+        assert "triage proposes its id" in form["description"]
+    fixed = yaml.safe_load(issue_forms(LOCK, is_meta=False, formats={"spike": "SPK-{prog}"})[
+        ".github/ISSUE_TEMPLATE/spike.yml"])
+    field = next(b for b in fixed["body"] if b["id"] == "work_item")
+    assert field["validations"]["required"] is True  # no number triage could fill: the person names it
+
+
 class FakeProjects:
     def __init__(self, options: list[str]) -> None:
         self.options, self.calls = options, []
