@@ -77,6 +77,12 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
             "",  # verifiers: none
             "",  # verify independent: true
             "",  # keep the contract's kind flows
+            "no",  # item id formats: change them, one per contract format
+            "", "",  # initiative, enhancement: keep
+            "BUG-{repo}-{id}", "FIX-{repo}-{issue}",  # bug (an unknown placeholder first)
+            "", "", "",  # chore, incident-fix, '*': keep
+            "dp", "",  # programme code (a lowercase code first), then the recommendation from demo-prog
+            "",  # the meta repo's code: the recommendation
             "team:nosuch", "org-admin",  # bypass (an undeclared team first)
             "",  # decider source: generated
             "docs/runbooks/ @demo-prog-release advisory",  # extra REVIEWERS line
@@ -115,6 +121,10 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
     assert "task_gate" not in meta  # a meta repo has no task PRs; the answer goes into the app repo example
     raw = (cfg / "governance-demo-org.yaml").read_text()
     assert "#   task_gate: code-owner" in raw and "#   wave_signoff: label" in raw
+    assert gov["item_ids"]["bug"] == "FIX-{repo}-{issue}" and gov["item_ids"]["initiative"] == "INIT-{prog}-{nnn}"
+    assert "names {id}, which is not a placeholder" in text and "write capitals and digits" in text
+    assert gov["programme_code"] == "DP" and meta["code"] == "META"
+    assert "#   code: API" in raw  # the Day-N example repo carries its code
     assert gov["project_board"]["name"] == "demo_prog"
     assert "require_pr_reviews" not in gov["policy"]
     loaded = load_governance(cfg / "governance-demo-org.yaml")
@@ -140,7 +150,7 @@ def test_a_stable_interview_refuses_an_rc_and_names_the_fix(tmp_path, monkeypatc
     answers = iter(["demo", "", "demo-org", str(tmp_path / "ws"),
                     "",  # channel: accept stable (this build carries a stable release)
                     "v9.9.9-rc.1", "",  # an rc is refused; then accept the stable default
-                    "", "", "", "", "", "ana", "raj", "raj", "raj", *[""] * 17])
+                    "", "", "", "", "", "ana", "raj", "raj", "raj", *[""] * 20])
     out = StringIO()
     monkeypatch.setattr("launchpad.onboarding.interview.CLIENTS_FILE", tmp_path / "clients.yaml")
     monkeypatch.setattr("launchpad.onboarding.interview.CONFIG_DIR", tmp_path)
@@ -163,7 +173,7 @@ def test_the_interview_asks_sign_per_gate(tmp_path, monkeypatch) -> None:
                     "", "", "", "", "", "",  # task gate, wave sign-off, required checks (3)
                     "bot:machine-user:m1",  # agents
                     "no", *per_gate, "", "", "",  # sign per gate, then review, verify, accept
-                    *[""] * 6])
+                    *[""] * 9])
     out = StringIO()
     monkeypatch.setattr("launchpad.onboarding.interview.CLIENTS_FILE", tmp_path / "clients.yaml")
     monkeypatch.setattr("launchpad.onboarding.interview.CONFIG_DIR", tmp_path)

@@ -78,11 +78,13 @@ teams:
 
 repos:
   shop-meta:
+    code: META              # The repo's short code: {repo} in the item id formats
     stack: meta-pm          # Required. Must be a key in stack_profiles.
     role: meta              # A contract repo role (repo_roles)
     teams: [shop-eng]       # Required. At least one team from teams[].
     visibility: public      # "private" | "public" | "internal"
   shop-api:
+    code: API
     stack: python-backend
     role: service
     teams: [shop-eng]
@@ -96,6 +98,9 @@ repos:
       - "src/payments/ @shop-qa blocking"
 
 # Programme-wide governance the contract declares
+programme_code: SHOP        # {prog} in the item id formats
+item_ids:                   # per kind over the contract's item_id.formats
+  spike: SPK-{repo}-{issue}
 agents:
   - {login: shop-agent[bot], type: app, model: <model id>}
 autonomy:
@@ -148,6 +153,7 @@ recommendation, and writes each answer, even one equal to the default.
 | `task_gate` | `task_gates.levels`: open, verified, reviewed, code-owner | reviewed | What a task PR into the feature branch needs (cumulative: verified = `task/verified` after the last push; reviewed = verified + an approval by a non-author person or an allowed agent; code-owner = verified + code-owner approval of every touched path). Enforced by the generated `policy-review` check. A meta repo has no task PRs. |
 | `wave_signoff` | `wave_signoff.options`: none, label, gate | none | How a wave's closeout PR (`{kind}/{id}-W{wave}` into feature) merges: none = required checks only; label = `wave/accepted` on the wave ticket; gate = the wave gate signs it. Never task rules. |
 | `required_checks` | `{branch-role: [check-name]}`, roles from `branches.roles` | the seeded `ci.yml` jobs (`ci`) on every role its pull requests run on | The programme's own CI checks that rulesets require on top of the contract's policy checks. Unset, the `ci` job launchpad seeds is required on integration, feature and release; set it to the checks your CI posts, or `{}` to require none. |
+| `code` | a code matching `item_id.code_pattern` (`^[A-Z][A-Z0-9]{1,9}$`) | none | The repo's short code, `{repo}` in the item id formats (the repo that holds the intake issue). Required on every repo once an effective format names `{repo}` (the default bug, chore and incident-fix formats do); codes are unique in the programme. The interview recommends one from the repo name without the programme prefix (`shop-api` → API). |
 | `reviewers_extra` | REVIEWERS lines `path @owner blocking\|advisory` | [] | launchpad mechanics. Rendered after the contract's lines under a `# programme` marker; an owner that names a declared team becomes `@org/team`. A path the contract already owns is refused (the contract's line wins). No catch-all blocking. |
 
 ### Programme
@@ -156,10 +162,12 @@ recommendation, and writes each answer, even one equal to the default.
 |---|---|---|---|
 | `agents` | `[{login, type, model}]`, type from `agents.types` (app, machine-user) | [] | The agent identities. Unlisted logins count as people (`agents.unlisted`); each policy status names who acted as human or agent, and `status` warns about a bot that acted in a recent pull request without being listed. Agents never hold admin or bypass (`agents.forbidden_rights`); `status` checks both and that each identity exists. |
 | `autonomy` | `{sign: {<gate>\|'*': {<kind>\|'*': human\|agent}}, review\|verify\|accept: {<kind>\|'*': human\|agent}}` | `autonomy.default`: sign human, review agent, verify human, accept human | Who may do each act. human = only a person of the owning team; agent = a listed agent may also act. The most specific rule wins (gate, then kind, before `*`); unset acts fall back to the contract default. **With the default `verify: human` and `task_gate: reviewed`, every task PR waits for a person's `task/verified`;** an agent-only programme sets `verify: {'*': agent}`. The policy checks apply it: an agent's approval or attestation signs a gate (or a `.github/` change) only where `sign` for that gate and kind is agent; otherwise the status says why, e.g. `prd: needs a human signer; <login> is an agent`. The interview always asks this (`governance.autonomy.interview: ask`), `sign` for every gate or per gate. |
+| `item_ids` | `{<kind>\|'*': format}`; placeholders from `item_id.placeholders`: `{prog}`, `{repo}`, `{issue}`, `{nnn}` (3 or more n), `{KIND}` | `item_id.formats`: initiative `INIT-{prog}-{nnn}`, enhancement `ENH-{prog}-{nnn}`, bug `BUG-{repo}-{issue}`, chore `CHR-{repo}-{issue}`, incident-fix `INC-{repo}-{issue}`, `'*'` `{KIND}-{prog}-{nnn}` | The item id format per kind, merged key by key over the contract's formats (a kind without one takes `'*'`). Each format, rendered with sample values, must be an item id (`item_id.pattern`, `max_length`). launchpad writes the effective formats with the codes into `policy.json`; `policy-branch-name` refuses a work, task, closeout or integrate branch whose id does not match its kind's format (kind from the branch prefix), naming the format and a renamed branch. |
+| `programme_code` | a code matching `item_id.code_pattern` | none | `{prog}` in the item id formats. Required once an effective format names `{prog}` (the defaults do). The interview recommends the programme's initials (`shop-search` → SS). |
 | `verifiers` | a team from `teams:`, or none | none | A team that verifies task PRs. |
 | `verify_independent` | true, false | true | The verifier is never an author of the task. |
 | `kind_flows` | `{kind: {flow, integrate_decider}}` | `kind_flows` | Override the flow (feature, shortcut, shortcut-if-single-task) or the integrate decider per building kind. Kinds that build nothing (flow none) cannot be overridden; the integrate gate always stays. |
-| `bypass` | `[{actor, type: team\|repository-role\|integration\|org-admin, mode: always\|pull-request}]` (types and modes from the contract's shape) | [] | Declared ruleset bypass actors that `apply-rulesets` resolves to actor ids, writes on every run and never drops. A team must be declared; org-admin takes no actor; an agent identity is refused. GitHub repo rulesets take no single user, so a user entry is refused with the fix (use a team). Launchpad's own pin move needs none: it goes through the `harness` gate as `harness/PIN-<sha>`. |
+| `bypass` | `[{actor, type: team\|repository-role\|integration\|org-admin, mode: always\|pull-request}]` (types and modes from the contract's shape) | [] | Declared ruleset bypass actors that `apply-rulesets` resolves to actor ids, writes on every run and never drops. A team must be declared; org-admin takes no actor; an agent identity is refused. GitHub repo rulesets take no single user, so a user entry is refused with the fix (use a team). Launchpad's own pin move needs none: it goes through the `harness` gate as a work branch `harness/<id>`, the id the next free one of the harness kind's id format (e.g. `harness/HARNESS-SHOP-004`). |
 | `repo_visibility` | — (`preflight: launchpad`) | required | Not a setting: launchpad checks the requirement (public-repo-or-paid-plan) in `init-client`, `apply-rulesets` and `status`. |
 | `decider_source` | `{type: generated}` or `{type: app-token, secret: <NAME>}` | generated | launchpad mechanics. How the generated policy checks know decider team members: a list launchpad writes into `.github/prayog/policy.json` (drift-checked by `status`), or a GitHub App token kept in a repo secret. |
 
@@ -169,7 +177,7 @@ recommendation, and writes each answer, even one equal to the default.
 - Teams are visible (`teams.visibility` in the lock): `privacy: secret` is refused, and `status` flags a secret team on GitHub with the `gh api` fix.
 - `init-client`, `apply-rulesets` and `status` refuse a private repo in an org on GitHub Free: rulesets are not enforced there, so every gate would be advisory. Fix: `visibility: public`, or upgrade the org.
 - `policy` names the branches of the contract's standing roles: `integration_branch` (default `develop`) and `release_branch` (default `main`). The integration branch is each repo's GitHub default branch (GitHub loads the policy workflows from it); `init-client`, `apply-harness` and `apply-rulesets` set it, and `status` flags a different one.
-- `status` shows each repo's task-gate level and what a task PR needs, its wave sign-off and required checks, the flow per kind, autonomy, agents, verifiers, bypass and the decider source.
+- `status` shows each repo's task-gate level and what a task PR needs, its wave sign-off and required checks, the flow per kind, the item id formats with the programme and repo codes, autonomy, agents, verifiers, bypass and the decider source.
 
 ---
 

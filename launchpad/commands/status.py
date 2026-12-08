@@ -784,8 +784,8 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
         checkout = _git_out(repo_path / "prayog-skills", "rev-parse", "HEAD")
         tips = _declared_tips(h)
         if checkout and checkout in tips:  # apply-harness moved the pin; it is not committed yet
-            fix = pr_command(repo_path, ["prayog-skills"] + paths, lock=lock, integration=integration,
-                             item=f"PIN-{checkout[:7]}", message="harness: move the prayog-skills pin")
+            fix = pr_command(repo_path, ["prayog-skills"] + paths, lock=lock, gov=gov, repo=repo,
+                             integration=integration, message=f"harness: move the prayog-skills pin to {checkout[:7]}")
             from launchpad.v3.policies import harness_pr_approval
             approval = harness_pr_approval(lock, gov, roles, ["prayog-skills"] + paths)
             problems.append((f"the prayog-skills pin moved to {checkout[:7]} and is not committed — land it "
@@ -802,7 +802,7 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
         paths = []
     if paths:
         shown = " ".join(paths[:6]) + (" …" if len(paths) > 6 else "")
-        fix = pr_command(repo_path, paths, lock=lock, integration=integration)
+        fix = pr_command(repo_path, paths, lock=lock, gov=gov, repo=repo, integration=integration)
         problems.append((f"uncommitted changes in the clone: {shown} — land them through a pull request "
                          f"({integration} takes pull requests only): {fix}", fix))
     ahead = subprocess.run(["git", "rev-list", "--count", "@{u}..HEAD"], cwd=repo_path, capture_output=True, text=True)

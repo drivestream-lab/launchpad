@@ -60,7 +60,7 @@ def _write_policy_files(repo: Path, role: str) -> None:
     from launchpad.v3.policies import generated_files, policy_config
 
     lock = load_lock()
-    gov = GovernanceSchema({"org": "drivestream-lab", "stack_profiles": {"python-backend": "p"},
+    gov = GovernanceSchema({"org": "drivestream-lab", "programme_code": "DL", "stack_profiles": {"python-backend": "p"},
                             "teams": [{"name": "v3live-owners", "members": ["owner"]}]}, lock=lock)
     text = render_reviewers(lock, role, org="drivestream-lab", delivery_roles=SEED_ROLES)
     cfg = policy_config(lock, gov, repo.name, repo_role=role, delivery_roles=SEED_ROLES, reviewers_text=text,

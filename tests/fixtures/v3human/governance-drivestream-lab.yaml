@@ -17,12 +17,14 @@ teams:
 
 repos:
   v3human-meta:
+    code: META
     stack: meta-pm
     role: meta
     teams: [platform-engineer]
     visibility: public
     description: v3 human-pin meta
   v3human-svc:
+    code: SVC
     stack: python-backend
     role: service
     teams: [platform-engineer]
@@ -39,6 +41,8 @@ autonomy:
   verify: {'*': human}
   accept: {'*': human}
 verify_independent: true
+
+programme_code: VH  # {prog} in the item id formats (item_ids)
 
 policy:
   release_branch: main

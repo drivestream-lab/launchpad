@@ -169,7 +169,7 @@ def main() -> int:
                 },
                 known_teams={"v3live-owners"},
             )
-            gov = GovernanceSchema({"org": "drivestream-lab", "stack_profiles": {profile: "p"},
+            gov = GovernanceSchema({"org": "drivestream-lab", "programme_code": "DL", "stack_profiles": {profile: "p"},
                                     "teams": [{"name": "v3live-owners", "members": ["owner"]}]})
             roles = {d: "v3live-owners" for d in load_lock()["deciders"]}
             cfg = policy_config(load_lock(), gov, repo.name, repo_role=role, delivery_roles=roles,

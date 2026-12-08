@@ -1237,12 +1237,12 @@ def _run_apply_harness(
             from launchpad.v3.policies import branch_names
             from launchpad.v3.pr_hint import pr_command
             lock = load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL)
-            integration = branch_names(lock, (gov.policy if gov else None)).get("integration", "develop")
+            integration = branch_names(lock, gov.policy).get("integration", "develop")
             tip = subprocess.run(["git", "-C", str(repo_path / PRAYOG_SKILLS_SUBMODULE_REL), "rev-parse",
                                   "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
-            item = f"PIN-{tip}" if "prayog-skills" in changed and tip else None
-            next_steps.insert(0, pr_command(repo_path, changed, lock=lock, integration=integration,
-                                            item=item, message="harness: sync harness and delivery workflows"))
+            pin = f" (prayog-skills pin {tip})" if "prayog-skills" in changed and tip else ""
+            next_steps.insert(0, pr_command(repo_path, changed, lock=lock, gov=gov, repo=target, integration=integration,
+                                            message=f"harness: sync harness and delivery workflows{pin}"))
             from launchpad.v3.policies import harness_pr_approval
             approval = harness_pr_approval(lock, gov, h.delivery_roles, changed)
             if approval:

@@ -55,6 +55,7 @@ teams:
 repos:
   # ─── Day 1: meta repo (required) ─────────────────────────────────────────
   example-meta:
+    code: META                      # the repo's short code ({repo} in item ids)
     stack: meta-pm                  # must be a key in stack_profiles
     teams: [platform-devs, pm-team] # must reference entries in teams[] above
     visibility: public
@@ -62,6 +63,7 @@ repos:
 
   # ─── Day N: add app repos (uncomment when ready) ──────────────────────────
   # example-api:
+  #   code: API                     # the repo's short code ({repo} in item ids)
   #   stack: python-backend
   #   teams: [platform-devs, backend-devs]
   #   visibility: public
@@ -102,6 +104,8 @@ repos:
   #   teams: [mobile-devs]
   #   visibility: public
   #   description: iOS Swift app
+
+programme_code: EX  # {prog} in the item id formats (item_ids)
 
 policy:
   release_branch: main

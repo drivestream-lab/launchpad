@@ -152,19 +152,24 @@ def test_landing_changes_is_a_pull_request_into_integration(tmp_path) -> None:
     from launchpad.v3.policy_eval import classify
     from launchpad.v3.pr_hint import pr_command
 
+    import sys
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_v3_policies import _config, _gov
+
+    from launchpad.v3.policy_eval import branch_name_verdict
+
     lock = load_lock()
-    cmd = pr_command(tmp_path, ["prayog-skills", "AGENTS.md"], lock=lock, integration="develop", item="PIN-7fdf7d0")
+    gov = _gov()
+    cmd = pr_command(tmp_path, ["prayog-skills", "AGENTS.md"], lock=lock, gov=gov, repo="shop-api",
+                     integration="develop")
     branch = re.search(r"git switch -c (\S+)", cmd).group(1)
-    from launchpad.v3.policies import branch_names, branch_patterns, match_order
-    patterns = branch_patterns(lock, {})
-    cfg = {"branches": {**patterns, "match_order": match_order(patterns, branch_names(lock, {})),
-                        "accepts": {r: s.get("accepts") or [] for r, s in lock["branches"]["roles"].items()}},
-           "item_id": lock["item_id"]["pattern"], "task_id": lock["ids"]["artifact"]["TSK"]["format"],
-           "kinds": lock["kinds"]}
+    cfg = _config(gov)
     assert (classify(branch, cfg) or {}).get("type") == "work", branch
+    assert branch_name_verdict(branch, "develop", cfg)[0], branch  # the id matches the kind's id format
     assert "git add prayog-skills AGENTS.md" in cmd and "--base develop" in cmd and "<" not in cmd
     assert "git push -u origin " + branch in cmd
-    assert branch == "harness/PIN-7fdf7d0"  # launchpad#140: the contract's harness kind, not chore
+    # the contract's harness kind (launchpad#140), the id from its id format (item_ids '*')
+    assert branch == "harness/HARNESS-SHOP-001"
 
 
 def test_every_printed_command_names_the_client(monkeypatch, capsys) -> None:
@@ -314,7 +319,7 @@ def test_a_governance_refusal_names_the_fix_and_status_stops_on_it(tmp_path, cap
     (cfg / "programme.yaml").write_text("programme: Shop\norg: acme\n", encoding="utf-8")
     (cfg / "governance-acme.yaml").write_text(
         "org: acme\nstack_profiles: {p: p}\nteams: [{name: t}]\n"
-        "repos: {shop-api: {stack: p, teams: [t], task_gate: strict}}\n", encoding="utf-8")
+        "programme_code: SHOP\nrepos: {shop-api: {stack: p, teams: [t], code: API, task_gate: strict}}\n", encoding="utf-8")
     assert run_status(repo_name="shop-api", config_dir=cfg, workspace=tmp_path) == 1
     out = capsys.readouterr()
     assert "task_gate='strict' is invalid" in out.err and "Fix: use one of: open | verified | reviewed" in out.err
@@ -351,7 +356,7 @@ def test_a_private_repo_on_a_free_org_is_refused_with_the_fix(tmp_path, capsys, 
     (cfg / "programme.yaml").write_text("programme: Shop\norg: acme\nmeta_repo: shop-meta\n", encoding="utf-8")
     (cfg / "governance-acme.yaml").write_text(
         "org: acme\nstack_profiles: {p: p}\nteams: [{name: t}]\n"
-        "repos: {shop-api: {stack: p, teams: [t], visibility: private}}\n", encoding="utf-8")
+        "programme_code: SHOP\nrepos: {shop-api: {stack: p, teams: [t], code: API, visibility: private}}\n", encoding="utf-8")
 
     class _Client:
         def __init__(self, **kw):
@@ -382,7 +387,7 @@ def _rulesets_config(tmp_path, bypass: str) -> Path:
     (cfg / "programme.yaml").write_text("programme: Shop\norg: acme\nmeta_repo: shop-meta\n", encoding="utf-8")
     (cfg / "governance-acme.yaml").write_text(
         "org: acme\nstack_profiles: {p: p}\nteams: [{name: t}]\n"
-        f"repos: {{shop-api: {{stack: p, teams: [t], visibility: public}}}}\nbypass: {bypass}\n", encoding="utf-8")
+        f"programme_code: SHOP\nrepos: {{shop-api: {{stack: p, teams: [t], code: API, visibility: public}}}}\nbypass: {bypass}\n", encoding="utf-8")
     return cfg
 
 
@@ -448,7 +453,7 @@ def test_every_policy_check_problem_names_its_fix() -> None:
     cfg = cfg_for(repo={"task_gate": "code-owner", "wave_signoff": "label"})
     cases = [facts(TASK, FEATURE, files=[{"filename": ".github/x.yml", "status": "added"}]),
              facts(FEATURE, "develop", open_findings=["policy-audit: ungated change on feature/x (abc1234)"]),
-             facts("initiative/INIT-SHOP-012-W1", FEATURE), facts("bug/INIT-SHOP-1-TSK-W1-01", "main")]
+             facts("initiative/INIT-SHOP-012-W1", FEATURE), facts("bug/BUG-API-1-TSK-W1-01", "main")]
     for f in cases:
         for v in pe.evaluate(cfg, f):
             if not v.ok:
@@ -565,7 +570,7 @@ def test_the_interview_next_points_at_doctor_and_the_one_sequence(tmp_path, monk
     from launchpad.onboarding.interview import run_interview
 
     answers = iter(["demo", "", "demo-org", str(tmp_path / "ws"), "pre-release", "a-branch",
-                    "", "", "", "", "", "ana", "raj", "raj", "raj", *[""] * 17])
+                    "", "", "", "", "", "ana", "raj", "raj", "raj", *[""] * 20])
     out = StringIO()
     monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
     monkeypatch.setattr("launchpad.onboarding.interview.CLIENTS_FILE", tmp_path / "clients.yaml")
@@ -594,16 +599,16 @@ def test_an_audit_finding_row_names_its_repair_or_a_second_human() -> None:
              "body": "PR #1 added the policy files without a decider approval on 7575c67: …"}
 
     def gh(opener: str) -> _Repo:
-        return _Repo({f"{repo}/pulls/1": {"head": {"sha": "7" * 40, "ref": "harness/PIN-89716fd"},
+        return _Repo({f"{repo}/pulls/1": {"head": {"sha": "7" * 40, "ref": "harness/HARNESS-SHOP-002"},
                                           "base": {"ref": "develop"}, "user": {"login": opener}},
                       f"{repo}/pulls/1/commits": [{"sha": "7" * 40, "author": {"login": opener}, "parents": [{}]}],
                       f"{repo}/pulls/1/files": [{"filename": "prayog-skills", "status": "added"}]})
 
     (row, fix), = audit_finding_rows(gh("ops"), "acme", "shop-meta", cfg, [issue], "launchpad ", "--meta")
     assert "nobody may sign its repair" in row and fix.startswith("add a second human to shop-ops")
-    assert "launchpad init-client --meta --apply" in fix and "/sign-gate harness PIN-89716fd --repair" in fix
+    assert "launchpad init-client --meta --apply" in fix and "/sign-gate harness HARNESS-SHOP-002 --repair" in fix
     (row, fix), = audit_finding_rows(gh("shop-bot"), "acme", "shop-meta", cfg, [issue], "launchpad ", "--meta")
-    assert fix == "/sign-gate harness PIN-89716fd --repair (signed by ops), then close issue #2" and fix in row
+    assert fix == "/sign-gate harness HARNESS-SHOP-002 --repair (signed by ops), then close issue #2" and fix in row
 
 
 def test_a_clean_status_names_the_next_delivery_step() -> None:

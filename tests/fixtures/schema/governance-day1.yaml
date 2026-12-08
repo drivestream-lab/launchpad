@@ -17,10 +17,13 @@ teams:
 
 repos:
   kola-meta:
+    code: META
     stack: meta-pm
     teams: [pm-team, pe-team]
     visibility: private
     description: Control-plane for KOLA
+
+programme_code: KOLA  # {prog} in the item id formats (item_ids)
 
 policy:
   release_branch: main

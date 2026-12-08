@@ -118,10 +118,12 @@ def test_run_reset_harness_uses_client_workspace_not_cwd(
                 "    privacy: closed",
                 "repos:",
                 "  example-api:",
+                "    code: API",
                 "    description: api",
                 "    stack: python-backend",
                 "    teams: [backend-devs]",
                 "    visibility: private",
+                "programme_code: EX",
                 "",
             ]
         ),

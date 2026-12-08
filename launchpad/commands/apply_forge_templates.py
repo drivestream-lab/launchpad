@@ -171,7 +171,7 @@ def run_apply_forge_templates(
         if changed:
             lock = load_lock(repo_path / "prayog-skills")
             integration = branch_names(lock, gov.policy).get("integration", "develop")
-            steps.insert(0, pr_command(repo_path, changed, lock=lock, integration=integration,
+            steps.insert(0, pr_command(repo_path, changed, lock=lock, gov=gov, repo=target, integration=integration,
                                        message="harness: forge templates"))
             harness_path = _find_config(cdir, "harness-*.yaml")
             if harness_path is not None:

@@ -248,6 +248,9 @@ def policy_config(
         "kind_flows": {k: {f: gov.kind_flow(k)[f] for f in ("flow", "integrate_decider") if gov.kind_flow(k).get(f)}
                        for k in kinds},
         "item_id": lock["item_id"]["pattern"],
+        "item_ids": gov.item_ids,
+        **({"programme_code": gov.programme_code} if gov.programme_code else {}),
+        "repo_codes": gov.repo_codes,
         "task_id": lock["ids"]["artifact"]["TSK"]["format"],
         "branches": {
             **patterns,

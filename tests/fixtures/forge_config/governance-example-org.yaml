@@ -14,15 +14,19 @@ teams:
 
 repos:
   example-meta:
+    code: META
     stack: meta-pm
     teams: [example-devs]
     visibility: private
     description: Meta repo
   example-api:
+    code: API
     stack: python-backend
     teams: [example-devs]
     visibility: private
     description: API service
+
+programme_code: EX  # {prog} in the item id formats (item_ids)
 
 policy:
   release_branch: main

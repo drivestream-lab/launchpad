@@ -124,7 +124,7 @@ def test_v3_seed_writes_the_generated_policy_checks(tmp_path, monkeypatch) -> No
     from launchpad.v3.contract import load_lock
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     monkeypatch.delenv("GH_TOKEN", raising=False)
-    gov = GovernanceSchema({"org": "drivestream-lab", "stack_profiles": {"python-backend": "p"},
+    gov = GovernanceSchema({"org": "drivestream-lab", "programme_code": "DL", "stack_profiles": {"python-backend": "p"},
                             "teams": [{"name": "v3live-owners", "members": ["owner"]}]}, lock=load_lock())
     roles = {d: "v3live-owners" for d in ("intent-decider", "design-decider", "release-decider", "housekeeping-decider")}
     kwargs = dict(delivery_contract="sdd-delivery/v3", profile_name="python-backend", role="service",

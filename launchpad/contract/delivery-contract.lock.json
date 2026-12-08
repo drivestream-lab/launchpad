@@ -1941,6 +1941,25 @@
       "shape": "[{login, type, model}]",
       "default": []
     },
+    "item_ids": {
+      "scope": "programme",
+      "shape": "kind-or-*: format",
+      "default": "item_id.formats"
+    },
+    "programme_code": {
+      "scope": "programme",
+      "shape": "code",
+      "pattern": "item_id.code_pattern",
+      "default": "none",
+      "required_when": "{prog}"
+    },
+    "code": {
+      "scope": "repo",
+      "shape": "code",
+      "pattern": "item_id.code_pattern",
+      "default": "none",
+      "required_when": "{repo}"
+    },
     "autonomy": {
       "scope": "programme",
       "shape": "act-or-gate: {kind-or-*: human|agent}",
@@ -2094,7 +2113,23 @@
   },
   "item_id": {
     "pattern": "^[A-Za-z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)+$",
-    "max_length": 64
+    "max_length": 64,
+    "code_pattern": "^[A-Z][A-Z0-9]{1,9}$",
+    "placeholders": [
+      "prog",
+      "repo",
+      "issue",
+      "nnn",
+      "KIND"
+    ],
+    "formats": {
+      "initiative": "INIT-{prog}-{nnn}",
+      "enhancement": "ENH-{prog}-{nnn}",
+      "bug": "BUG-{repo}-{issue}",
+      "chore": "CHR-{repo}-{issue}",
+      "incident-fix": "INC-{repo}-{issue}",
+      "*": "{KIND}-{prog}-{nnn}"
+    }
   },
   "ids": {
     "artifact": {
@@ -2716,7 +2751,10 @@
       "agents": "[login] \u2014 governance agents (any other identity is a person)",
       "autonomy": "{sign|review|verify|accept: {<gate>|<kind>|*: human|agent}} \u2014 governance autonomy (sign: {<gate>: {<kind>|*: \u2026}})",
       "verifiers": "[login] \u2014 the verifiers team, or absent",
-      "kind_flows": "{<kind>: {flow, integrate_decider}} \u2014 governance overrides of kind_flows"
+      "kind_flows": "{<kind>: {flow, integrate_decider}} \u2014 governance overrides of kind_flows",
+      "item_ids": "{<kind>|*: format} \u2014 the effective id formats: item_id.formats merged with governance item_ids",
+      "programme_code": "governance programme_code, or absent",
+      "repo_codes": "{<repo>: code} \u2014 governance repos.<name>.code of every programme repo that sets one"
     }
   },
   "decision_kinds_lanes": {
