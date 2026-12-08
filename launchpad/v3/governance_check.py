@@ -116,6 +116,23 @@ def _all_values(gov: Any, lock: dict[str, Any]) -> set[str]:
     return {gov.autonomy_for(a, k, g) for a in acts for k in kinds for g in gates}
 
 
+def merge_settings_problems(info: dict[str, Any], lock: dict[str, Any], fix: str) -> list[tuple[str, str]]:
+    """(problem, fix) for the repo's merge settings (GET /repos/{org}/{repo}) against what apply-rulesets sets:
+    merge commits only, and the head branch deleted on merge when the contract says so (branches.delete_on_merge;
+    GitHub's setting is repo-wide). A head branch left behind collides with the next pull request from the same
+    branch name, e.g. a `/sign-gate --repair` pull request, which reuses the gate's branch."""
+    out: list[tuple[str, str]] = []
+    others = [m for m in ("squash", "rebase") if info.get(f"allow_{m}_merge")]
+    if not info.get("allow_merge_commit", True) or others:
+        out.append((f"merge methods allow {', '.join(others) or 'no merge commit'}; the contract merges with merge "
+                    f"commits only — {fix}", fix))
+    kinds = list((lock.get("branches") or {}).get("delete_on_merge") or [])
+    if kinds and info.get("delete_branch_on_merge") is False:
+        out.append((f"head branches are not deleted on merge (the contract deletes {', '.join(kinds)} branches; a "
+                    f"leftover branch collides with the next pull request from it) — {fix}", fix))
+    return out
+
+
 def github_problems(client: Rest, gov: Any, repo: str, lock: dict[str, Any]) -> list[tuple[str, str]]:
     """(problem, fix) for what GitHub does not match in the governance file."""
     from launchpad.preflight import visibility_problems

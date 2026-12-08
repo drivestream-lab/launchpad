@@ -177,6 +177,7 @@ def policy_config(
         skill = ((lock.get("nodes") or {}).get(gate) or {}).get("skill")
         base = {**bound(str(spec["decider"])), "attesters": attesters(gate, "*"),
                 "signs": [lock["artifacts"][a]["path"] for a in spec.get("signs") or [] if a in lock["artifacts"]],
+                "drops": [a["path"] for a in lock["artifacts"].values() if a.get("drop-at") == gate],
                 **({"sign": f"/{skill} {gate} {{id}}"} if skill else {})}
         by_kind: dict[str, Any] = {}
         for kind in kinds:
@@ -501,7 +502,7 @@ def finding_facts(client: Any, org: str, repo: str, number: int) -> Any:
     commits = client.rest("GET", f"/repos/{org}/{repo}/pulls/{number}/commits", params={"per_page": 100}) or []
     files = client.rest("GET", f"/repos/{org}/{repo}/pulls/{number}/files", params={"per_page": 100}) or []
     return Facts(number=number, head_sha=pr["head"]["sha"], head_ref=pr["head"]["ref"], base_ref=pr["base"]["ref"],
-                 opener=(pr.get("user") or {}).get("login") or "",
+                 opener=(pr.get("user") or {}).get("login") or "", title=str(pr.get("title") or ""),
                  commits=[{"sha": c.get("sha"), "author": (c.get("author") or {}).get("login"),
                            "parents": c.get("parents") or []} for c in commits],
                  files=[{"filename": x["filename"], "status": x.get("status", "")} for x in files])

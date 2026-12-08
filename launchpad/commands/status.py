@@ -728,6 +728,8 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
             if not info.get("has_issues", True):
                 fix = f"gh api -X PATCH repos/{org}/{repo} -F has_issues=true"
                 problems.append((f"Issues are disabled — the board's tickets need them; run: {fix}", fix))
+            from launchpad.v3.governance_check import merge_settings_problems
+            problems += merge_settings_problems(info, lock, f"{lp}apply-rulesets {flag} --apply")
             names = branch_names(lock, gov.policy)
             for role, branch in standing_branches(lock, gov.policy).items():
                 try:
@@ -790,8 +792,9 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
         fix = f"git -C {repo_path} push"
         problems.append((f"{ahead.stdout.strip()} local commit(s) not pushed — {fix}", fix))
     if not problems:
-        print("  [✔] deciders bound to teams that can sign, each branch role's branch and ruleset, Issues on, teams "
-              "visible, agent identities without admin or bypass, clone clean")
+        print("  [✔] deciders bound to teams that can sign, each branch role's branch and ruleset, merge commits only "
+              "and head branches deleted on merge, Issues on, teams visible, agent identities without admin or "
+              "bypass, clone clean")
         return ""
     for prob, _ in problems:
         print(f"  [✗] {prob}")
