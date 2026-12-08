@@ -20,6 +20,11 @@ Modes (argv[1]):
   branch-name   policy-branch-name.yml: the head branch is a branch kind the base accepts.
   merge-source  policy-merge-source.yml: the head's branch kind may merge into the base.
 
+A gate that signs artifacts (its contract `signs` is not empty: prd, spec, wave, integrate) passes only
+with a valid attestation: its digests are checked against the files at the pull request's head, read
+through the API (git trees and blobs), never by checking the code out. A plain decider approval signs
+only a gate that signs nothing (harness, closure, release).
+
 Standard library only: the runner needs nothing installed. Everything that
 decides a verdict is a pure function of the facts (unit-tested offline in
 launchpad); the GitHub class only gathers facts and posts results.
@@ -27,6 +32,8 @@ launchpad); the GitHub class only gathers facts and posts results.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
 import re
@@ -139,13 +146,16 @@ class Facts:
     opener: str
     draft: bool = False
     labels: list[str] = field(default_factory=list)
-    commits: list[dict[str, Any]] = field(default_factory=list)   # {author, parents}
+    commits: list[dict[str, Any]] = field(default_factory=list)   # {sha, author, parents}
     reviews: list[dict[str, Any]] = field(default_factory=list)   # {user, state, commit_id} in order
     files: list[dict[str, str]] = field(default_factory=list)     # {filename, status}
     label_events: list[dict[str, str]] = field(default_factory=list)  # {event, label, actor} in order
     notes: list[dict[str, Any]] = field(default_factory=list)     # attestation sources: {author, body, editor, url}
     open_findings: list[str] = field(default_factory=list)        # policy-audit issue titles on the head branch
     wave_accepted: bool = False                                   # wave/accepted on the wave ticket
+    contents: dict[str, dict[str, str]] = field(default_factory=dict)  # commit → {path: content digest}, for the
+    #                                                               files under an attestation's artifact-paths
+    ancestors: set[str] = field(default_factory=set)  # facts-heads that are the head or an ancestor of it
 
 
 def authors(f: Facts) -> set[str]:
@@ -266,48 +276,173 @@ def owners_of(path: str, owners: list[dict[str, Any]]) -> dict[str, Any] | None:
 _FENCE = re.compile(r"```ya?ml[ \t]*\n(.*?)```", re.S)
 
 
-def parse_attestation(body: str) -> dict[str, str] | None:
-    """The top-level scalar fields of a fenced yaml `attestation:` block (records.attestation)."""
+def _scalar(value: str) -> Any:
+    value = value.strip()
+    if value in ("[]", "{}"):
+        return [] if value == "[]" else {}
+    return value[1:-1] if len(value) > 1 and value[0] == value[-1] and value[0] in "'\"" else value
+
+
+def parse_attestation(body: str) -> dict[str, Any] | None:
+    """A fenced yaml `attestation:` block (records.attestation): its fields, with `artifact-paths` and
+    `upstream-heads` as lists and `digests` and `stamp` as maps (the shape attest.py prints)."""
     for block in _FENCE.findall(body or ""):
-        lines = [ln for ln in block.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
-        if not lines or lines[0].rstrip() != "attestation:":
+        lines = [ln.rstrip() for ln in block.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+        if not lines or lines[0] != "attestation:":
             continue
-        fields: dict[str, str] = {}
-        indent = None
+        fields: dict[str, Any] = {}
+        top, key = None, ""
         for ln in lines[1:]:
             lead = len(ln) - len(ln.lstrip(" "))
             if lead == 0:
                 break
-            indent = lead if indent is None else indent
-            if lead != indent:
-                continue  # nested values (digests, stamp) are for the gate scripts
-            key, _, value = ln.strip().partition(":")
-            fields[key.strip()] = value.strip().strip("'\"")
+            top = lead if top is None else top
+            text = ln.strip()
+            if lead == top:
+                key, _, value = text.partition(":")
+                key = key.strip()
+                fields[key] = _scalar(value) if value.strip() else None
+                continue
+            if lead < top or not key:
+                continue
+            if text.startswith("- "):
+                if not isinstance(fields.get(key), list):
+                    fields[key] = []
+                k, sep, v = text[2:].partition(": ")
+                fields[key].append({k.strip(): _scalar(v)} if sep else _scalar(text[2:]))
+                continue
+            k, sep, v = text.partition(": ")
+            k, v = (k, v) if sep else (text.rstrip(":"), "")
+            cur = fields.get(key)
+            if isinstance(cur, list) and cur and isinstance(cur[-1], dict):
+                cur[-1][k.strip()] = _scalar(v)
+            else:
+                if not isinstance(cur, dict):
+                    cur = fields[key] = {}
+                cur[k.strip()] = _scalar(v)
         return fields
     return None
 
 
+def algorithm(cfg: dict[str, Any] | None = None) -> str:
+    """The digest algorithm (policy.json attestation_digest.algorithm, from the lock's attestation_digest)."""
+    return str(((cfg or {}).get("attestation_digest") or {}).get("algorithm") or "sha256")
+
+
+def content_digest(data: bytes, algo: str = "sha256") -> str:
+    """attestation_digest for a file: the hex digest of its raw bytes."""
+    return hashlib.new(algo, data).hexdigest()
+
+
+def path_digest(files: dict[str, str], path: str, algo: str = "sha256") -> str | None:
+    """attestation_digest for a repo-relative path: a file's content digest, or for a folder the digest of
+    the UTF-8 text of its files' sorted `{path} {file-digest}` lines joined by \\n with a trailing \\n.
+    None when absent. files: path → content digest, for the files at one commit."""
+    if path in files:
+        return files[path]
+    prefix = path.rstrip("/") + "/"
+    lines = sorted(f"{p} {d}" for p, d in files.items() if p.startswith(prefix))
+    if not lines:
+        return None
+    return hashlib.new(algo, ("\n".join(lines) + "\n").encode("utf-8")).hexdigest()
+
+
+def signs(cfg: dict[str, Any], gate: str) -> list[str]:
+    """The path templates of the artifacts a gate signs (policy.json gates.<gate>.signs)."""
+    return list(((cfg.get("gates") or {}).get(gate) or {}).get("signs") or [])
+
+
+def _template_regex(template: str, item: str) -> re.Pattern[str] | None:
+    """An artifact path template as a regex over repo paths; None for one rooted at a layout key ({adr_dir})."""
+    if template.startswith("{"):
+        return None
+    out = re.escape(template).replace(re.escape("{id}"), re.escape(item))
+    out = re.sub(r"\\\{[a-z_]+\\\}", "[^/]+", out)
+    return re.compile("^" + out + ("" if template.endswith("/") else "(?:/.*)?$"))
+
+
+def unsigned_changes(cfg: dict[str, Any], f: Facts, gate: str, item: str, paths: list[str]) -> list[str]:
+    """Files this pull request adds or changes under the gate's signed artifacts that the attestation's
+    artifact-paths do not cover."""
+    pats = [r for r in (_template_regex(t, item) for t in signs(cfg, gate)) if r is not None]
+    out = []
+    for x in f.files:
+        name = x["filename"]
+        if x.get("status") == "removed" or not any(r.match(name) for r in pats):
+            continue
+        if not any(name == p or name.startswith(p.rstrip("/") + "/") for p in paths):
+            out.append(name)
+    return out
+
+
+def digest_problem(cfg: dict[str, Any], f: Facts, fields: dict[str, Any], gate: str, item: str) -> str:
+    """'' when the attestation's digests hold ('digests'), else why: digest-algorithm is the contract's;
+    artifact-paths are exactly the keys of digests; facts-head is the head or an ancestor of it; each path's
+    digest at facts-head is the recorded one, and where the path still exists at the head it is the same
+    there (a path the gate drops after signing, e.g. integrate's closeouts, may be absent at the head)."""
+    paths = fields.get("artifact-paths")
+    digests = fields.get("digests")
+    algo = algorithm(cfg)
+    if str(fields.get("digest-algorithm") or "") != algo:
+        return f"digest-algorithm {fields.get('digest-algorithm') or '?'} is not {algo}"
+    if not isinstance(paths, list) or not paths or not all(isinstance(p, str) for p in paths):
+        return "it lists no artifact-paths"
+    if not isinstance(digests, dict) or set(digests) != set(paths):
+        return "its artifact-paths are not the paths of its digests"
+    facts_head = str(fields.get("facts-head") or "")
+    if facts_head not in f.ancestors:
+        return f"facts-head {short(facts_head) or '?'} is not {short(f.head_sha)} or an ancestor of it"
+    at_facts, at_head = f.contents.get(facts_head), f.contents.get(f.head_sha)
+    if at_facts is None or at_head is None:
+        return f"the signed files at {short(facts_head)} could not be read"
+    for p in paths:
+        want = str(digests.get(p) or "")
+        signed_at = path_digest(at_facts, p, algo)
+        if signed_at is None:
+            return f"{p} is not in the repo at facts-head {short(facts_head)}"
+        if signed_at != want:
+            return f"digest mismatch: {p} at {short(facts_head)} is not the signed content"
+        now = path_digest(at_head, p, algo)
+        if now is not None and now != want:
+            return f"digest mismatch: {p} changed after signing (at {short(f.head_sha)})"
+    loose = unsigned_changes(cfg, f, gate, item, paths)
+    if loose:
+        return f"{loose[0]} is changed but not in its artifact-paths"
+    return ""
+
+
+def head_item(cfg: dict[str, Any], f: Facts) -> str:
+    return (classify(f.head_ref, cfg) or {}).get("id", "")
+
+
 def accepted_attestations(cfg: dict[str, Any], f: Facts, gates: list[str], kind: str) -> tuple[list[str], list[str]]:
-    """(attesters, why-ignored) for attestations that pass records.attestation.accept:
-    attester, gate, head, independent, unedited."""
+    """(attesters, why-ignored) for attestations that pass records.attestation.accept: gate, item, head,
+    signer (a decider of the gate, or an agent identity, that autonomy.sign lets sign it for this kind),
+    independent, unedited; and, for a gate that signs artifacts, digests that match the files at the head."""
     ok: list[str] = []
     ignored: list[str] = []
+    item = head_item(cfg, f)
     for note in f.notes:
         fields = parse_attestation(note.get("body") or "")
         if fields is None:
             continue
         who = note.get("author") or ""
-        gate = fields.get("gate", "")
+        gate = str(fields.get("gate") or "")
         rule = gate_rule(cfg, gate, kind) if gate in gates else None
+        named_item = str(fields.get("item") or "")
         why = (f"gate {gate or '?'} is not {'/'.join(gates)}" if rule is None
-               else f"{who} may not attest {gate} for {kind or 'this kind'}" if who not in rule["attesters"]
-               else f"head {short(fields.get('head', '')) or '?'} is not {short(f.head_sha)}"
+               else f"item {named_item or '?'} is not {item}" if item and named_item != item
+               else f"head {short(str(fields.get('head') or '')) or '?'} is not {short(f.head_sha)}"
                if fields.get("head") != f.head_sha
+               else f"{who} is not a {rule['decider_team'] or gate} decider" if who not in rule["deciders"]
+               and who not in rule["attesters"]
+               else f"{gate} needs a human signer; {who} is an agent" if not allowed(cfg, "sign", kind, who, gate)
                else f"edited by {note['editor']}" if note.get("editor") and note["editor"] != who
                else f"{who} is an author" if not independent(cfg, f, who)
+               else digest_problem(cfg, f, fields, gate, item or named_item) if signs(cfg, gate)
                else "")
         if why:
-            ignored.append(f"{note.get('url') or who}: {why}")
+            ignored.append(f"{who or note.get('url') or '?'}: {why}")
         else:
             ok.append(who)
     return ok, ignored
@@ -390,7 +525,7 @@ def guard_verdict(cfg: dict[str, Any], f: Facts, gates: list[str] | None = None,
         why = f"changes {guard['path']} ({len(hit)} file(s)): needs a {team} approval on {short(f.head_sha)}"
         if deciders:
             why = f"changes {guard['path']}: needs a human {team} signer; {deciders[0]} is an agent"
-        return False, why, [f"a member of {team} approves (it changes {guard['path']})"]
+        return False, why, [f"an approval by a member of {team} (it changes {guard['path']})"]
     return True, "", []
 
 
@@ -445,44 +580,69 @@ def review_verdict(cfg: dict[str, Any], f: Facts) -> Verdict:
     return Verdict(ctx, True, f"{cfg['task_gate']}: " + ("; ".join(passed) or "nothing required"))
 
 
+def sign_command(cfg: dict[str, Any], gate: str, item: str) -> str:
+    """The command that signs a gate for an item (policy.json gates.<gate>.sign, from the contract's gate node)."""
+    cmd = str(((cfg.get("gates") or {}).get(gate) or {}).get("sign") or "")
+    return cmd.replace("{id}", item or "{id}")
+
+
 def gate_verdict(cfg: dict[str, Any], f: Facts, gates: list[str], kind: str) -> Verdict:
-    """policy-gate: a decider of the gate approved the head, or an allowed agent attested it; the guarded
-    paths are met; nothing requested changes; the head branch has no open policy-audit finding."""
+    """policy-gate: the gate is signed on the current head, the guarded paths are met, nothing requested
+    changes, and the head branch has no open policy-audit finding.
+
+    Signed means a valid attestation (accepted_attestations) by a decider or an allowed agent. For a gate
+    that signs nothing (signs: [], e.g. harness) a fresh, independent approval by its decider also signs."""
     ctx = "policy-gate"
     rules = {g: gate_rule(cfg, g, kind) for g in gates}
+    plain = [g for g in gates if not signs(cfg, g)]
     approvers = [a for a in fresh_approvers(f) if independent(cfg, f, a)]
     signers: list[str] = []
+    unattested: list[str] = []
     refused: list[str] = []
     for a in approvers:
         own = [g for g, r in rules.items() if a in r["deciders"]]
-        if any(allowed(cfg, "sign", kind, a, g) for g in own):
+        may = [g for g in own if allowed(cfg, "sign", kind, a, g)]
+        if any(g in plain for g in may):
             signers.append(a)
+        elif may:
+            unattested.append(a)
         elif own:
             refused.append(agent_refused(own, a))
     attested, ignored = accepted_attestations(cfg, f, gates, kind)
     teams = sorted({r["decider_team"] for r in rules.values() if r["decider_team"]}) or ["the decider team"]
     attesters = sorted({a for r in rules.values() for a in r["attesters"]})
+    label = "/".join(gates)
+    item = head_item(cfg, f)
+    cmd = " or ".join(dict.fromkeys(c for c in (sign_command(cfg, g, item) for g in gates if g not in plain) if c))
     missing: list[str] = []
     if not signers and not attested:
-        how = f"a member of {' or '.join(teams)} approves {short(f.head_sha)}"
-        if attesters:
-            how += f", or {' / '.join(attesters)} posts an attestation for {'/'.join(gates)} on {short(f.head_sha)}"
+        member = f"a member of {' or '.join(teams)}"
+        by = member + (f" or {' / '.join(attesters)}" if attesters else "")
+        if plain:
+            how = f"needs an approval by {member} on {short(f.head_sha)}"
+            if attesters:
+                how += f", or an attestation for {label} by {' / '.join(attesters)}"
+        elif ignored:
+            how = f"attestation ignored ({ignored[0]})" + (f"; sign again with {cmd}" if cmd else "")
+        elif unattested:
+            how = "approval without attestation" + (f"; sign with {cmd}" if cmd else "")
+        else:
+            how = f"needs an attestation by {by} on {short(f.head_sha)}" + (f"; sign with {cmd}" if cmd else "")
         missing.append(how)
     if blockers(f):
-        missing.append(f"changes requested by {', '.join(blockers(f))} are resolved")
+        missing.append(f"needs changes requested by {', '.join(blockers(f))} resolved")
     if f.open_findings:
-        missing.append(f"the policy-audit finding on {f.head_ref} is repaired and its issue closed "
-                       f"({f.open_findings[0]}), then comment on this pull request")
+        missing.append(f"needs the policy-audit finding on {f.head_ref} repaired and its issue closed "
+                       f"({f.open_findings[0]}), then a comment on this pull request")
     ok, why, more = guard_verdict(cfg, f, gates, kind)
-    missing += more
-    label = "/".join(gates)
+    missing += [f"needs {m}" for m in more]
     if missing:
         detail = "; ".join(missing)
-        if ignored:
+        if ignored and plain:
             detail += f" (ignored: {ignored[0]})"
         if refused and not signers and not attested:
             return Verdict(ctx, False, f"{refused[0]} — {detail}", missing)
-        return Verdict(ctx, False, why or f"{label}: needs {detail}", missing)
+        return Verdict(ctx, False, why or f"{label}: {detail}", missing)
     by = named(cfg, signers, "approval") if signers else named(cfg, attested, "attestation")
     return Verdict(ctx, True, f"{label}: signed by {by}")
 
@@ -600,6 +760,40 @@ def repair_hint(cfg: dict[str, Any], branch: str, f: Facts | None) -> str:
     return repair
 
 
+def repair_pool(cfg: dict[str, Any], branch: str, f: Facts) -> tuple[list[str], list[str]]:
+    """(who may sign the repair of the merged pull request f, the decider teams of its gate): a decider of the
+    gate, or an agent identity autonomy lets sign it, who is not among the change's authors (independence)."""
+    head = classify(f.head_ref, cfg) or {}
+    role = base_role(branch, cfg) or ""
+    gates = candidate_gates(cfg, f, role, head) if head and role else []
+    kind = head.get("kind") or pr_kind(f, cfg)
+    pool: set[str] = set()
+    teams: list[str] = []
+    for g in gates:
+        rule = gate_rule(cfg, g, kind)
+        teams.append(rule["decider_team"] or f"{g} decider")
+        pool |= {a for a in [*rule["deciders"], *rule["attesters"]]
+                 if allowed(cfg, "sign", kind, a, g) and independent(cfg, f, a)}
+    return sorted(pool), list(dict.fromkeys(teams))
+
+
+def audit_next(cfg: dict[str, Any], branch: str, sha: str, f: Facts | None) -> str:
+    """The NEXT line of a policy-audit finding: repair or revert; or, when nobody may sign the repair (every
+    decider of the gate is an author of the change), add a second human to the decider team."""
+    repair = repair_hint(cfg, branch, f)
+    if f is not None:
+        pool, teams = repair_pool(cfg, branch, f)
+        if teams and not pool:
+            team = " or ".join(teams)
+            return (f"NEXT: add a second human to the {team} team. Every decider who may sign this repair is among "
+                    f"PR #{f.number}'s authors ({', '.join(sorted(authors(f)))}), and the signer must not be an "
+                    f"author (independence). Declare the person under the team's members in the governance config, "
+                    f"run launchpad init-client --meta --apply and apply-harness, and land the regenerated "
+                    f"policy.json; then they repair it with `{repair}` and close this issue.")
+    return (f"NEXT: repair it with `{repair}` (the gate's decider signs the change after the fact), or revert "
+            f"{short(sha)} through a pull request; then close this issue.")
+
+
 def audit_title(branch: str, sha: str) -> str:
     return f"policy-audit: ungated change on {branch} ({short(sha)})"
 
@@ -643,7 +837,6 @@ class GitHub:
         return f"/repos/{self.repo}{tail}"
 
     def config(self, ref: str) -> dict[str, Any]:
-        import base64
         got = self.req("GET", self.r(f"/contents/{POLICY_JSON}"), params={"ref": ref})
         return json.loads(base64.b64decode(got["content"]).decode("utf-8"))
 
@@ -672,6 +865,52 @@ class GitHub:
         return [i["title"] for i in self.paginate(self.r("/issues"), {"state": "open"})
                 if "pull_request" not in i and str(i.get("title", "")).startswith(prefix)]
 
+    def file_digests(self, sha: str, paths: list[str], algo: str = "sha256") -> dict[str, str] | None:
+        """path → content digest for the files at a commit under the given paths, read through the API (one
+        recursive tree, then each blob); None when the tree is too large to list in one read."""
+        tree = self.req("GET", self.r(f"/git/trees/{sha}"), params={"recursive": "1"})
+        if tree.get("truncated"):
+            return None
+        out: dict[str, str] = {}
+        for e in tree.get("tree") or []:
+            path = e.get("path", "")
+            if e.get("type") != "blob" or not any(path == p or path.startswith(p.rstrip("/") + "/") for p in paths):
+                continue
+            blob = self.req("GET", self.r(f"/git/blobs/{e['sha']}"))
+            out[path] = content_digest(base64.b64decode(blob.get("content") or ""), algo)
+        return out
+
+    def is_ancestor(self, sha: str, head: str) -> bool:
+        """sha is head or an ancestor of it (compare API: identical or ahead)."""
+        if sha == head:
+            return True
+        try:
+            got = self.req("GET", self.r(f"/compare/{sha}...{head}"))
+        except urllib.error.HTTPError:
+            return False
+        return got.get("status") in ("identical", "ahead")
+
+    def signed_contents(self, f: Facts, algo: str) -> None:
+        """Read the files each attestation on the current head signs, at the head and at its facts-head (when
+        that is the head or an ancestor of it), into f.contents; the facts-heads that are, into f.ancestors."""
+        wanted: dict[str, set[str]] = {}
+        for note in f.notes:
+            got = parse_attestation(note.get("body") or "")
+            paths = (got or {}).get("artifact-paths")
+            if not got or got.get("head") != f.head_sha or not isinstance(paths, list):
+                continue
+            facts_head = str(got.get("facts-head") or "")
+            if not re.fullmatch(r"[0-9a-f]{40}", facts_head) or not (
+                    facts_head in f.ancestors or self.is_ancestor(facts_head, f.head_sha)):
+                continue
+            f.ancestors.add(facts_head)
+            for ref in (f.head_sha, facts_head):
+                wanted.setdefault(ref, set()).update(str(p) for p in paths)
+        for ref, paths in wanted.items():
+            read = self.file_digests(ref, sorted(paths), algo)
+            if read is not None:
+                f.contents[ref] = read
+
     def facts(self, number: int, cfg: dict[str, Any]) -> Facts:
         pr = self.req("GET", self.r(f"/pulls/{number}"))
         commits = self.paginate(self.r(f"/pulls/{number}/commits"))
@@ -689,8 +928,8 @@ class GitHub:
             number=number, head_sha=pr["head"]["sha"], head_ref=pr["head"]["ref"], base_ref=pr["base"]["ref"],
             opener=pr["user"]["login"], draft=bool(pr.get("draft")),
             labels=[lb["name"] for lb in pr.get("labels") or []],
-            commits=[{"author": (c.get("author") or {}).get("login"), "parents": c.get("parents") or []}
-                     for c in commits],
+            commits=[{"sha": c.get("sha"), "author": (c.get("author") or {}).get("login"),
+                      "parents": c.get("parents") or []} for c in commits],
             reviews=[{"user": (r.get("user") or {}).get("login"), "state": r.get("state"),
                       "commit_id": r.get("commit_id")} for r in reviews],
             files=[{"filename": x["filename"], "status": x.get("status", "")} for x in files],
@@ -700,6 +939,7 @@ class GitHub:
             notes=[{"author": (n.get("author") or {}).get("login"), "body": n.get("body") or "",
                     "editor": (n.get("editor") or {}).get("login"), "url": n.get("url")} for n in notes],
         )
+        self.signed_contents(f, algorithm(cfg))
         head = classify(f.head_ref, cfg) or {}
         if head.get("type") in cfg.get("audited", []):
             f.open_findings = self.open_findings(f.head_ref)
@@ -833,12 +1073,9 @@ def run_audit(gh: GitHub, event: dict[str, Any], actor: str, run_url: str) -> in
     v = Verdict("policy-audit", not finding, finding or f"{branch} {short(sha)}: arrived through a gated pull request")
     gh.status(sha, v, run_url)
     if finding:
-        repair = repair_hint(cfg, branch, f)
         gh.req("POST", gh.r("/issues"), {"title": audit_title(branch, sha), "body": (
-            f"{finding}\n\nRun: {run_url}\n\n"
-            f"NEXT: repair it with `{repair}` (the gate's decider signs the change after the fact), or revert "
-            f"{short(sha)} through a pull request; then close this issue. policy-gate refuses pull requests from "
-            f"{branch} while this issue is open.")})
+            f"{finding}\n\nRun: {run_url}\n\n{audit_next(cfg, branch, sha, f)} policy-gate refuses pull requests "
+            f"from {branch} while this issue is open.")})
     _summary([f"## policy-audit {branch} {short(sha)}: {v.state} — {v.why}"])
     return 0
 

@@ -174,8 +174,10 @@ def policy_config(
     for gate, spec in (lock.get("gates") or {}).items():
         if spec.get("enforced_by") != "policy-gate" or not gate_applies(str(spec.get("repo_role") or "any"), repo_role):
             continue
+        skill = ((lock.get("nodes") or {}).get(gate) or {}).get("skill")
         base = {**bound(str(spec["decider"])), "attesters": attesters(gate, "*"),
-                "signs": [lock["artifacts"][a]["path"] for a in spec.get("signs") or [] if a in lock["artifacts"]]}
+                "signs": [lock["artifacts"][a]["path"] for a in spec.get("signs") or [] if a in lock["artifacts"]],
+                **({"sign": f"/{skill} {gate} {{id}}"} if skill else {})}
         by_kind: dict[str, Any] = {}
         for kind in kinds:
             decider = str(spec["decider"])
@@ -236,6 +238,7 @@ def policy_config(
         "audited": list((lock["policy_checks"].get("policy-audit") or {}).get("applies_to") or []),
         "provenance": dict(lock["provenance"]),
         "repair": lock["receipts"]["repair"],
+        "attestation_digest": dict(lock["attestation_digest"]),
         "decider_source": {"type": src["type"], **({"secret": src["secret"]} if src.get("secret") else {})},
     }
 
@@ -491,6 +494,53 @@ def open_audit_findings(client: Any, org: str, repo: str) -> list[dict[str, Any]
     return [i for i in rows if "pull_request" not in i and str(i.get("title") or "").startswith(head)]
 
 
+def finding_facts(client: Any, org: str, repo: str, number: int) -> Any:
+    """The merged pull request a policy-audit finding names, as the evaluator's Facts (authors, head, files)."""
+    from launchpad.v3.policy_eval import Facts
+    pr = client.rest("GET", f"/repos/{org}/{repo}/pulls/{number}") or {}
+    commits = client.rest("GET", f"/repos/{org}/{repo}/pulls/{number}/commits", params={"per_page": 100}) or []
+    files = client.rest("GET", f"/repos/{org}/{repo}/pulls/{number}/files", params={"per_page": 100}) or []
+    return Facts(number=number, head_sha=pr["head"]["sha"], head_ref=pr["head"]["ref"], base_ref=pr["base"]["ref"],
+                 opener=(pr.get("user") or {}).get("login") or "",
+                 commits=[{"sha": c.get("sha"), "author": (c.get("author") or {}).get("login"),
+                           "parents": c.get("parents") or []} for c in commits],
+                 files=[{"filename": x["filename"], "status": x.get("status", "")} for x in files])
+
+
+def audit_finding_rows(client: Any, org: str, repo: str, config: dict[str, Any], issues: list[dict[str, Any]],
+                       lp: str, flag: str) -> list[tuple[str, str]]:
+    """(row, fix) per open policy-audit issue. The fix is the repair command filled in for the merged pull request
+    the finding names; when every decider who may sign that repair is one of its authors (independence), it is
+    adding a second human to the decider team instead."""
+    import re as _re
+    from launchpad.v3.policy_eval import authors, repair_hint, repair_pool
+    out = []
+    for issue in issues:
+        n, title = issue.get("number"), str(issue.get("title") or "")
+        branch = title.split(" on ", 1)[1].rsplit(" (", 1)[0] if " on " in title else ""
+        m = _re.search(r"PR #(\d+)", str(issue.get("body") or ""))
+        f = finding_facts(client, org, repo, int(m.group(1))) if m and branch else None
+        repair = repair_hint(config, branch, f)
+        row = f"open policy-audit finding #{n}: {title}"
+        if f is not None:
+            pool, teams = repair_pool(config, branch, f)
+            if teams and not pool:
+                team = " or ".join(teams)
+                fix = (f"add a second human to {team} (members under teams: in governance-{org}.yaml), then: "
+                       f"{lp}init-client --meta --apply, then: {lp}apply-harness {flag} --apply and land it; "
+                       f"then they run {repair} and close issue #{n}")
+                out.append((f"{row} — nobody may sign its repair: every decider who may sign it is an author of "
+                            f"PR #{f.number} ({', '.join(sorted(authors(f)))}), and the signer must not be an author; "
+                            f"{fix}", fix))
+                continue
+            fix = f"{repair} (signed by {' or '.join(pool)}), then close issue #{n}"
+        else:
+            fix = f"{repair}, or revert it through a pull request; then close issue #{n}"
+        out.append((f"{row} — {fix}; policy-gate refuses pull requests from {branch or 'that branch'} until it is "
+                    f"closed", fix))
+    return out
+
+
 # ── Actions event policies (public repos block pull_request_target unless a policy allows it) ──
 
 
@@ -537,6 +587,15 @@ def list_event_policies(client: Any, org: str, repo: str) -> list[dict[str, Any]
             for p in got.get("policies") or [] if p.get("source_type", "Repository") == "Repository"]
 
 
+def parallel(read: Callable[[Any], Any], items: list[Any], workers: int = 8) -> list[Any]:
+    """read(item) for each item, several at a time (independent GitHub reads), in order."""
+    if len(items) < 2:
+        return [read(i) for i in items]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(workers, len(items))) as pool:
+        return list(pool.map(read, items))
+
+
 def _is_bot(user: dict[str, Any] | None) -> bool:
     """A bot account: a login ending in [bot] or a GitHub App user (type Bot)."""
     user = user or {}
@@ -558,17 +617,22 @@ def unlisted_bots(client: Any, org: str, repo: str, agents: list[str], verified_
 
     prs = client.rest("GET", f"/repos/{org}/{repo}/pulls",
                       params={"state": "all", "sort": "updated", "direction": "desc", "per_page": recent}) or []
-    for pr in prs[:recent]:
-        n = pr["number"]
-        for r in client.rest("GET", f"/repos/{org}/{repo}/pulls/{n}/reviews", params={"per_page": 100}) or []:
+
+    def reads(n: int) -> tuple[list[Any], list[Any], list[Any]]:
+        return tuple(client.rest("GET", f"/repos/{org}/{repo}/{tail}", params={"per_page": 100}) or []
+                     for tail in (f"pulls/{n}/reviews", f"issues/{n}/comments", f"issues/{n}/events"))
+
+    numbers = [pr["number"] for pr in prs[:recent]]
+    for n, (reviews, comments, events) in zip(numbers, parallel(reads, numbers)):
+        for r in reviews:
             if r.get("state") in ("APPROVED", "CHANGES_REQUESTED"):
                 note(r.get("user"), f"reviewed #{n}")
             if parse_attestation(r.get("body") or "") is not None:
                 note(r.get("user"), f"attested #{n}")
-        for c in client.rest("GET", f"/repos/{org}/{repo}/issues/{n}/comments", params={"per_page": 100}) or []:
+        for c in comments:
             if parse_attestation(c.get("body") or "") is not None:
                 note(c.get("user"), f"attested #{n}")
-        for e in client.rest("GET", f"/repos/{org}/{repo}/issues/{n}/events", params={"per_page": 100}) or []:
+        for e in events:
             if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == verified_label:
                 note(e.get("actor"), f"set {verified_label} on #{n}")
             elif e.get("event") == "merged":
@@ -581,10 +645,11 @@ def open_pr_policy_rows(client: Any, org: str, repo: str, contexts: list[str], l
     description, which names who satisfied it and whether that identity is human or agent)."""
     marks = {"success": "✔", "failure": "✗", "error": "✗", "pending": "…"}
     rows = []
-    prs = client.rest("GET", f"/repos/{org}/{repo}/pulls", params={"state": "open", "per_page": limit}) or []
-    for pr in prs[:limit]:
+    prs = (client.rest("GET", f"/repos/{org}/{repo}/pulls", params={"state": "open", "per_page": limit}) or [])[:limit]
+    states = parallel(lambda sha: client.rest("GET", f"/repos/{org}/{repo}/commits/{sha}/status",
+                                              params={"per_page": 100}) or {}, [pr["head"]["sha"] for pr in prs])
+    for pr, got in zip(prs, states):
         head = pr["head"]["sha"]
-        got = client.rest("GET", f"/repos/{org}/{repo}/commits/{head}/status", params={"per_page": 100}) or {}
         posted = {s["context"]: s for s in got.get("statuses") or [] if s.get("context") in contexts}
         where = f"#{pr['number']} {pr['head']['ref']} → {pr['base']['ref']}"
         if not posted:
@@ -629,6 +694,10 @@ def _who_signs(lock: dict[str, Any], gov: Any, delivery_roles: dict[str, str], g
         decider = str(gov.kind_flow(kind).get("integrate_decider") or decider)
     team = str((delivery_roles or {}).get(decider) or f"<team for {decider}>")
     agents = gov.agent_logins if gov.autonomy_for("sign", kind, gate) == "agent" else []
+    if spec.get("signs"):
+        skill = ((lock.get("nodes") or {}).get(gate) or {}).get("skill") or "sign-gate"
+        by = f"a {team} ({decider}) member" + (f" or {' / '.join(agents)}" if agents else "")
+        return f"an attestation on the head by {by} (/{skill} {gate} <id>; its digests must match the head)"
     return f"a {team} ({decider}) approval on the head" + (f", or an attestation by {' / '.join(agents)}" if agents else "")
 
 
@@ -683,6 +752,29 @@ def pr_needs(lock: dict[str, Any], gov: Any, repo: str, repo_role: str, delivery
     if note:
         rows.append(f"every PR: {note}")
     return rows
+
+
+def delivery_next(lock: dict[str, Any], repo_role: str) -> str:
+    """The next delivery step once launchpad's checks pass: the first skill each kind's path runs in a repo of
+    this role (meta: the kind path's first skill; an app repo: the first skill that produces a service
+    artifact), grouped by skill."""
+    def flat(blocks: list[Any]) -> Any:
+        for b in blocks or []:
+            yield b
+            yield from flat(b.get("body") or [])
+
+    meta = repo_role == "meta"
+    first: dict[str, list[str]] = {}
+    for kind, graph in (lock.get("kind_graphs") or {}).items():
+        for b in flat(graph):
+            made = {(lock["artifacts"].get(a) or {}).get("role") for a in b.get("produces") or []}
+            if b.get("skill") and (meta or "service" in made):
+                first.setdefault(b["skill"], []).append(kind)
+                break
+    steps = "; ".join(f"/{skill} <id> ({', '.join(kinds)})" for skill, kinds in first.items())
+    if meta:
+        return f"file an item with the intake form (Issues → New issue), then: {steps}"
+    return f"once an item reaches this repo: {steps}"
 
 
 def harness_pr_approval(lock: dict[str, Any], gov: Any, delivery_roles: dict[str, str], paths: list[str]) -> str:

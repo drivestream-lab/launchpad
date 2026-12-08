@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -85,7 +86,8 @@ def run_board_bind(
         targets = [programme.meta_repo]
     elif repo_name:
         if repo_name not in governance.repos:
-            print(f"ERROR: repo '{repo_name}' not in governance", file=sys.stderr)
+            print(f"ERROR: repo '{repo_name}' not in governance — add it under repos: in "
+                  f"{governance_path.name}, or pass --meta", file=sys.stderr)
             return 1
         targets = [repo_name]
     else:
@@ -133,4 +135,13 @@ def run_board_bind(
                 f"  ✔  recorded project_board.number {binding.number} in {governance_path.name}"
             )
 
+    client = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
+    lp = f"launchpad {'--client ' + client + ' ' if client else ''}"
+    flag = "--meta" if meta else f"--repo {repo_name or programme.meta_repo}"
+    print_next_box(
+        [
+            f"{lp}status {flag}  # the Programme board row shows the contract's Status options",
+            "/sync-board <id>  # after each gate that carries it (prayog workflow)",
+        ]
+    )
     return 0

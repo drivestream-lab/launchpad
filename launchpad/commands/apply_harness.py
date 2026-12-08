@@ -486,6 +486,25 @@ def _seed_policy_files(repo_path: Path, *, governance, role: str, org: str, deli
         print(f"  ✔  policy check  ← contract + governance  →  {rel}")
 
 
+def _warn_seeded_drift(dest: Path, tpl_path: Path, kit_rel: str, shown: int = 20) -> None:
+    """A seeded file the repo owns (it adds its own build steps) is never overwritten; when it differs from the
+    current template, say so with the diff, so template fixes reach existing repos by hand."""
+    import difflib
+    have = dest.read_text(encoding="utf-8").splitlines()
+    want = tpl_path.read_text(encoding="utf-8").splitlines()
+    if have == want:
+        return
+    rel = f".github/workflows/{dest.name}"
+    diff = list(difflib.unified_diff(have, want, f"{rel} (yours)", f"{kit_rel} (template)", lineterm="", n=1))
+    print(f"  WARN: {rel} differs from launchpad's template ({kit_rel}); it is yours, so it is not overwritten — "
+          f"merge the template's changes below into it by hand (or delete it and re-run apply-harness to take the "
+          f"template), then land it through a pull request")
+    for line in diff[:shown]:
+        print(f"      {line}")
+    if len(diff) > shown:
+        print(f"      … {len(diff) - shown} more diff line(s)")
+
+
 def _seed_delivery_workflows(
     repo_path: Path,
     *,
@@ -512,6 +531,7 @@ def _seed_delivery_workflows(
         if not apply:
             if dest.is_file():
                 print(f"    [dry-run] skip (exists)  .github/workflows/{workflow_name}")
+                _warn_seeded_drift(dest, tpl_path, kit_rel)
             else:
                 print(
                     f"    [dry-run] .github/workflows/{workflow_name}  ← {kit_rel}"
@@ -520,6 +540,7 @@ def _seed_delivery_workflows(
 
         if dest.is_file():
             print(f"  –  skip (exists)  .github/workflows/{workflow_name}")
+            _warn_seeded_drift(dest, tpl_path, kit_rel)
             continue
 
         dest.parent.mkdir(parents=True, exist_ok=True)

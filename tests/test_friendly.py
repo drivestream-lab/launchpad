@@ -575,3 +575,85 @@ def test_the_interview_next_points_at_doctor_and_the_one_sequence(tmp_path, monk
     assert "apply-gates" not in box  # the commands after doctor come from each NEXT, not a partial list
     stub = (tmp_path / "env.d" / "demo.env").read_text(encoding="utf-8")
     assert "fine-grained" in stub and "docs/bootstrap.md §1" in stub and "repo, admin:org, workflow, project" in stub
+
+
+def test_an_audit_finding_row_names_its_repair_or_a_second_human() -> None:
+    """launchpad#154 L1/L5: the status row and NEXT carry the filled-in repair command; when every decider who
+    may sign the repair authored the change, the fix is a second human in the decider team."""
+    import sys
+    sys.path.insert(0, str(ROOT / "tests"))
+    from test_v3_policies import _config, _gov
+
+    from launchpad.v3.policies import audit_finding_rows
+
+    cfg = _config(_gov({"agents": [{"login": "shop-bot", "type": "machine-user", "model": "m1"}]}), "shop-meta", "meta")
+    repo = "/repos/acme/shop-meta"
+    issue = {"number": 2, "title": "policy-audit: ungated change on develop (333a92e)",
+             "body": "PR #1 added the policy files without a decider approval on 7575c67: …"}
+
+    def gh(opener: str) -> _Repo:
+        return _Repo({f"{repo}/pulls/1": {"head": {"sha": "7" * 40, "ref": "harness/PIN-89716fd"},
+                                          "base": {"ref": "develop"}, "user": {"login": opener}},
+                      f"{repo}/pulls/1/commits": [{"sha": "7" * 40, "author": {"login": opener}, "parents": [{}]}],
+                      f"{repo}/pulls/1/files": [{"filename": "prayog-skills", "status": "added"}]})
+
+    (row, fix), = audit_finding_rows(gh("ops"), "acme", "shop-meta", cfg, [issue], "launchpad ", "--meta")
+    assert "nobody may sign its repair" in row and fix.startswith("add a second human to shop-ops")
+    assert "launchpad init-client --meta --apply" in fix and "/sign-gate harness PIN-89716fd --repair" in fix
+    (row, fix), = audit_finding_rows(gh("shop-bot"), "acme", "shop-meta", cfg, [issue], "launchpad ", "--meta")
+    assert fix == "/sign-gate harness PIN-89716fd --repair (signed by ops), then close issue #2" and fix in row
+
+
+def test_a_clean_status_names_the_next_delivery_step() -> None:
+    from launchpad.v3.contract import load_lock
+    from launchpad.v3.policies import delivery_next
+
+    meta = delivery_next(load_lock(), "meta")
+    assert meta.startswith("file an item with the intake form") and "/triage-item <id> (initiative" in meta
+    assert "/ground-prd <id> (initiative" in delivery_next(load_lock(), "service")
+
+
+def test_board_bind_apply_ends_with_a_next_box(tmp_path, monkeypatch, capsys) -> None:
+    """launchpad#154 L2."""
+    import launchpad.commands.board_bind as bb
+
+    cfg = tmp_path / "config"
+    cfg.mkdir()
+    (cfg / "governance-acme.yaml").write_text("x", encoding="utf-8")
+    (cfg / "programme.yaml").write_text("x", encoding="utf-8")
+
+    class _Gov:
+        org, project_board, repos = "acme", {"enabled": True, "name": "Shop", "number": 3}, {}
+
+    class _Prog:
+        meta_repo = "shop-meta"
+
+    class _Binding:
+        configured, enabled, name, number, url = True, True, "Shop", None, ""
+
+    class _Forge:
+        def __init__(self, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def ensure_project_board(self, org, name):
+            return "P1"
+
+        def link_repo_to_project(self, org, repo, board):
+            pass
+
+    monkeypatch.setenv("LAUNCHPAD_CLIENT", "shop")
+    monkeypatch.setattr(bb, "load_governance", lambda p: _Gov())
+    monkeypatch.setattr(bb, "load_programme", lambda p: _Prog())
+    monkeypatch.setattr(bb, "resolve_board_binding", lambda org, pb: _Binding())
+    monkeypatch.setattr(bb, "enrich_board_binding", lambda b, c: b)
+    monkeypatch.setattr(bb, "GitHubForgeProvider", _Forge)
+    monkeypatch.setattr("launchpad.github_client.GitHubClient", _Forge)
+    assert bb.run_board_bind(meta=True, apply=True, config_dir=cfg) == 0
+    out = capsys.readouterr().out
+    assert "NEXT" in out and "launchpad --client shop status --meta" in out and "/sync-board" in out

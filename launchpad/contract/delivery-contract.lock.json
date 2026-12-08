@@ -196,7 +196,8 @@
       "owner": "tech-lead",
       "ask": "always",
       "escalation": true,
-      "mention": "design-decider"
+      "mention": "design-decider",
+      "dependency": "blocks"
     },
     "reclassify": {
       "lane": "pm",
@@ -409,15 +410,26 @@
         "sub-agent"
       ],
       "act": [
+        "triage",
+        "author",
+        "judge",
         "code",
         "review",
         "verify",
         "sign",
-        "accept"
+        "accept",
+        "close",
+        "sync",
+        "configure"
       ],
       "actor_type": [
         "human",
         "agent"
+      ],
+      "answered_by": [
+        "owner",
+        "acting",
+        "policy"
       ]
     }
   },
@@ -461,6 +473,25 @@
     "actor-type",
     "model"
   ],
+  "stamp_acts": {
+    "triage-item": "triage",
+    "write-outline": "author",
+    "write-prd": "author",
+    "write-spec": "author",
+    "write-tests": "author",
+    "ground-prd": "judge",
+    "run-readiness": "judge",
+    "review-spec": "judge",
+    "check-stale": "judge",
+    "eval-skill": "judge",
+    "review-learnings": "judge",
+    "build-task": "code",
+    "review-change": "review",
+    "close-wave": "close",
+    "sign-gate": "sign",
+    "sync-board": "sync",
+    "setup-required-checks": "configure"
+  },
   "question_fields": [
     "question",
     "scenario",
@@ -470,6 +501,7 @@
     "raiser",
     "blocks",
     "answer",
+    "answered-by",
     "round",
     "applies-to",
     "kind"
@@ -1921,6 +1953,7 @@
       "pull-request",
       "head",
       "facts-head",
+      "digest-algorithm",
       "digests",
       "artifact-paths",
       "upstream-heads",
@@ -1942,6 +1975,7 @@
       "raiser",
       "blocks",
       "answer",
+      "answered-by",
       "round",
       "applies-to",
       "kind"
@@ -2012,6 +2046,17 @@
       "stale",
       "escaped-defect"
     ]
+  },
+  "attestation_digest": {
+    "algorithm": "sha256",
+    "encoding": "hex",
+    "file": "content-sha256",
+    "directory": "sorted-path-and-file-digest",
+    "paths-relative-to": "repo-root",
+    "text-encoding": "utf-8",
+    "line": "{path} {file-digest}",
+    "separator": "\n",
+    "trailing-newline": true
   },
   "skill_roles": {
     "build-task": "software-engineer",
@@ -2521,7 +2566,7 @@
         "policy-json",
         "audit-findings"
       ],
-      "passes": "an approval on the current head by a decider of the gate (policy.json gates.<gate>.deciders), or an accepted attestation (records.attestation.accept); guarded_paths met; digests match; the upstream receipt is present; and no open policy-audit finding on the head branch"
+      "passes": "for a gate that signs nothing (signs empty), an approval on the current head by a decider of the gate (policy.json gates.<gate>.deciders); for a gate that signs artifacts, an accepted attestation (records.attestation.accept, digests included) posted by a decider in its Approve review on the current head or by an agent autonomy.sign allows; guarded_paths met; the upstream receipt is present; and no open policy-audit finding on the head branch"
     },
     "policy-audit": {
       "applies_to": [
@@ -2695,6 +2740,12 @@
   ],
   "kind_graphs": {
     "initiative": [
+      {
+        "block": "review",
+        "skill": "triage-item",
+        "role": "product-manager",
+        "next": "write-outline"
+      },
       {
         "block": "step",
         "skill": "write-outline",

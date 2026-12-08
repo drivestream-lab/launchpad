@@ -545,7 +545,12 @@ GITHUB_DEFAULT_LABELS = frozenset(
 
 
 def list_labels(client: GitHubClient, org: str, repo: str) -> list[str]:
-    names: list[str] = []
+    return list(repo_labels(client, org, repo))
+
+
+def repo_labels(client: GitHubClient, org: str, repo: str) -> dict[str, dict[str, Any]]:
+    """Every label on the repo by name, read in pages of 100 (one read instead of one per label)."""
+    names: dict[str, dict[str, Any]] = {}
     page = 1
     while True:
         payload = client.rest(
@@ -557,7 +562,7 @@ def list_labels(client: GitHubClient, org: str, repo: str) -> list[str]:
             break
         for item in payload:
             if isinstance(item, dict) and item.get("name"):
-                names.append(str(item["name"]))
+                names[str(item["name"])] = item
         if len(payload) < 100:
             break
         page += 1
