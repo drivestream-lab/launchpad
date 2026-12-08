@@ -492,6 +492,11 @@
     "sync-board": "sync",
     "setup-required-checks": "configure"
   },
+  "stamp_since": {
+    "act": "3.0.0-rc.8",
+    "actor-type": "3.0.0-rc.8",
+    "bad-supersedes": "3.0.0-rc.8"
+  },
   "question_fields": [
     "question",
     "scenario",
@@ -1868,7 +1873,8 @@
       "dropped"
     ],
     "on_missing": "stop",
-    "repair": "/sign-gate {gate} {id} --repair"
+    "repair": "/sign-gate {gate} {id} --repair",
+    "repair_title": "repair: {gate} {id}"
   },
   "stops": {
     "comment": "required",
@@ -2688,7 +2694,7 @@
       "verified_label": "task/verified",
       "guarded_paths": "[{path, deciders: [login]}]",
       "owners": "[{path, deciders: [login]}] \u2014 the code-owner map, from github.reviewers",
-      "gates": "{<gate>: {decider_team: slug, deciders: [login], attesters: [login], signs: [artifact path template], sign: \"/sign-gate <gate> {id}\"}} \u2014 signs empty: a decider approval is the sign; signs set: an accepted attestation (records.attestation.accept)",
+      "gates": "{<gate>: {decider_team: slug, deciders: [login], attesters: [login], signs: [artifact path template], drops: [artifact path template], sign: \"/sign-gate <gate> {id}\"}} \u2014 drops: the artifacts whose drop-at is the gate \u2014 signs empty: a decider approval is the sign; signs set: an accepted attestation (records.attestation.accept)",
       "attestation_digest": "the lock attestation_digest (records.attestation.digest without the example): the rule the evaluator verifies digests with",
       "agents": "[login] \u2014 governance agents (any other identity is a person)",
       "autonomy": "{sign|review|verify|accept: {<gate>|<kind>|*: human|agent}} \u2014 governance autonomy (sign: {<gate>: {<kind>|*: \u2026}})",
