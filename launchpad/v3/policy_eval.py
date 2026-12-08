@@ -502,6 +502,29 @@ def algorithm(cfg: dict[str, Any] | None = None) -> str:
     return str(((cfg or {}).get("attestation_digest") or {}).get("algorithm") or "sha256")
 
 
+def version_key(v: Any) -> tuple | None:
+    """A skill-version as a sortable key: 3.0.0-rc.7 < 3.0.0-rc.8 < 3.0.0; None when it is not one."""
+    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?", str(v or "").strip())
+    if not m:
+        return None
+    a, b, c, rc = m.groups()
+    return int(a), int(b), int(c), int(rc) if rc else float("inf")
+
+
+def since(cfg: dict[str, Any], name: str) -> str:
+    """The skill-version that made an attestation field required (policy.json attestation_since, from the
+    lock's stamp_since `attestation.<field>`), or ''."""
+    return str((cfg.get("attestation_since") or {}).get(name) or "")
+
+
+def stamped_before(cfg: dict[str, Any], fields: dict[str, Any], name: str) -> bool:
+    """The attestation's stamp skill-version is before the version that made the field required (stamp.since):
+    a skill bump never refuses an attestation signed before it."""
+    stamp = fields.get("stamp") if isinstance(fields.get("stamp"), dict) else {}
+    have, want = version_key(stamp.get("skill-version")), version_key(since(cfg, name))
+    return have is not None and want is not None and have < want
+
+
 def content_digest(data: bytes, algo: str = "sha256") -> str:
     """attestation_digest for a file: the hex digest of its raw bytes."""
     return hashlib.new(algo, data).hexdigest()
@@ -556,8 +579,11 @@ def digest_problem(cfg: dict[str, Any], f: Facts, fields: dict[str, Any], gate: 
     paths = fields.get("artifact-paths")
     digests = fields.get("digests")
     algo = algorithm(cfg)
-    if str(fields.get("digest-algorithm") or "") != algo:
-        return f"digest-algorithm {fields.get('digest-algorithm') or '?'} is not {algo}"
+    given = str(fields.get("digest-algorithm") or "")
+    if not given and not stamped_before(cfg, fields, "digest-algorithm"):
+        return f"it lacks digest-algorithm (records.attestation; required since {since(cfg, 'digest-algorithm')})"
+    if given and given != algo:  # absent on an attestation stamped before the field: the contract's algorithm
+        return f"digest-algorithm {given} is not {algo}"
     if not isinstance(paths, list) or not paths or not all(isinstance(p, str) for p in paths):
         return "it lists no artifact-paths"
     if not isinstance(digests, dict) or set(digests) != set(paths):
