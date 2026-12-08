@@ -51,13 +51,26 @@ def _worktrees(repo_path: Path) -> list[str]:
     return found
 
 
+# The .gitignore blocks apply-harness seeds (skill links, build output). An untracked path they ignore is
+# never a change to land, even in a clone whose .gitignore does not carry them yet.
+MANAGED_IGNORES = tuple(Path(__file__).resolve().parent.parent / "templates" / name
+                        for name in ("gitignore.harness", "gitignore.build"))
+
+
 def dirty_paths(repo_path: Path) -> list[str]:
-    """Uncommitted paths a person should land — registered git worktrees left out.
+    """Uncommitted paths a person should land: tracked changes, and untracked paths that neither the clone's
+    .gitignore nor launchpad's managed ignore blocks (MANAGED_IGNORES: `.next/`, `node_modules/`, …) exclude.
+    Registered git worktrees are left out.
 
     A worktree nested in the clone (e.g. `.worktrees/<name>`) shows up as an
     untracked directory; committing it would commit another checkout, so it is
     never listed, never shown and never put into a `git add`."""
     trees = _worktrees(repo_path)
+    managed = [f"--exclude-from={p}" for p in MANAGED_IGNORES if p.is_file()]
+
+    def untracked(*args: str, own: bool = False) -> list[str]:
+        out = _git(repo_path, "ls-files", "--others", "--exclude-standard", *([] if own else managed), *args)
+        return [ln.strip() for ln in out.splitlines() if ln.strip()]
 
     def is_tree(path: str) -> bool:
         path = path.rstrip("/")
@@ -67,16 +80,18 @@ def dirty_paths(repo_path: Path) -> list[str]:
         return path.endswith("/") and any(t.startswith(path) for t in trees)
 
     paths: set[str] = set()
-    for line in _git(repo_path, "status", "--porcelain").splitlines():
+    for line in _git(repo_path, "status", "--porcelain", "--untracked-files=no").splitlines():
         path = line[3:].strip()
-        if not path or is_tree(path):
+        if path and not is_tree(path):
+            paths.add(path)
+    for path in untracked("--directory", own=True):  # folded into folders by the clone's own ignores
+        if is_tree(path):
             continue
-        if holds_tree(path):  # an untracked folder that also holds a worktree: list what else is in it
-            for sub in _git(repo_path, "status", "--porcelain", "--untracked-files=all", "--", path).splitlines():
-                if sub[3:].strip() and not is_tree(sub[3:].strip()):
-                    paths.add(sub[3:].strip())
-            continue
-        paths.add(path)
+        kept = [p for p in untracked("--", path) if not is_tree(p)]
+        if not path.endswith("/") or (not holds_tree(path) and len(kept) == len(untracked("--", path, own=True))):
+            paths.update([path] if kept else [])
+        else:  # it holds a worktree or build output: name its other files, so `git add` never takes either
+            paths.update(kept)
     return sorted(paths)
 
 

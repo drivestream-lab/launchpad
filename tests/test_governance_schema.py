@@ -301,6 +301,16 @@ def test_the_seeded_ci_job_is_required_by_default(tmp_path) -> None:
     assert _gov(repo={"required_checks": {"feature": ["pytest"]}}).required_checks("shop-api") == {"feature": ["pytest"]}
 
 
+def test_a_meta_repo_gets_no_seeded_ci_so_ci_is_not_required_there() -> None:
+    """launchpad#164 LC1: apply-harness seeds the CI workflow into code repos only; requiring its `ci` on meta
+    would block every meta pull request."""
+    from launchpad.schema.governance import seeds_ci
+    gov = _gov()
+    assert gov.required_checks("shop-meta") == {}
+    assert gov.required_checks("shop-api") == {"integration": ["ci"], "feature": ["ci"], "release": ["ci"]}
+    assert not seeds_ci("meta") and seeds_ci("service") and seeds_ci("frontend")
+
+
 # ── item ids (#162): formats per kind and the codes they name, from the lock ────
 
 

@@ -51,6 +51,28 @@ def test_an_unregistered_nested_folder_is_still_listed(clone: Path) -> None:
     assert dirty_paths(clone) == ["docs/"]
 
 
+def test_untracked_build_output_is_never_a_change_to_land(clone: Path) -> None:
+    """launchpad#164 LC3: `.next/`, `node_modules/`, `next-env.d.ts`, `__pycache__/` are build output (the managed
+    gitignore.build block), even before the clone's .gitignore carries it; the clone's own .gitignore counts too."""
+    for d in ("node_modules/react", ".next/cache", "app/__pycache__"):
+        (clone / d).mkdir(parents=True)
+        (clone / d / "x").write_text("x\n", encoding="utf-8")
+    (clone / "next-env.d.ts").write_text("x\n", encoding="utf-8")
+    (clone / "app" / "page.tsx").write_text("x\n", encoding="utf-8")
+    (clone / "coverage").mkdir()
+    (clone / "coverage" / "lcov.info").write_text("x\n", encoding="utf-8")
+    (clone / ".gitignore").write_text("coverage/\n", encoding="utf-8")
+    assert dirty_paths(clone) == [".gitignore", "app/page.tsx"]  # never app/: git add app/ would take __pycache__
+
+
+def test_a_tracked_change_is_still_listed(clone: Path) -> None:
+    (clone / "README.md").write_text("x\n", encoding="utf-8")
+    _git(clone, "add", "README.md")
+    _git(clone, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "readme")
+    (clone / "README.md").write_text("y\n", encoding="utf-8")
+    assert dirty_paths(clone) == ["README.md"]
+
+
 def test_the_pr_command_never_adds_a_worktree(clone: Path) -> None:
     from launchpad.v3.contract import load_lock
 

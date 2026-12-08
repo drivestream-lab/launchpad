@@ -17,10 +17,10 @@ lock owns those.
 | `.launchpad/labels.yaml`, `.launchpad/ruleset.yaml` | the contract's labels and rulesets |
 | artifact folders (`docs/…`) | the contract's repo layout for the role |
 | `.github/workflows/policy*.yml`, `.github/prayog/policy.json`, `.github/prayog/policy_eval.py` | the generated policy checks (contract + governance) |
-| `.github/workflows/ci.yml` | `github/workflows/ci.yml`, a placeholder job named `ci` (a required check by default: governance `required_checks`); skipped if the file exists |
+| `.github/workflows/ci.yml` | `github/workflows/ci.yml`, a placeholder job named `ci` (a required check by default: governance `required_checks`); code repos only, never meta; skipped if the file exists |
 | `AGENTS.md` (managed block) | `AGENTS.md` (app) or `AGENTS.meta.md` (meta) |
 | `CLAUDE.md` | written once, never overwritten |
-| `.gitignore` (managed block) | `gitignore.harness` |
+| `.gitignore` (managed blocks) | `gitignore.harness` (skill links), `gitignore.build` (build output: `status` never asks to commit it) |
 
 `status` reports drift in every generated file; `apply-harness` rewrites it.
 The seeded `ci.yml` runs on pull requests into `develop`, `main` and

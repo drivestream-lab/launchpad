@@ -3,10 +3,13 @@
 launchpad copies this file verbatim to `.github/prayog/policy_eval.py`; the
 generated workflows run it from the commit their own definition was loaded
 from (pull_request_target, issue_comment and workflow_run: the default branch,
-which launchpad makes the integration branch). It never checks out or runs
-pull-request code, and reads its configuration, `.github/prayog/policy.json`,
-at the pull request's BASE ref (at the default branch when the base has none
-yet: a release branch before its first release).
+which launchpad makes the integration branch; the branch checks: the pull
+request's base commit). It never checks out or runs pull-request code, and
+reads its configuration, `.github/prayog/policy.json`, from that same checkout
+(the file next to it), so the evaluator and its configuration never come from
+different harness versions. policy.json carries `schema_version`; on any other
+version, or any error, the evaluator still posts a failure that names the fix
+(re-run apply-harness and land its pull request), never crashes silently.
 
 Modes (argv[1]):
   evaluate      policy.yml: posts the commit statuses policy-review, policy-gate and
@@ -46,6 +49,7 @@ import json
 import os
 import re
 import sys
+import traceback
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -53,6 +57,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 POLICY_JSON = ".github/prayog/policy.json"
+# The policy.json shape this evaluator reads. launchpad writes it into policy.json (policies.policy_config);
+# bump it with any change to the shape the evaluator relies on.
+SCHEMA_VERSION = 1
+HARNESS_FIX = "re-run launchpad apply-harness --apply on this repo and land its pull request"
 NA = "n/a"
 BOOTSTRAP = "policy files not yet on the base branch: bootstrap PR"
 STATUS_MAX = 140  # GitHub caps a commit status description at 140 characters
@@ -1032,12 +1040,52 @@ def audit_prefix(branch: str) -> str:
     return f"policy-audit: ungated change on {branch} ("
 
 
+# ── configuration ────────────────────────────────────────────────────────────
+
+
+class ConfigError(Exception):
+    """policy.json is unreadable or of a schema this evaluator does not read; the message names the fix."""
+
+
+def check_config(cfg: Any) -> dict[str, Any]:
+    """The parsed policy.json when its schema_version is the one this evaluator reads, else ConfigError."""
+    if not isinstance(cfg, dict):
+        raise ConfigError(f"{POLICY_JSON} is not a JSON object — {HARNESS_FIX}")
+    got = cfg.get("schema_version")
+    if got != SCHEMA_VERSION:
+        older = "an older" if got is None or (isinstance(got, int) and got < SCHEMA_VERSION) else "an unknown"
+        raise ConfigError(f"{POLICY_JSON} has {older} schema ({got if got is not None else 'no schema_version'}; "
+                          f"this evaluator reads {SCHEMA_VERSION}) — {HARNESS_FIX}")
+    return cfg
+
+
+def load_config(path: str) -> dict[str, Any] | None:
+    """policy.json from the evaluator's own checkout, checked; None when it is not there (the bootstrap PR)."""
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, encoding="utf-8") as fh:
+            cfg = json.load(fh)
+    except (OSError, ValueError) as exc:
+        raise ConfigError(f"{POLICY_JSON} is unreadable ({exc}) — {HARNESS_FIX}") from exc
+    return check_config(cfg)
+
+
+def failure_text(exc: BaseException) -> str:
+    """A failure status for an evaluator that could not decide: the fix first, so the 140-character cut keeps it."""
+    if isinstance(exc, ConfigError):
+        return str(exc)
+    return f"policy evaluator failed — {HARNESS_FIX} ({type(exc).__name__}: {exc})"
+
+
 # ── GitHub I/O ───────────────────────────────────────────────────────────────
 
 
 class GitHub:
-    def __init__(self, token: str, repo: str, api: str = "https://api.github.com") -> None:
+    def __init__(self, token: str, repo: str, api: str = "https://api.github.com",
+                 policy_path: str = os.path.join(os.path.dirname(os.path.abspath(__file__)), "policy.json")) -> None:
         self.token, self.repo, self.api = token, repo, api.rstrip("/")
+        self.policy_path = policy_path
 
     def req(self, method: str, path: str, body: Any = None, params: dict[str, Any] | None = None) -> Any:
         url = self.api + path + ("?" + urllib.parse.urlencode(params) if params else "")
@@ -1079,16 +1127,11 @@ class GitHub:
             raise
         return True
 
-    def config_for(self, base: str, default: str) -> dict[str, Any] | None:
-        """policy.json at the base, else at the default branch (the integration branch: a release branch
-        has no policy files before its first release); None when neither has it (the bootstrap PR)."""
-        for ref in dict.fromkeys(r for r in (base, default) if r):
-            try:
-                return self.config(ref)
-            except urllib.error.HTTPError as exc:
-                if exc.code != 404:
-                    raise
-        return None
+    def trusted_config(self) -> dict[str, Any] | None:
+        """policy.json from the commit the evaluator itself runs from (the file next to it in the sparse
+        checkout): never the pull request's base or head, so a branch cut before a harness bump cannot pair
+        a new evaluator with an old configuration. None before the policy files exist (the bootstrap PR)."""
+        return load_config(self.policy_path)
 
     def open_findings(self, branch: str) -> list[str]:
         prefix = audit_prefix(branch)
@@ -1247,9 +1290,25 @@ def run_evaluate(gh: GitHub, event_name: str, event: dict[str, Any], run_url: st
         print("no pull request for this event")
         return 0
     pr = gh.req("GET", gh.r(f"/pulls/{number}"))
-    cfg = gh.config_for(pr["base"]["ref"], (event.get("repository") or {}).get("default_branch", ""))
+    cfg: dict[str, Any] | None = None
+    try:
+        cfg = gh.trusted_config()
+        return _evaluate_pr(gh, event_name, event, run_url, number, pr, cfg)
+    except Exception as exc:  # never end without a status: post the failure and its fix, then fail the job
+        traceback.print_exc()
+        why = failure_text(exc)
+        role = base_role(pr["base"]["ref"], cfg) if cfg and not isinstance(exc, ConfigError) else None
+        contexts = (cfg or {}).get("role_checks", {}).get(role) if role else None
+        for context in contexts or ["policy-gate"]:
+            gh.status(pr["head"]["sha"], Verdict(context, False, why, [HARNESS_FIX]), run_url)
+        _summary([f"## policy on #{number}: failure — {why}", f"  - NEXT: {HARNESS_FIX}"])
+        return 1
+
+
+def _evaluate_pr(gh: GitHub, event_name: str, event: dict[str, Any], run_url: str, number: int,
+                 pr: dict[str, Any], cfg: dict[str, Any] | None) -> int:
     if cfg is None:
-        print(f"{BOOTSTRAP}: no {POLICY_JSON} on {pr['base']['ref']} or the default branch yet")
+        print(f"{BOOTSTRAP}: no {POLICY_JSON} on the default branch yet")
         return 0
     if base_role(pr["base"]["ref"], cfg) is None:
         print(f"base {pr['base']['ref']}: not a governed branch")
@@ -1277,7 +1336,20 @@ def run_evaluate(gh: GitHub, event_name: str, event: dict[str, Any], run_url: st
 def run_audit(gh: GitHub, event: dict[str, Any], actor: str, run_url: str) -> int:
     branch = str(event.get("ref", "")).removeprefix("refs/heads/")
     sha = event.get("after") or os.environ.get("GITHUB_SHA", "")
-    cfg = gh.config(sha)
+    try:
+        cfg = gh.trusted_config()
+        if cfg is None:
+            raise ConfigError(f"no {POLICY_JSON} next to the evaluator — {HARNESS_FIX}")
+        return _audit_push(gh, cfg, branch, sha, actor, run_url)
+    except Exception as exc:  # never end without a status
+        traceback.print_exc()
+        why = failure_text(exc)
+        gh.status(sha, Verdict("policy-audit", False, why, [HARNESS_FIX]), run_url)
+        _summary([f"## policy-audit {branch} {short(sha)}: failure — {why}", f"  - NEXT: {HARNESS_FIX}"])
+        return 1
+
+
+def _audit_push(gh: GitHub, cfg: dict[str, Any], branch: str, sha: str, actor: str, run_url: str) -> int:
     prs = gh.req("GET", gh.r(f"/commits/{sha}/pulls"))
     pr = next((p for p in prs if p.get("merged_at") and p["base"]["ref"] == branch and p.get("merge_commit_sha") == sha),
               None)
@@ -1324,22 +1396,46 @@ def run_audit(gh: GitHub, event: dict[str, Any], actor: str, run_url: str) -> in
     return 0
 
 
+BRANCH_CHECK_NAMES = {"branch-name": "policy-branch-name", "merge-source": "policy-merge-source"}
+
+
+def _workflow_escape(text: str) -> str:
+    return text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def report_branch_check(mode: str, ok: bool, text: str) -> None:
+    """A branch check's verdict where the pull request shows it: an annotation on the check run (the description,
+    cut to GitHub's 140 characters), the job summary (in full) and the log."""
+    check = BRANCH_CHECK_NAMES.get(mode, mode)
+    level = "notice" if ok else "error"
+    print(f"::{level} title={check}::{_workflow_escape(description(text))}")
+    _summary([f"## {check}: {'success' if ok else 'failure'} — {text}"])
+    print(("OK: " if ok else "REFUSED: ") + text)
+
+
 def run_branch_check(mode: str, gh: GitHub, event: dict[str, Any]) -> int:
+    """policy-branch-name / policy-merge-source. A check run belongs to the head commit, and every pull request
+    with that head shows it, so the verdict names the pull request and head branch it was computed for."""
     pr = event.get("pull_request") or {}
     head, base = pr["head"]["ref"], pr["base"]["ref"]
-    cfg = gh.config_for(base, (event.get("repository") or {}).get("default_branch", ""))
-    if cfg is None:
-        print(f"OK: {BOOTSTRAP}")
-        return 0
-    if mode == "branch-name":
-        ok, why = branch_name_verdict(head, base, cfg)
-    else:
-        role = base_role(base, cfg)
-        got = classify(head, cfg) or {}
-        rules = containment(cfg, got, role) if role else []
-        tips = {r["branch"]: tip for r in rules if (tip := gh.tip_contained(r["branch"], pr["head"]["sha"]))}
-        ok, why = merge_source_verdict(head, base, cfg, tips)
-    print(("OK: " if ok else "REFUSED: ") + why)
+    try:
+        cfg = gh.trusted_config()
+        if cfg is None:
+            print(f"OK: {BOOTSTRAP}")
+            return 0
+        if mode == "branch-name":
+            ok, why = branch_name_verdict(head, base, cfg)
+        else:
+            role = base_role(base, cfg)
+            got = classify(head, cfg) or {}
+            rules = containment(cfg, got, role) if role else []
+            tips = {r["branch"]: tip for r in rules if (tip := gh.tip_contained(r["branch"], pr["head"]["sha"]))}
+            ok, why = merge_source_verdict(head, base, cfg, tips)
+    except Exception as exc:  # never a bare failure: name the fix
+        traceback.print_exc()
+        ok, why = False, failure_text(exc)
+    number = f"#{pr.get('number', '?')}"
+    report_branch_check(mode, ok, f"{number} {why}" if why.startswith(head) else f"{number} {head}: {why}")
     return 0 if ok else 1
 
 
