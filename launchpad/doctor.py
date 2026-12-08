@@ -80,6 +80,21 @@ def pair_problems(harness, version: str) -> list[str]:
     return problems
 
 
+def _governance(meta_path: Path | None):
+    """The programme's governance (repo visibility for the plan check), or None when it is not there or invalid
+    (status and init-client report that)."""
+    if meta_path is None:
+        return None
+    found = sorted((meta_path / "config").glob("governance-*.yaml"))
+    if not found:
+        return None
+    try:
+        from launchpad.schema.governance import load_governance
+        return load_governance(found[0])
+    except Exception:  # noqa: BLE001 — an invalid file: init-client and status name the fix
+        return None
+
+
 def run(*, verbose: bool = False) -> int:
     errors: list[str] = []
     warnings: list[str] = []
@@ -192,12 +207,18 @@ def run(*, verbose: bool = False) -> int:
         try:
             with GitHubClient(dry_run=False) as client:
                 login = client.whoami()
-                from launchpad.preflight import token_scope_problems
-                scope_problems = token_scope_problems(client)
+                from launchpad.preflight import token_scope_problems, visibility_problems
+                scope_problems = token_scope_problems(client, str(ENV_D_DIR / f"{client_id or '<client>'}.env"))
+                gov = _governance(meta_path)
+                plan_problems = visibility_problems(client, gov.org, {r: e.visibility for r, e in gov.repos.items()}
+                                                    ) if gov is not None else []
             print(f"github user: {login}")
             errors.extend(scope_problems)
             if not scope_problems:
                 print("token scopes: OK (repo, admin:org, workflow, project)")
+            errors.extend(plan_problems)
+            if gov is not None and not plan_problems:
+                print(f"repo visibility: OK for the {gov.org} plan (rulesets enforce on every governed repo)")
         except GitHubError as exc:
             errors.append(f"GitHub API error: {exc}")
 

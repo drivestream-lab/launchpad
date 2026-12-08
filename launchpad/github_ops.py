@@ -38,13 +38,17 @@ def board_columns(client: GitHubClient, org: str, number: int) -> list[str]:
     return [o["name"] for o in _status_field(client, org, number).get("options") or []]
 
 
-def ensure_board_columns(client: GitHubClient, org: str, number: int, states: list[str]) -> bool:
-    """Make the Project's Status options the contract's board states, in order. True when changed."""
+def ensure_board_columns(client: GitHubClient, org: str, number: int, states: list[str], *, apply: bool = True) -> bool:
+    """Make the Project's Status options the contract's board states, in order. True when changed (or, in a dry
+    run, when it would change: the plan names the rename and writes nothing)."""
     status = _status_field(client, org, number)
     have = [o["name"] for o in status.get("options") or []]
     if have == list(states):
         print(f"  Board columns already match the contract: {', '.join(states)}")
         return False
+    if not apply:
+        print(f"  [dry-run] Board columns {have} → {list(states)} (contract board.states)")
+        return True
     print(f"  Board columns {have} → {list(states)} (contract board.states)")
     client.graphql(_SET_OPTIONS, {"f": status["id"], "o": [
         {"name": s, "color": "GRAY", "description": ""} for s in states]})

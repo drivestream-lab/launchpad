@@ -91,7 +91,10 @@ including the one that adds them.
 **The bootstrap pull request** (the first one, which adds `.github/prayog/`)
 cannot be gated by checks that are not on its base yet: `policy-branch-name`
 and `policy-merge-source` pass with the notice "policy files not yet on the
-base branch: bootstrap PR". Have a member of the housekeeping decider team
+base branch: bootstrap PR". That holds only while the default branch has no
+policy files either: a pull request into a base without them (`main` before
+its first release) is judged with the default branch's files, never passed as
+a bootstrap pull request. Have a member of the housekeeping decider team
 approve its head, and a member of the release decider team too (it changes
 `.github/`): the push audit then accepts the merge. Without those approvals it
 opens a `policy-audit` issue whose NEXT names the repair.
@@ -117,7 +120,7 @@ approval counts:
 | `policy-branch-name` | the head branch is a branch kind the base accepts (into `develop`: a work branch `{kind}/{id}` or the integrate branch `{kind}/{id}-integrate`) |
 | `policy-merge-source` | the head's branch kind may merge into the base; an integrate branch also contains the tip of `feature/{id}` (read through the compare API), else it fails with `merge feature/{id} into <head>, push, and re-run` |
 | `policy-review` | a task pull request meets its repo's `task_gate` level: into `feature/{id}`, and a shortcut task pull request into `develop` (a kind whose flow is `shortcut` or `shortcut-if-single-task`), which also needs `policy-gate` (its kind's integrate gate) |
-| `policy-gate` | a gate that signs artifacts (prd, spec, wave, integrate) has a valid attestation (`/sign-gate`): right gate and item, the current head, a decider `autonomy` allows, not an author, unedited, and digests that match the files at the head (read through the API); a gate that signs nothing (harness, closure, release) also passes on a decider-team approval; and no audit finding is open (for an integrate pull request: on the `feature/{id}` it contains). A work branch that could lead to two gates (prd or closure on meta, spec or closure on a service repo, and a `/sign-gate --repair` pull request from that branch) is judged as the gate whose signed files it changes, else the gate its title (`<gate>: <id>`, `repair: <gate> <id>`) or attestation names, else the gate whose papers it drops; otherwise it fails and says how to title it, never falling back to a gate that signs nothing |
+| `policy-gate` | the gate's papers are dropped (no path in its `drops`, from the contract's `artifacts.drop-at`, is left at the head: else `papers not dropped: <paths> — commit the drop (the PR's opener or agent), then sign`); a gate that signs artifacts (prd, spec, wave, integrate) has a valid attestation (`/sign-gate`): right gate and item, the current head, a decider `autonomy` allows, not an author, unedited, and digests that match the files at the head (read through the API); a gate that signs nothing (harness, closure, release) also passes on a decider-team approval; and no audit finding is open (for an integrate pull request: on the `feature/{id}` it contains). A work branch that could lead to two gates (prd or closure on meta, spec or closure on a service repo, and a `/sign-gate --repair` pull request from that branch) is judged as the gate whose signed files it changes, else the gate its title (`<gate>: <id>`, `repair: <gate> <id>`) or attestation names, else the gate whose papers it drops; otherwise it fails and says how to title it, never falling back to a gate that signs nothing |
 | `policy-audit` | pushes to governed branches carry provenance; a finding opens an issue with its NEXT |
 
 While the pull request or its item ticket carries the `hold` label, `policy-review` and `policy-gate` fail with `held: <who added hold> … — remove the hold label to resume`. The evaluator finds the item ticket from the head branch's item id: the intake issue an id like `BUG-API-32` names, else the programme issue whose body carries the board marker `<!-- prayog-board: <id> -->`. Labelling the pull request re-runs the checks; after removing `hold` from the ticket, comment on the pull request. `status` lists what is held.
@@ -126,7 +129,7 @@ Each status description leads with what is missing and who may still act (not an
 
 To redo a task in a new PR: a task has one branch name (`{kind}/{id}-{task}`, no suffix), so close the old PR and delete its branch first; the agent then re-creates the branch from `feature/{id}` with only its own commits and opens the new PR.
 
-Independence counts a merge commit's author too (a hand-resolved conflict is code); only a merge GitHub commits (committer `web-flow`, e.g. the "Update branch" button) is not counted. pull_request_target runs the base branch's policy files, so `status` flags an open feature branch whose policy files are older than the integration branch's.
+Independence counts a merge commit's author too (a hand-resolved conflict is code); only a merge GitHub commits (the contract's `merge_exempt_committers`: login `web-flow` or GitHub's noreply committer email, any case, with a signature GitHub verified; an unsigned merge naming them counts; e.g. the "Update branch" button or a pull request merged on GitHub) is not counted. `policy-branch-name` and `policy-merge-source` run the pull request's base branch's policy files, so `status` flags an open feature branch whose policy files are older than the integration branch's (its task pull requests keep the old branch checks; `policy-review` and `policy-gate` already run the integration branch's).
 
 Statuses and check runs belong to a commit, not a pull request: two pull requests with the same head show the same results, so `policy-branch-name` and `policy-merge-source` name the pull request and head branch they were computed for (`#24 feature/<id>: …`, the refusal as the check's annotation, cut to 140 characters; the job summary has it in full).
 
@@ -134,9 +137,11 @@ Statuses and check runs belong to a commit, not a pull request: two pull request
 
 `apply-rulesets` writes one ruleset per contract branch role (integration,
 feature, release): merge commits only, no native approvals, the role's policy
-checks pinned to GitHub Actions (so a status someone posts by hand never
-satisfies them), plus the repo's own `required_checks` (by default the seeded
-`ci` job, in a code repo only: meta gets no seeded `ci.yml`, so it requires none). Bypass is empty unless
+checks plus the repo's own `required_checks` (by default the seeded `ci` job,
+in a code repo only: meta gets no seeded `ci.yml`, so it requires none), every
+check pinned to GitHub Actions (so a status someone posts by hand never
+satisfies them; a check another GitHub App posts is pinned to the App the
+repo's `check_apps` names). Bypass is empty unless
 governance declares a `bypass:` list; launchpad writes that list on every run
 and never drops it.
 
@@ -148,7 +153,8 @@ event policy allows it. `apply-rulesets` creates two, by name:
 
 `status` has a **Policy checks** section: what a task pull request, a closeout
 pull request and each gate pull request need in this repo, with team names. It
-flags drift in the generated files and in `policy.json`'s decider lists,
+flags drift in the generated files on the integration branch (whatever branch
+the clone has checked out) and in `policy.json`'s decider lists,
 missing or unpinned checks, bypass actors (declared or not) and bypassed
 pushes, missing event policies, a default branch other than the integration
 branch or without `policy.yml`, and open `policy-audit` findings. The board
@@ -164,16 +170,22 @@ signing gate reads `prd: approval without attestation; sign with /sign-gate prd
 ## 5. Day N — an app repo
 
 1. Add the repo under `repos:` in `governance-<org>.yaml` (stack, role, teams,
-   visibility, `task_gate`, `wave_signoff`, `required_checks`), its stack's
-   profile in `harness-<org>.yaml` (constitution and skills), and a block in
-   `scaffold-<org>.yaml` if you scaffold it. `develop` takes pull requests
-   only: commit `config/` on a `harness/<ID>` branch (e.g. `harness/CONFIG-API`)
-   and open a pull request into `develop`; the housekeeping decider team signs.
-2. Run the Day 1 sequence with `--repo <name>` instead of `--meta`, with the
+   visibility, `code`, `task_gate`, `wave_signoff`, `required_checks`), its
+   stack's profile in `harness-<org>.yaml` (constitution and skills), and a
+   block in `scaffold-<org>.yaml` if you scaffold it.
+2. Re-apply meta: `launchpad --client <id> apply-harness --meta --apply`. Every
+   repo's `policy.json` carries the programme's repo codes (`repo_codes`), so
+   adding a repo changes meta's too (`status --meta` flags it). `develop` takes
+   pull requests only, so land `config/` with it: the NEXT box names the work
+   branch (`harness/<the next free harness id>`, e.g. `harness/HARNESS-SHOP-004`,
+   counted over every programme repo, so it never collides) and the `gh`
+   command; the housekeeping decider team signs. Re-apply every other app repo
+   the same way once the new one is enrolled.
+3. Run the Day 1 sequence with `--repo <name>` instead of `--meta`, with the
    same order: `init-client`, `apply-scaffold` (optional), `apply-harness`,
    land its pull request, `apply-gates`, `apply-rulesets`,
    `apply-forge-templates`, `status`.
-3. Set the service live in `service-catalog-<org>.yaml`.
+4. Set the service live in `service-catalog-<org>.yaml`.
 
 **Scaffold** is optional per repo: no block, or `enabled: false`, means
 launchpad does not scaffold (a brownfield repo gets `apply-harness` only).

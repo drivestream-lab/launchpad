@@ -779,6 +779,7 @@ def _apply_harness_to_repo(
             print(f"    [dry-run] constitution submodule: {con.submodule_url}@{con.ref}")
         else:
             print("    [dry-run] constitution: (none — no .cursor/rules submodule for this profile)")
+        moving = False  # the prayog-skills checkout is behind the tip the pin lands on: the plan reads the target
         for skill, concrete_ref in skill_pins:
             skill_url = f"https://github.com/{skill.org}/{skill.repo}"
             declared = skill.ref or "HEAD"
@@ -787,6 +788,7 @@ def _apply_harness_to_repo(
                                   capture_output=True, text=True).stdout.strip()
             tip_sha = target_commit
             if here and tip_sha and here != tip_sha:
+                moving = (skill.repo or "").split("/")[-1] == "prayog-skills"
                 suffix = f"  (tip moves {here[:7]} → {tip_sha[:7]})"
             elif here and tip_sha:
                 suffix = f"  (at {here[:7]}, unchanged)"
@@ -795,12 +797,26 @@ def _apply_harness_to_repo(
                 f"← {skill_url}@{concrete_ref}{suffix}"
             )
         install_community_skills(repo_path, profile, community_pins, apply=False)
-        try:
-            preview = _preview_or_resolve_skills(prayog_submodule, profile, profile_name)
-        except HarnessResolveError as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            return 1
-        if prayog_submodule.is_dir() and delivery_contract:
+        if moving:  # the checkout's skills and contract are the old tip's: the apply reads them after the move
+            print(f"    [dry-run] prayog skills: resolve from profiles/{profile_name}.yaml after the tip moves")
+            preview = None
+        else:
+            try:
+                preview = _preview_or_resolve_skills(prayog_submodule, profile, profile_name)
+            except HarnessResolveError as exc:
+                print(f"ERROR: {exc}", file=sys.stderr)
+                return 1
+        if moving and delivery_contract and target_lk is not None:
+            actual_contract = str(target_lk.get("contract") or "")
+            if actual_contract != delivery_contract:
+                print(f"ERROR: delivery contract mismatch: harness expects {delivery_contract!r}, prayog-skills at "
+                      f"{target_commit[:7]} provides {actual_contract!r} — nothing was changed.", file=sys.stderr)
+                flag = "--meta" if target == meta_repo else f"--repo {target}"
+                print_next_box([f"set delivery_contract or the prayog-skills ref in config/harness-{org}.yaml so they "
+                                f"match, then: launchpad apply-harness {flag}"])
+                return 1
+            print(f"    [dry-run] delivery contract: {actual_contract} (at {target_commit[:7]})")
+        elif prayog_submodule.is_dir() and delivery_contract:
             try:
                 actual_contract = _verify_delivery_contract(
                     prayog_submodule, delivery_contract
@@ -1176,7 +1192,28 @@ def _run_apply_harness(
     entry = gov.repos.get(target)
     repo_role = entry.role if entry else ""
     if h.delivery_contract and not repo_role:
-        return done(1, f"governance repos.{target} has no role — set role: <one of the contract's repo_roles>")
+        msg = f"governance repos.{target} has no role — set role: <one of the contract's repo_roles>"
+        print(f"ERROR: {msg}", file=sys.stderr)
+        print_next_box([f"set repos.{target}.role in {gov_path.name} (meta or service), then: launchpad apply-harness "
+                        f"{'--meta' if meta else '--repo ' + target}"])
+        return done(1, msg)
+    target_flag = "--meta" if meta else f"--repo {target}"
+    # the integration branch must exist (and be the default branch) before anything is written: a refusal after
+    # the files are written would leave a half-applied clone behind a failing exit code
+    if os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"):
+        from launchpad.github_client import GitHubClient
+        from launchpad.v3.policies import DefaultBranchError, branch_names, ensure_integration_default
+        integration = branch_names(load_lock(), gov.policy)["integration"]
+        try:
+            with GitHubClient(dry_run=False) as client:
+                default_line = ensure_integration_default(client, org, target, integration, apply=apply,
+                                                          flag=target_flag)
+        except DefaultBranchError as exc:
+            print(f"ERROR: {exc} — nothing was changed.", file=sys.stderr)
+            print_next_box([f"{str(exc).split(' — ', 1)[-1]}, then: launchpad apply-harness {target_flag}"
+                            + (" --apply" if apply else "")])
+            return done(1, str(exc))
+        print(f"  {'✔  ' if apply else ''}{default_line}")
     from launchpad.v3 import contract as _v3c
     try:
         result = _apply_harness_to_repo(
@@ -1205,24 +1242,13 @@ def _run_apply_harness(
         return done(result, "apply-harness failed")
 
     report.add_check("apply", True, f"profile: {profile_name}")
-    target_flag = "--meta" if meta else f"--repo {target}"
-    if apply and meta and not (repo_path / ".launchpad-version").is_file():
+    if meta and not (repo_path / ".launchpad-version").is_file():
         from launchpad import __version__
-        (repo_path / ".launchpad-version").write_text(__version__ + "\n", encoding="utf-8")
-        print(f"  ✔  .launchpad-version {__version__} (the installed launchpad; doctor compares it)")
-    if os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"):
-        from launchpad.github_client import GitHubClient
-        from launchpad.v3.policies import DefaultBranchError, branch_names, ensure_integration_default
-        integration = branch_names(load_lock(), gov.policy)["integration"]
-        try:
-            with GitHubClient(dry_run=False) as client:
-                print(f"  {'✔  ' if apply else ''}" + ensure_integration_default(
-                    client, org, target, integration, apply=apply, flag=target_flag))
-        except DefaultBranchError as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            print_next_box([f"{str(exc).split(' — ', 1)[-1]}, then: launchpad apply-harness {target_flag}"
-                            + (" --apply" if apply else "")])
-            return done(1, str(exc))
+        if apply:
+            (repo_path / ".launchpad-version").write_text(__version__ + "\n", encoding="utf-8")
+            print(f"  ✔  .launchpad-version {__version__} (the installed launchpad; doctor compares it)")
+        else:
+            print(f"    [dry-run] .launchpad-version {__version__} (the installed launchpad; doctor compares it)")
     if not apply:
         print_next_box([f"launchpad apply-harness {target_flag} --apply"])
     else:

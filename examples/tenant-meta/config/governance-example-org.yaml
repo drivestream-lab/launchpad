@@ -57,6 +57,7 @@ repos:
   example-meta:
     code: META                      # the repo's short code ({repo} in item ids)
     stack: meta-pm                  # must be a key in stack_profiles
+    role: meta                      # a contract repo role (repo_roles)
     teams: [platform-devs, pm-team] # must reference entries in teams[] above
     visibility: public
     description: Control-plane for example-org
@@ -65,6 +66,7 @@ repos:
   # example-api:
   #   code: API                     # the repo's short code ({repo} in item ids)
   #   stack: python-backend
+  #   role: service
   #   teams: [platform-devs, backend-devs]
   #   visibility: public
   #   description: Core API service

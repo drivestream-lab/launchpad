@@ -1810,8 +1810,10 @@
     ],
     "merge_commits": "count",
     "merge_exempt_committers": [
-      "web-flow"
+      "web-flow",
+      "noreply@github.com"
     ],
+    "merge_exempt_requires": "github-signature",
     "not_authors": [
       "co-authors"
     ],
@@ -2645,7 +2647,7 @@
         "policy-json",
         "audit-findings"
       ],
-      "passes": "for a gate that signs nothing (signs empty), an approval on the current head by a decider of the gate (policy.json gates.<gate>.deciders); for a gate that signs artifacts, an accepted attestation (records.attestation.accept, digests included) posted by a decider in its Approve review on the current head or by an agent autonomy.sign allows; guarded_paths met; the upstream receipt is present; and no open policy-audit finding on the head branch (for an integrate head, on the feature branch it contains)"
+      "passes": "for a gate that signs nothing (signs empty), an approval on the current head by a decider of the gate (policy.json gates.<gate>.deciders); for a gate that signs artifacts, an accepted attestation (records.attestation.accept, digests included) posted by a decider in its Approve review on the current head or by an agent autonomy.sign allows; guarded_paths met; the upstream receipt is present; no path the gate drops (policy.json gates.<gate>.drops, resolved for the item) exists at the head (refusal undropped-papers \u2014 commit the drop, then sign); and no open policy-audit finding on the head branch (for an integrate head, on the feature branch it contains)"
     },
     "policy-audit": {
       "applies_to": [

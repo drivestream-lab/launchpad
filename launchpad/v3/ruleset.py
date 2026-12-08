@@ -1,9 +1,9 @@
 """Branch rulesets from the pinned contract's rulesets: common rules + one per branch role (#95, #116, #125, #130, #140).
 
-Each role's ruleset requires the contract's checks for the role (pinned to the
-GitHub Actions App, so a hand-posted status never satisfies them) plus the
-programme's own required checks from governance (unpinned: the programme's CI
-posts them). Bypass is empty unless governance declares `bypass:`; apply-rulesets
+Each role's ruleset requires the contract's checks for the role plus the
+programme's own required checks from governance, every one pinned to the App
+that posts it (GitHub Actions, or the App governance `check_apps` names for a
+programme check), so a hand-posted status never satisfies them. Bypass is empty unless governance declares `bypass:`; apply-rulesets
 writes that list on every run, so a declared actor is never dropped.
 """
 
@@ -90,6 +90,14 @@ def resolve_bypass(client: Any, org: str, bypass: list[dict[str, str]]) -> list[
     return out
 
 
+def resolve_check_apps(client: Any, org: str, apps: dict[str, str]) -> dict[str, int]:
+    """check → App id for the governance check_apps (gov.check_apps(repo)): the checks a GitHub App other than
+    GitHub Actions posts. Raises BypassError with the fix when an App does not resolve."""
+    return {check: _id(client, f"/apps/{slug}", f"GitHub App {slug} (check_apps.{check})",
+                       f"install the App {slug} on {org}, or fix its slug under check_apps: in governance-{org}.yaml")
+            for check, slug in apps.items()}
+
+
 def _id(client: Any, path: str, what: str, fix: str) -> int:
     try:
         got = client.rest("GET", path) or {}
@@ -107,8 +115,12 @@ def github_ruleset_body(
     refs: list[str] | None = None,
     extra_checks: list[str] | None = None,
     bypass_actors: list[dict[str, Any]] | None = None,
+    check_apps: dict[str, int] | None = None,
     lock: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """One branch ruleset. Every required check is pinned: the contract's policy checks and the programme's own
+    (the seeded `ci` job and any check a GitHub Actions workflow posts) to GitHub Actions, a programme check
+    governance check_apps names (resolved: check → App id) to that App."""
     if lock is None:
         from launchpad.v3.contract import load_lock
         lock = load_lock()
@@ -135,7 +147,8 @@ def github_ruleset_body(
                     "strict_required_status_checks_policy": payload["require_up_to_date"],
                     "do_not_enforce_on_create": True,
                     "required_status_checks": [
-                        {"context": ctx, **({"integration_id": GITHUB_ACTIONS_APP_ID} if ctx in pinned else {})}
+                        {"context": ctx, "integration_id": GITHUB_ACTIONS_APP_ID if ctx in pinned
+                         else (check_apps or {}).get(ctx, GITHUB_ACTIONS_APP_ID)}
                         for ctx in checks],
                 },
             }
@@ -156,6 +169,7 @@ def github_rulesets(
     lock: dict[str, Any] | None = None,
     extra_checks: dict[str, list[str]] | None = None,
     bypass_actors: list[dict[str, Any]] | None = None,
+    check_apps: dict[str, int] | None = None,
 ) -> list[dict[str, Any]]:
     """One ruleset per contract branch role, on the programme's branch (or pattern) for it, with the role's
     contract checks, the programme's required checks for that role (governance required_checks) and the
@@ -165,7 +179,7 @@ def github_rulesets(
         lock = load_lock()
     return [github_ruleset_body(role, name=f"{RULESET_NAME}-{role}", refs=[branch],
                                 extra_checks=list((extra_checks or {}).get(role) or []),
-                                bypass_actors=bypass_actors, lock=lock)
+                                bypass_actors=bypass_actors, check_apps=check_apps, lock=lock)
             for role, branch in branch_names.items()]
 
 
@@ -191,7 +205,10 @@ def ruleset_drift(live: dict[str, Any], want: dict[str, Any]) -> list[str]:
         out.append(f"does not require {', '.join(gone)}")
     unpinned = [c for c, app in need.items() if app and c in have and have[c] != app]
     if unpinned:
-        out.append(f"does not pin {', '.join(unpinned)} to GitHub Actions")
+        from launchpad.v3.policies import GITHUB_ACTIONS_APP_ID
+        apps = {need[c] for c in unpinned}
+        to = "GitHub Actions" if apps == {GITHUB_ACTIONS_APP_ID} else "the App that posts it"
+        out.append(f"does not pin {', '.join(unpinned)} to {to}")
     extra = bypass(live) - bypass(want)
     if extra:
         out.append("has undeclared bypass actors: " + ", ".join(f"{t} {i} ({m})" for t, i, m in sorted(extra, key=str)))

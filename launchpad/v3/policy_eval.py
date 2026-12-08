@@ -4,7 +4,8 @@ launchpad copies this file verbatim to `.github/prayog/policy_eval.py`; the
 generated workflows run it from the commit their own definition was loaded
 from (pull_request_target, issue_comment and workflow_run: the default branch,
 which launchpad makes the integration branch; the branch checks: the pull
-request's base commit). It never checks out or runs pull-request code, and
+request's base commit, or the default branch's when the base has no policy
+files yet, e.g. the release branch before its first release). It never checks out or runs pull-request code, and
 reads its configuration, `.github/prayog/policy.json`, from that same checkout
 (the file next to it), so the evaluator and its configuration never come from
 different harness versions. policy.json carries `schema_version`; on any other
@@ -137,6 +138,19 @@ def containment(cfg: dict[str, Any], head: dict[str, str], role: str) -> list[di
     return out
 
 
+def accepted_heads(cfg: dict[str, Any], role: str) -> str:
+    """The head branches a base role accepts, as both branch checks name them: its accepts, then its
+    accepts_shortcut with the shortcut kinds (`{kind}/{id}, {kind}/{id}-integrate; {kind}/{id}-{task} for a
+    shortcut kind: incident-fix`)."""
+    b = cfg["branches"]
+    out = ", ".join(b.get(a, a) for a in b["accepts"].get(role, []))
+    shortcut = b["accepts_shortcut"].get(role, [])
+    kinds = [k for k in cfg.get("kinds") or [] if is_shortcut(k, cfg)]
+    if shortcut and kinds:
+        out += f"; {', '.join(b.get(a, a) for a in shortcut)} for a shortcut kind: {', '.join(kinds)}"
+    return out
+
+
 def branch_name_verdict(head: str, base: str, cfg: dict[str, Any]) -> tuple[bool, str]:
     """policy-branch-name: the head is well formed as a branch kind the base role accepts, and the item id it
     carries matches its kind's id format (policy.json item_ids; the kind comes from the branch prefix)."""
@@ -145,13 +159,12 @@ def branch_name_verdict(head: str, base: str, cfg: dict[str, Any]) -> tuple[bool
         return True, f"{NA}: {base} is not a governed branch"
     accepts = [*cfg["branches"]["accepts"].get(role, []), *cfg["branches"]["accepts_shortcut"].get(role, [])]
     got = classify(head, cfg)
-    shapes = ", ".join(cfg["branches"].get(a, a) for a in accepts)
     if not got or got["type"] not in accepts:
-        return False, (f"{head} is not a branch {base} accepts ({shapes}); kinds: {', '.join(cfg['kinds'])} — "
+        return False, (f"{head} is not a branch {base} accepts ({accepted_heads(cfg, role)}) — "
                        f"rename the branch (git branch -m <new>) and open the pull request again")
     if got.get("kind") and got.get("id") and not item_id_matches(cfg, got["kind"], got["id"]):
         fmt = item_id_format(cfg, got["kind"])
-        renamed = fill(cfg["branches"][got["type"]], {**got, "id": example_item_id(cfg, got["kind"])})
+        renamed = fill(cfg["branches"][got["type"]], {**got, "id": example_item_id(cfg, got["kind"], symbolic=True)})
         return False, (f"rename the branch: git branch -m {renamed}, then open the pull request again — "
                        f"{got['id']} is not a {got['kind']} id: the format is {fmt}")  # the fix first: 140 chars
     return True, f"{head} is a {got['type']} branch"
@@ -202,21 +215,30 @@ def item_id_regex(fmt: str, kind: str, cfg: dict[str, Any]) -> re.Pattern[str]:
                                     for i, p in enumerate(parts)) + "$")
 
 
-def render_item_id(fmt: str, kind: str, *, prog: str, repo: str, issue: int = 1, number: int = 1) -> str:
-    """An id from a format: the codes, the issue number and the number (zero-padded) filled in."""
+def render_item_id(fmt: str, kind: str, *, prog: str, repo: str, issue: int | str = 1, number: int | str = 1) -> str:
+    """An id from a format: the codes, the issue number and the number (zero-padded) filled in. A str number
+    (`<nnn>`) is written as given."""
     def value(m: re.Match[str]) -> str:
         name = m.group(1)
         given = {"prog": prog, "repo": repo, "issue": str(issue), "KIND": kind.upper()}
-        return given[name] if name in given else str(number).zfill(len(name))
+        if name in given:
+            return given[name]
+        return number if isinstance(number, str) else str(number).zfill(len(name))
     return _PLACEHOLDER_RE.sub(value, fmt)
 
 
-def example_item_id(cfg: dict[str, Any], kind: str) -> str:
-    """An example id of the kind for this repo (its own code for {repo})."""
+def example_item_id(cfg: dict[str, Any], kind: str, symbolic: bool = False) -> str:
+    """An example id of the kind for this repo (its own code for {repo}). symbolic: the numbers stay
+    placeholders (`HARNESS-SHOP-<nnn>`, `BUG-API-<issue>`), so a suggested rename never names an id another
+    change already took (number 1 is the programme's first id)."""
     codes = cfg.get("repo_codes") or {}
     repo = str(codes.get(cfg.get("repo")) or next(iter(codes.values()), "") or "<repo code>")
-    return render_item_id(item_id_format(cfg, kind), kind, prog=str(cfg.get("programme_code") or "<programme code>"),
-                          repo=repo)
+    fmt = item_id_format(cfg, kind)
+    if symbolic:
+        runs = [p for p in placeholders(fmt) if re.fullmatch(r"n{3,}", p)]
+        return render_item_id(fmt, kind, prog=str(cfg.get("programme_code") or "<programme code>"), repo=repo,
+                              issue="<issue>", number=f"<{runs[0] if runs else 'nnn'}>")
+    return render_item_id(fmt, kind, prog=str(cfg.get("programme_code") or "<programme code>"), repo=repo)
 
 
 def item_id_fields(cfg: dict[str, Any], kind: str, item: str) -> dict[str, str]:
@@ -263,10 +285,9 @@ def merge_source_verdict(head: str, base: str, cfg: dict[str, Any],
     accepts = cfg["branches"]["accepts"].get(role, [])
     shortcut = cfg["branches"]["accepts_shortcut"].get(role, [])
     kind = (got or {}).get("type", "")
-    names = ", ".join(cfg["branches"].get(a, a) for a in accepts)
     if not got or (kind not in accepts and not (kind in shortcut and is_shortcut(got.get("kind", ""), cfg))):
-        extra = (f" (a {kind} branch merges into {base} only for a shortcut kind flow)" if kind in shortcut else "")
-        return False, f"{base} accepts {names}, not {head}{extra} — open the pull request from an accepted branch"
+        return False, (f"{head} cannot merge into {base} — open the pull request from a branch {base} accepts: "
+                       f"{accepted_heads(cfg, role)}")
     if "{" in cfg["branches"][role]:
         want = classify(base, cfg) or {}
         if got.get("id") != want.get("id"):
@@ -312,30 +333,51 @@ class Facts:
     ancestors: set[str] = field(default_factory=set)  # facts-heads that are the head or an ancestor of it
     tips: dict[str, tuple[str, bool]] | None = None   # containment: branch → (tip, contained); None: not read
     held: dict[str, str] | None = None                # the item ticket's hold: {where, by}; None: not held / not read
+    present: set[str] | None = None                   # the gates' drop paths (gates.<gate>.drops) that exist at the
+    #                                                   head; None: not read
 
 
 def authors(cfg: dict[str, Any], f: Facts) -> set[str]:
     """The change's authors (policy.json from the contract's independence block): the opener and every commit's
     author and committer, by their GitHub login. A merge commit counts too (merge_commits: count): its author may
     have resolved a conflict in it, and that is code. The exception is a merge whose committer is in
-    merge_exempt_committers (web-flow: the "Update branch" button, or a pull request merged on the forge), which
-    carries no hand-written change; an exempt committer is never itself an author. Co-Authored-By trailers never
+    merge_exempt_committers (login web-flow or GitHub's noreply email, with a signature GitHub verified:
+    merge_exempt_requires; the "Update branch" button, or a pull request merged on the forge), which carries no
+    hand-written change; an exempt committer is never itself an author. Co-Authored-By trailers never
     count: a co-author named in a commit message is not an identity that acted on the forge."""
-    exempt = set(cfg.get("merge_exempt_committers") or [])
+    exempt = {str(e).lower() for e in cfg.get("merge_exempt_committers") or []}
     count_merges = cfg.get("merge_commits", "count") == "count"
+    signed = str(cfg.get("merge_exempt_requires") or "github-signature") == "github-signature"
     out = {f.opener}
     for c in f.commits:
-        if len(c.get("parents") or []) >= 2 and (not count_merges or c.get("committer") in exempt):
+        if len(c.get("parents") or []) >= 2 and (not count_merges or exempt_merge(c, exempt, signed)):
             continue
-        out |= {c[k] for k in ("author", "committer") if c.get(k) and c[k] not in exempt}
+        out |= {c[k] for k in ("author", "committer") if c.get(k) and c[k].lower() not in exempt}
     return out
+
+
+def exempt_merge(c: dict[str, Any], exempt: set[str], signed: bool = True) -> bool:
+    """A merge commit GitHub made: its committer is in merge_exempt_committers (lower-cased), by GitHub login
+    (web-flow, as REST reports it) or by git committer email (GitHub's noreply identity), ignoring case; and, with
+    merge_exempt_requires github-signature (the default, so an older policy.json fails closed), GitHub verified
+    its signature (REST verification: verified, reason valid). A local merge that only names noreply@github.com
+    as its committer, unsigned or unverified, is authorship."""
+    named = bool((c.get("committer") and c["committer"].lower() in exempt)
+                 or (c.get("committer_email") and c["committer_email"].lower() in exempt))
+    return named and (not signed or bool(c.get("github_signed")))
 
 
 def commit_facts(c: dict[str, Any]) -> dict[str, Any]:
     """A pull-request commit as Facts reads it: the author's and committer's GitHub logins (the API's
-    `author` / `committer` users, never the message's Co-Authored-By trailers) and its parents."""
+    `author` / `committer` users, never the message's Co-Authored-By trailers), the git committer email, whether
+    GitHub verified its signature (verification.verified with reason valid) and its parents."""
+    commit = c.get("commit") or {}
+    verification = commit.get("verification") or {}
     return {"sha": c.get("sha"), "author": (c.get("author") or {}).get("login"),
-            "committer": (c.get("committer") or {}).get("login"), "parents": c.get("parents") or []}
+            "committer": (c.get("committer") or {}).get("login"),
+            "committer_email": (commit.get("committer") or {}).get("email"),
+            "github_signed": verification.get("verified") is True and verification.get("reason") == "valid",
+            "parents": c.get("parents") or []}
 
 
 def latest_reviews(f: Facts) -> dict[str, dict[str, Any]]:
@@ -633,9 +675,9 @@ def accepted_attestations(cfg: dict[str, Any], f: Facts, gates: list[str], kind:
                else f"item {named_item or '?'} is not {item}" if item and named_item != item
                else f"head {short(str(fields.get('head') or '')) or '?'} is not {short(f.head_sha)}"
                if fields.get("head") != f.head_sha
+               else f"{gate} needs a human signer; {who} is an agent" if not allowed(cfg, "sign", kind, who, gate)
                else f"{who} is not a {rule['decider_team'] or gate} decider" if who not in rule["deciders"]
                and who not in rule["attesters"]
-               else f"{gate} needs a human signer; {who} is an agent" if not allowed(cfg, "sign", kind, who, gate)
                else f"edited by {note['editor']}" if note.get("editor") and note["editor"] != who
                else f"{who} is an author" if not independent(cfg, f, who)
                else digest_problem(cfg, f, fields, gate, item or named_item) if signs(cfg, gate)
@@ -945,8 +987,8 @@ def gate_verdict(cfg: dict[str, Any], f: Facts, gates: list[str], kind: str) -> 
             signers.append(a)
         elif may:
             unattested.append(a)
-        elif own:
-            refused.append(agent_refused(own, a))
+        elif own or (a in (cfg.get("agents") or []) and not any(allowed(cfg, "sign", kind, a, g) for g in gates)):
+            refused.append(agent_refused(own or gates, a))  # an agent where autonomy keeps agents from signing
     attested, ignored = accepted_attestations(cfg, f, gates, kind)
     teams = sorted({r["decider_team"] for r in rules.values() if r["decider_team"]}) or ["the decider team"]
     # who may act never lists an author (independence) or an agent autonomy keeps from signing
@@ -983,19 +1025,37 @@ def gate_verdict(cfg: dict[str, Any], f: Facts, gates: list[str], kind: str) -> 
                        f"and its issue closed ({f.open_findings[0]}), then a comment on this pull request")
     missing += [f"needs {m}" for m in guard_verdict(cfg, f, gates, kind)[1]]
     missing += [f"needs {m}" for m in containment_needs(cfg, f)]
+    undropped = undropped_papers(cfg, f, gates)
+    if undropped:
+        missing.insert(0, f"papers not dropped: {', '.join(undropped)} — commit the drop (the PR's opener or "
+                          f"agent), then sign")
     if missing:
         detail = "; ".join(missing)
         if ignored and plain:
             detail += f" (ignored: {ignored[0]})"
         if stuck:  # every decider who may sign is an author: name the way out first
             team = " or ".join(teams)
-            return Verdict(ctx, False, f"{label}: {no_one_left(cfg, f, 'signer', team)}; {detail}",
+            # an agent that tried to sign where autonomy keeps it from signing: that reason leads
+            why = refused[0] if refused else next((i.split(": ", 1)[1] for i in ignored if "needs a human signer" in i),
+                                                   "")
+            lead = f"{why} — {no_one_left(cfg, f, 'human signer' if why else 'signer', team)}" if why else (
+                f"{label}: {no_one_left(cfg, f, 'signer', team)}")
+            return Verdict(ctx, False, f"{lead}; {detail}",
                            [f"add a signer to {team} (not an author of this change), or {REDO}", *missing])
         if refused and not signers and not attested:
             return Verdict(ctx, False, f"{refused[0]} — {detail}", missing)
         return Verdict(ctx, False, f"{label}: {detail}", missing)
     by = named(cfg, signers, "approval") if signers else named(cfg, attested, "attestation")
     return Verdict(ctx, True, f"{label}: signed by {by}")
+
+
+def undropped_papers(cfg: dict[str, Any], f: Facts, gates: list[str]) -> list[str]:
+    """The gates' drop paths (policy.json gates.<gate>.drops, from artifacts.drop-at) that still exist at the head:
+    a gate's papers go in the pull request that passes it, before it is signed."""
+    if f.present is None:
+        return []
+    item = head_item(cfg, f)
+    return [p for p in dict.fromkeys(p for g in gates for p in drop_paths(cfg, g, item)) if p in f.present]
 
 
 def wave_label_verdict(cfg: dict[str, Any], f: Facts, head: dict[str, str]) -> Verdict:
@@ -1324,6 +1384,16 @@ class GitHub:
             out[path] = content_digest(base64.b64decode(blob.get("content") or ""), algo)
         return out
 
+    def exists(self, path: str, ref: str) -> bool:
+        """A file or folder is in the repo at a commit (contents API: 404 when it is not)."""
+        try:
+            self.req("GET", self.r(f"/contents/{urllib.parse.quote(path.rstrip('/'))}"), params={"ref": ref})
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return False
+            raise
+        return True
+
     def is_ancestor(self, sha: str, head: str) -> bool:
         """sha is head or an ancestor of it (compare API: identical or ahead)."""
         if sha == head:
@@ -1445,6 +1515,10 @@ class GitHub:
         rules = containment(cfg, head, base_role(f.base_ref, cfg) or "")
         if rules:
             f.tips = {r["branch"]: tip for r in rules if (tip := self.tip_contained(r["branch"], f.head_sha))}
+        item = head.get("id", "")
+        drops = sorted({p for g in (cfg.get("gates") or {}) for p in drop_paths(cfg, g, item)}) if item else []
+        if drops:
+            f.present = {p for p in drops if self.exists(p, f.head_sha)}
         audited = audited_branch(cfg, f.head_ref)
         if audited:
             f.open_findings = self.open_findings(audited)

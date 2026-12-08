@@ -234,6 +234,8 @@ def policy_config(
         "independent": gov.verify_independent,
         "merge_commits": str(lock["independence"].get("merge_commits") or "count"),
         "merge_exempt_committers": list(lock["independence"].get("merge_exempt_committers") or []),
+        # a merge counts as GitHub's only with a signature GitHub verified (fail closed until the lock says so)
+        "merge_exempt_requires": str(lock["independence"].get("merge_exempt_requires") or "github-signature"),
         "wave_signoff": gov.wave_signoff(repo),
         "wave_label": lock["wave_signoff"]["label"],
         "wave_gate": lock["wave_signoff"]["gate"],
@@ -296,9 +298,15 @@ def _secret(lock: dict[str, Any], gov: Any) -> str:
     return str(gov.decider_source.get("secret") or lock["decider_source"]["app_token_secret"])
 
 
-def _checkout(ref: str) -> str:
+# The branch checks fall back to the default branch's policy files when the base has none (the release branch
+# before its first release): never a pass as the bootstrap pull request while the integration branch has them.
+DEFAULT_IF = f"hashFiles('{EVALUATOR_PATH}') == ''"
+
+
+def _checkout(ref: str, when: str = "") -> str:
     return (f"      - uses: {CHECKOUT}\n"
-            f"        with:\n"
+            + (f"        if: ${{{{ {when} }}}}\n" if when else "")
+            + f"        with:\n"
             f"          ref: ${{{{ {ref} }}}}\n"
             f"          sparse-checkout: .github/prayog\n"
             f"          persist-credentials: false\n")
@@ -392,9 +400,11 @@ def _render_branch_check(lock: dict[str, Any], gov: Any, check: str, mode: str) 
     names = branch_names(lock, gov.policy)
     branches = [f"'{branch_filter(names[r])}'" for r in _check_roles(lock, check)]
     return f"""{HEADER}# {lock['policy_checks'][check]['passes']}
-# The evaluator and its policy.json run from the base commit, never from the pull request. Until the base has
-# it (the pull request that adds the policy files) the check passes with a notice. The verdict is an annotation
-# on this check and names the pull request: a check belongs to the head commit, shared by PRs with that head.
+# The evaluator and its policy.json run from the base commit, never from the pull request. A base without them
+# (the release branch before its first release) is judged with the default branch's (the integration branch).
+# Only when the default branch has none either (the pull request that adds the policy files) does the check
+# pass with a notice. The verdict is an annotation on this check and names the pull request: a check belongs
+# to the head commit, shared by PRs with that head.
 name: {check}
 on:
   pull_request:
@@ -405,7 +415,7 @@ jobs:
   {check}:
     runs-on: ubuntu-latest
     steps:
-{_checkout('github.event.pull_request.base.sha')}      - name: {mode}
+{_checkout('github.event.pull_request.base.sha')}{_checkout('github.event.repository.default_branch', DEFAULT_IF)}      - name: {mode}
         env:
           GITHUB_TOKEN: ${{{{ github.token }}}}
         run: |
@@ -436,14 +446,36 @@ def generated_files(lock: dict[str, Any], gov: Any, config: dict[str, Any]) -> d
     return out
 
 
-def drift(repo_path: Path, files: dict[str, str]) -> list[str]:
-    """Generated files that are missing or differ from what launchpad would write now."""
+def integration_ref(repo_path: Path, integration: str) -> str:
+    """The clone's ref for the integration branch (origin/<integration>, else the local branch), where the
+    landed policy files are; '' when the clone has neither (then the checked-out files are read)."""
+    import subprocess
+    for ref in (f"origin/{integration}", integration):
+        if subprocess.run(["git", "rev-parse", "--verify", "-q", f"{ref}^{{commit}}"], cwd=repo_path,
+                          capture_output=True).returncode == 0:
+            return ref
+    return ""
+
+
+def read_file(repo_path: Path, rel: str, ref: str = "") -> str | None:
+    """A file's text at a ref of the clone (git show), or in the checked-out tree without one; None when absent."""
+    if not ref:
+        p = repo_path / rel
+        return p.read_text(encoding="utf-8") if p.is_file() else None
+    import subprocess
+    got = subprocess.run(["git", "show", f"{ref}:{rel}"], cwd=repo_path, capture_output=True)
+    return got.stdout.decode("utf-8") if got.returncode == 0 else None
+
+
+def drift(repo_path: Path, files: dict[str, str], ref: str = "") -> list[str]:
+    """Generated files that are missing or differ from what launchpad would write now: at the ref (the integration
+    branch, whatever branch the clone has checked out), else in the checked-out tree."""
     out = []
     for rel, text in files.items():
-        p = repo_path / rel
-        if not p.is_file():
+        have = read_file(repo_path, rel, ref)
+        if have is None:
             out.append(f"{rel} (missing)")
-        elif p.read_text(encoding="utf-8") != text:
+        elif have != text:
             out.append(f"{rel} (differs)")
     return out
 
@@ -697,8 +729,10 @@ def open_pr_policy_rows(client: Any, org: str, repo: str, contexts: list[str], l
 def stale_feature_rows(client: Any, org: str, repo: str, integration: str, feature: str,
                        paths: list[str]) -> list[str]:
     """One row per open feature branch whose generated policy files differ from the integration branch's.
-    pull_request_target runs the base branch's files, so a task pull request into a feature branch cut before
-    the last harness update keeps the old evaluator and branch checks until the feature branch takes them in."""
+    policy-review and policy-gate run from the default branch (the integration branch), so they are current; the
+    branch checks (policy-branch-name, policy-merge-source) run from the pull request's base, so a task pull
+    request into a feature branch cut before the last harness update keeps the old branch checks until the
+    feature branch takes the new files in."""
     prefix = feature.split("{", 1)[0]
     if not prefix or prefix == feature:
         return []
@@ -724,7 +758,8 @@ def stale_feature_rows(client: Any, org: str, repo: str, integration: str, featu
         old = [p for p in paths if p in want and got.get(p) != want[p]]
         if old:
             rows.append(f"{branch} runs older policy files than {integration} ({', '.join(old[:3])}"
-                        f"{' …' if len(old) > 3 else ''}): its task pull requests keep the old checks — have the agent "
+                        f"{' …' if len(old) > 3 else ''}): its task pull requests keep the old policy-branch-name and "
+                        f"policy-merge-source (policy-review and policy-gate run {integration}'s) — have the agent "
                         f"merge origin/{integration} into the next task branch for {branch} and land that pull request "
                         f"(the .github/ change needs a decider approval), or let it catch up when the item integrates")
     return rows
@@ -749,11 +784,21 @@ def held_rows(client: Any, org: str, repo: str, label: str, limit: int = 10) -> 
     return rows
 
 
-def independence_warning(config: dict[str, Any], flag: str) -> str:
-    """'' when at least two identities may verify task pull requests, else the warning: once the only verifier
-    commits to a task (a conflict fix, a fixup), nobody independent is left to verify it."""
+def has_task_prs(lock: dict[str, Any], repo_role: str) -> bool:
+    """The repo takes task pull requests: the task gate (the one task_gates levels) applies to its role (a meta
+    repo builds nothing, so it has none)."""
+    from launchpad.v3.governance_check import gate_applies, task_gate_id
+    task = task_gate_id(lock)
+    return bool(task) and gate_applies(str(lock["gates"][task].get("repo_role") or "any"), repo_role)
+
+
+def independence_warning(config: dict[str, Any], flag: str, has_tasks: bool = True) -> str:
+    """'' when the repo has no task pull requests (has_tasks: has_task_prs) or at least two identities may verify
+    them, else the warning: once the only verifier commits to a task (a conflict fix, a fixup), nobody
+    independent is left to verify it."""
     from launchpad.v3.policy_eval import allowed, known_identities
-    if "verified" not in (config.get("task_gate_needs") or []) or not config.get("independent", True):
+    if (not has_tasks or "verified" not in (config.get("task_gate_needs") or [])
+            or not config.get("independent", True)):
         return ""
     pool = [p for p in (config.get("verifiers") or known_identities(config)) if allowed(config, "verify", "*", p)]
     if len(pool) >= 2:
@@ -816,7 +861,7 @@ def guard_note(lock: dict[str, Any], delivery_roles: dict[str, str]) -> str:
 
 def pr_needs(lock: dict[str, Any], gov: Any, repo: str, repo_role: str, delivery_roles: dict[str, str]) -> list[str]:
     """What each kind of pull request into this repo needs before it merges (launchpad#126), one row each."""
-    from launchpad.v3.governance_check import gate_applies, task_gate_id
+    from launchpad.v3.governance_check import gate_applies
     names = branch_names(lock, gov.policy)
     b = lock["branches"]
     required = gov.required_checks(repo)
@@ -826,8 +871,7 @@ def pr_needs(lock: dict[str, Any], gov: Any, repo: str, repo_role: str, delivery
         return f"; checks: {', '.join(own)}" if own else ""
 
     rows = []
-    task = task_gate_id(lock)
-    if task and gate_applies(str(lock["gates"][task].get("repo_role") or "any"), repo_role):
+    if has_task_prs(lock, repo_role):
         level = gov.task_gate(repo)
         needs = [_NEED_TEXT[n].format(label=lock["policy_json"]["shape"]["verified_label"],
                                       verify=gov.autonomy_for("verify", "*"), review=gov.autonomy_for("review", "*"))

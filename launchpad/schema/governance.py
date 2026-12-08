@@ -17,7 +17,9 @@ Three kinds of key, validated in one pass:
   check launchpad runs, not a file setting.
 - launchpad mechanics the contract leaves to the forge set-up: programme
   `decider_source` (where generated policy checks read decider teams), and
-  per repo `reviewers_extra` (programme REVIEWERS lines, launchpad#141).
+  per repo `reviewers_extra` (programme REVIEWERS lines, launchpad#141) and
+  `check_apps` (the GitHub App that posts a required check, when it is not
+  GitHub Actions).
 
 Unknown keys are refused, naming the keys this launchpad reads. See
 docs/SCHEMA.md (GovernanceConfig) for every key, its options and its default.
@@ -50,7 +52,8 @@ BYPASS_GITHUB_MODES = {"always": "always", "pull-request": "pull_request"}
 # launchpad mechanics (not delivery rules): the decider source; per repo programme REVIEWERS lines
 DECIDER_SOURCES = ("generated", "app-token")
 _LAUNCHPAD_KEYS = ("decider_source",)
-_LAUNCHPAD_REPO_KEYS = ("reviewers_extra",)
+_LAUNCHPAD_REPO_KEYS = ("reviewers_extra", "check_apps")
+_APP_SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62})$")
 # preflight requirements (governance keys marked preflight: launchpad) this launchpad checks
 PREFLIGHT_REQUIREMENTS = ("public-repo-or-paid-plan",)
 
@@ -259,6 +262,21 @@ class RepoEntry:
 
         self.reviewers_extra: list[str] = _validate_reviewers_extra(
             raw.get("reviewers_extra") or [], repo=name, role=role, lock=lock, path=path)
+        self.check_apps: dict[str, str] = _validate_check_apps(raw.get("check_apps") or {}, repo=name, path=path)
+
+
+def _validate_check_apps(apps: Any, *, repo: str, path: str) -> dict[str, str]:
+    """repos.<name>.check_apps: {check-name: GitHub App slug} for a required check a GitHub App other than GitHub
+    Actions posts. Every other required check is pinned to GitHub Actions."""
+    where = f"repos.{repo}.check_apps"
+    if not isinstance(apps, dict) or not all(isinstance(k, str) and _CHECK_RE.match(k) for k in apps):
+        raise SchemaError(f"{where} must map a check name to a GitHub App slug", path=path,
+                          hint=f"e.g. {where}: {{sonarcloud: sonarcloud}} (only for checks GitHub Actions does not post)")
+    for check, slug in apps.items():
+        if not isinstance(slug, str) or not _APP_SLUG_RE.match(slug):
+            raise SchemaError(f"{where}.{check}: {slug!r} is not a GitHub App slug", path=path,
+                              hint="the slug in the App's URL, github.com/apps/<slug>")
+    return dict(apps)
 
 
 def _validate_reviewers_extra(extra: Any, *, repo: str, role: str, lock: dict[str, Any], path: str) -> list[str]:
@@ -831,6 +849,11 @@ class GovernanceSchema:
             out[role] = list(dict.fromkeys([*out.get(role, []), *checks]))
         return out
 
+    def check_apps(self, repo: str) -> dict[str, str]:
+        """The repo's required checks that a GitHub App other than GitHub Actions posts: {check: App slug}."""
+        entry = self.repos.get(repo)
+        return dict(entry.check_apps) if entry else {}
+
     def reviewers_extra(self, repo: str) -> list[str]:
         """The repo's programme REVIEWERS lines, owners bound to @org/team when they name a declared team."""
         entry = self.repos.get(repo)
@@ -912,6 +935,7 @@ class GovernanceSchema:
                     **({"role": r.role} if r.role else {}),
                     **r.settings,
                     **({"reviewers_extra": r.reviewers_extra} if r.reviewers_extra else {}),
+                    **({"check_apps": r.check_apps} if r.check_apps else {}),
                 }
                 for name, r in self.repos.items()
             },

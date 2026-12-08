@@ -129,7 +129,8 @@ def test_task_gate_reviewed_needs_a_fresh_independent_approval() -> None:
     assert not v.ok and "non-author" in v.why  # independence covers commit authors
     merge = [{"author": "dev", "parents": ["x"]}, {"author": "ana", "committer": "ana", "parents": ["y", "z"]}]
     assert not verdicts(cfg, facts(TASK, FEATURE, **base, commits=merge, reviews=[approve("ana")]))["policy-review"].ok
-    update = [{"author": "dev", "parents": ["x"]}, {"author": "ana", "committer": "web-flow", "parents": ["y", "z"]}]
+    update = [{"author": "dev", "parents": ["x"]}, {"author": "ana", "committer": "web-flow", "github_signed": True,
+                                                   "parents": ["y", "z"]}]
     assert verdicts(cfg, facts(TASK, FEATURE, **base, commits=update, reviews=[approve("ana")]))["policy-review"].ok
     assert verdicts(cfg, facts(TASK, FEATURE, **base, reviews=[approve(BOT)]))["policy-review"].ok  # review: agent
     blocked = [approve("ana"), {"user": "raj", "state": "CHANGES_REQUESTED", "commit_id": HEAD}]
@@ -390,10 +391,13 @@ class FakeGitHub(pe.GitHub):
         return self.cfg
 
     def req(self, method, path, body=None, params=None):
+        import urllib.error
         self.calls.append((method, path, body))
         if path.endswith("/pulls/7"):
             return {"head": {"sha": HEAD, "ref": TASK}, "base": {"ref": FEATURE}, "user": {"login": "dev"},
                     "labels": [{"name": n} for n in self.labels]}
+        if "/contents/" in path:
+            raise urllib.error.HTTPError("u", 404, "Not Found", {}, None)
         return {}
 
     def paginate(self, path, params=None):
@@ -732,13 +736,18 @@ def test_attestation_parsing_reads_lists_and_maps() -> None:
 class _TreeGitHub(FakeGitHub):
     """A prd pull request whose head carries the PRD; the files come from the git tree and blob API."""
 
-    def __init__(self, cfg: dict, prd: bytes) -> None:
+    def __init__(self, cfg: dict, prd: bytes, present: tuple[str, ...] = ()) -> None:
         super().__init__(cfg, [])
-        self.prd = prd
+        self.prd, self.present = prd, present
 
     def req(self, method, path, body=None, params=None):
         import base64
+        import urllib.error
         self.calls.append((method, path, body))
+        if "/contents/" in path:
+            if any(path.endswith("/contents/" + p) for p in self.present):
+                return {"type": "file"}
+            raise urllib.error.HTTPError("u", 404, "Not Found", {}, None)
         if path.endswith("/pulls/7"):
             return {"head": {"sha": HEAD, "ref": META_WORK}, "base": {"ref": "develop"}, "user": {"login": "dev"}}
         if path.endswith(f"/git/trees/{HEAD}"):
@@ -815,7 +824,7 @@ CONTAINS = [
      f"{INTEGRATE}, push, and re-run"),
     (INTEGRATE, "develop", {}, True, f"{FEATURE} is gone: nothing to contain"),  # a repair after the merge
     ("chore/CHR-API-12-integrate", "develop", {"feature/CHR-API-12": (OLD, True)}, True, "contains the tip"),
-    (FEATURE, "develop", {FEATURE: (OLD, True)}, False, "develop accepts {kind}/{id}, {kind}/{id}-integrate"),
+    (FEATURE, "develop", {FEATURE: (OLD, True)}, False, "develop accepts: {kind}/{id}, {kind}/{id}-integrate"),
     ("incident-fix/INC-API-13-TSK-W1-01", "develop", {}, True, "→ develop"),  # a shortcut: no feature branch
     (TASK, FEATURE, {}, True, f"{TASK} → {FEATURE}"),                             # no containment into feature
 ]
@@ -949,7 +958,7 @@ def test_independence_counts_openers_authors_and_committers_never_co_authors() -
     trailer = "fix\n\nCo-Authored-By: rel <rel@example.com>\nCo-Authored-By: Claude <noreply@anthropic.com>"
     commits = [{"author": BOT, "committer": BOT, "message": trailer, "parents": ["x"]},
                {"author": "dev", "committer": "web-flow", "parents": ["x"]},
-               {"author": "ana", "committer": "web-flow", "parents": ["x", "y"]}]  # "Update branch"
+               {"author": "ana", "committer": "web-flow", "github_signed": True, "parents": ["x", "y"]}]  # "Update branch"
     f = facts(TASK, FEATURE, opener=BOT, commits=commits)
     assert pe.authors(cfg_for(), f) == {BOT, "dev"}
     assert pe.independent(cfg_for(), f, "rel") and pe.independent(cfg_for(), f, "ana")
@@ -973,15 +982,16 @@ def test_a_conflict_resolution_in_a_merge_commit_makes_its_author_an_author() ->
     assert not v.ok and "set by an author (quinn)" in v.why and "authors: quinn, shop-bot" in v.why
     lead = v.why.split(" — ")[0]
     assert " by " in lead and "quinn" not in lead and BOT not in lead  # who may act: non-authors only
-    clicked = [commits[0], {"author": "quinn", "committer": "web-flow", "parents": ["x", "y"]}]
+    clicked = [commits[0], {"author": "quinn", "committer": "web-flow", "github_signed": True, "parents": ["x", "y"]}]
     assert verdicts(cfg, facts(TASK, FEATURE, opener=BOT, commits=clicked, reviews=[approve("quinn")],
                                **_verified_by("quinn")))["policy-review"].ok
 
 
 def test_the_merge_exemption_is_read_from_the_contract_not_a_constant() -> None:
     cfg = cfg_for()
-    assert cfg["merge_commits"] == "count" and cfg["merge_exempt_committers"] == ["web-flow"]  # from the lock
-    merge = [{"author": "quinn", "committer": "merge-bot", "parents": ["x", "y"]}]
+    assert cfg["merge_commits"] == "count"
+    assert cfg["merge_exempt_committers"] == ["web-flow", "noreply@github.com"]  # from the lock
+    merge = [{"author": "quinn", "committer": "merge-bot", "github_signed": True, "parents": ["x", "y"]}]
     f = facts(TASK, FEATURE, opener=BOT, commits=merge)
     assert pe.authors(cfg, f) == {BOT, "quinn", "merge-bot"}
     assert pe.authors({**cfg, "merge_exempt_committers": ["merge-bot"]}, f) == {BOT}
@@ -1000,7 +1010,8 @@ def test_policy_gate_never_names_an_author_as_able_to_sign() -> None:
 def test_commit_facts_read_the_api_users_not_the_message() -> None:
     api = {"sha": "s", "author": {"login": "dev"}, "committer": {"login": "web-flow"}, "parents": [{}],
            "commit": {"message": "x\n\nCo-Authored-By: rel <rel@example.com>"}}
-    assert pe.commit_facts(api) == {"sha": "s", "author": "dev", "committer": "web-flow", "parents": [{}]}
+    assert pe.commit_facts(api) == {"sha": "s", "author": "dev", "committer": "web-flow", "committer_email": None,
+                                    "github_signed": False, "parents": [{}]}
 
 
 def test_policy_gate_refuses_when_the_feature_branch_moved_after_the_pull_request_opened() -> None:
@@ -1044,10 +1055,17 @@ def test_branch_name_checks_the_id_against_its_kinds_format(head, base, ok) -> N
 
 def test_the_refusal_names_the_format_and_a_renamed_branch() -> None:
     ok, why = pe.branch_name_verdict("bug/BUG-API-031-TSK-W1-01", "develop", cfg_for())
-    assert not ok and why == ("rename the branch: git branch -m bug/BUG-API-1-TSK-W1-01, then open the pull request "
-                              "again — BUG-API-031 is not a bug id: the format is BUG-{repo}-{issue}")
+    assert not ok and why == ("rename the branch: git branch -m bug/BUG-API-<issue>-TSK-W1-01, then open the pull "
+                              "request again — BUG-API-031 is not a bug id: the format is BUG-{repo}-{issue}")
     shown = pe.description(f"#36 bug/BUG-API-031-TSK-W1-01: {why}")
-    assert "git branch -m bug/BUG-API-1-TSK-W1-01" in shown  # the cut keeps the command
+    assert "git branch -m bug/BUG-API-<issue>-TSK-W1-01" in shown  # the cut keeps the command
+
+
+def test_a_renamed_branch_never_suggests_an_id_another_change_took() -> None:
+    """LP-4: the suggestion keeps the number a placeholder (the programme's first id, 001, is long taken)."""
+    ok, why = pe.branch_name_verdict("harness/CONFIG-API", "develop", cfg_for())
+    assert not ok and "git branch -m harness/HARNESS-SHOP-<nnn>," in why and "HARNESS-SHOP-001" not in why
+    assert pe.example_item_id(cfg_for(), "harness") == "HARNESS-SHOP-001"  # a concrete example elsewhere
 
 
 def test_a_programmes_own_format_is_the_one_checked() -> None:
@@ -1150,9 +1168,9 @@ def test_a_branch_check_refusal_is_the_checks_description_and_names_the_pr(monke
     out = capsys.readouterr().out
     line = next(ln for ln in out.splitlines() if ln.startswith("::error title=policy-merge-source::"))
     desc = line.split("::", 2)[2]
-    assert desc.startswith(f"#24 {FEATURE}: ") and "open the pull request from an accepted branch"[:20] in desc
+    assert desc.startswith(f"#24 {FEATURE} cannot merge into develop — open the pull request from a branch")
     assert len(desc) <= pe.STATUS_MAX
-    assert f"REFUSED: #24 {FEATURE}: " in out
+    assert f"REFUSED: #24 {FEATURE} cannot merge" in out
     assert "policy-merge-source: failure" in (tmp_path / "s.md").read_text(encoding="utf-8")
     assert pe.run_branch_check("branch-name", gh, event) == 1
     assert f"::error title=policy-branch-name::#24 {FEATURE} is not a branch develop accepts" in capsys.readouterr().out
@@ -1393,3 +1411,78 @@ def test_upstream_heads_may_name_an_intake_issue() -> None:
         "editor": None, "url": "u"}
     assert verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=spec, contents=at_head(SPEC),
                                notes=[note]))["policy-gate"].ok
+
+
+# ── rc.8 forge gate (launchpad#172) ─────────────────────────────────────────
+
+
+def test_policy_gate_refuses_while_the_gates_papers_are_not_dropped() -> None:
+    """LP-2: a signed prd pull request whose readiness papers (drop-at: prd) are still at the head is refused."""
+    cfg = cfg_for(name="shop-meta", role="meta")
+    assert READINESS in pe.drop_paths(cfg, "prd", "INIT-SHOP-012")
+    kw = {"files": PRD_FILES, "notes": [signed("prd", "pat", PRD)], "contents": at_head(PRD)}
+    assert verdicts(cfg, facts(META_WORK, "develop", present=set(), **kw))["policy-gate"].ok
+    v = verdicts(cfg, facts(META_WORK, "develop", present={READINESS}, **kw))["policy-gate"]
+    assert not v.ok and v.why == (f"prd: papers not dropped: {READINESS} — commit the drop (the PR's opener or agent), "
+                                  f"then sign")
+    assert v.needs[0].startswith("papers not dropped: ")
+
+
+def test_the_evaluator_reads_whether_the_papers_are_still_at_the_head() -> None:
+    """LP-2 end to end: the contents API at the head says which drop paths are still there."""
+    cfg = cfg_for(name="shop-meta", role="meta")
+    f = _TreeGitHub(cfg, PRD.encode(), present=(READINESS,)).facts(7, cfg)
+    assert f.present == {READINESS}
+    assert "papers not dropped" in verdicts(cfg, f)["policy-gate"].why
+    assert verdicts(cfg, _TreeGitHub(cfg, PRD.encode()).facts(7, cfg))["policy-gate"].ok
+
+
+def test_an_agent_signing_a_human_gate_leads_with_the_autonomy_reason() -> None:
+    """LP-11: the agent attests prd (sign: human) and the only human decider opened the pull request: the status
+    leads with "needs a human signer", then names the way out."""
+    cfg = cfg_for(name="shop-meta", role="meta")
+    f = facts(META_WORK, "develop", opener="pat", files=PRD_FILES, notes=[signed("prd", BOT, PRD)],
+              contents=at_head(PRD))
+    v = verdicts(cfg, f)["policy-gate"]
+    assert not v.ok and v.why.startswith(f"prd needs a human signer; {BOT} is an agent — no independent human signer "
+                                         f"left (authors: dev, pat)")
+    approved = facts(META_WORK, "develop", opener="pat", files=PRD_FILES, reviews=[approve(BOT)])
+    v = verdicts(cfg, approved)["policy-gate"]
+    assert v.why.startswith(f"prd: needs a human signer; {BOT} is an agent — no independent human signer left")
+
+
+def test_both_branch_checks_name_the_same_accepted_heads() -> None:
+    """LP-12: policy-branch-name and policy-merge-source list one set of heads for a base."""
+    cfg = cfg_for()
+    heads = pe.accepted_heads(cfg, "integration")
+    assert heads == ("{kind}/{id}, {kind}/{id}-integrate; {kind}/{id}-{task} for a shortcut kind: bug, incident-fix, "
+                     "chore")
+    _, name = pe.branch_name_verdict("hotfix", "develop", cfg)
+    _, source = pe.merge_source_verdict("hotfix", "develop", cfg)
+    assert f"({heads})" in name and source.endswith(f"accepts: {heads}")
+
+
+def test_a_merge_github_made_is_exempt_by_its_noreply_email_too() -> None:
+    """PK-1: GitHub's merge commit names no committer login through some APIs; its git committer email (GitHub's
+    noreply identity) is in the exempt list, so the person who clicked merge is not counted."""
+    cfg = cfg_for()
+    assert "noreply@github.com" in cfg["merge_exempt_committers"]  # from the lock (prayog#179)
+    assert cfg["merge_exempt_requires"] == "github-signature"
+    merge = [{"author": "quinn", "committer": None, "committer_email": "NoReply@GitHub.com", "github_signed": True,
+              "parents": ["x", "y"]}]
+    assert pe.authors(cfg, facts(TASK, FEATURE, opener=BOT, commits=merge)) == {BOT}  # any case
+    local = [{"author": "quinn", "committer": "quinn", "committer_email": "noreply@github.com", "github_signed": False,
+              "parents": ["x", "y"]}]  # a local merge naming GitHub's identity, without GitHub's signature
+    assert pe.authors(cfg, facts(TASK, FEATURE, opener=BOT, commits=local)) == {BOT, "quinn"}
+    unsigned_flow = [{"author": "quinn", "committer": "web-flow", "parents": ["x", "y"]}]  # fail closed
+    assert pe.authors(cfg, facts(TASK, FEATURE, opener=BOT, commits=unsigned_flow)) == {BOT, "quinn"}
+    old = {k: v for k, v in cfg.items() if k != "merge_exempt_requires"}  # a policy.json before the key: closed
+    assert pe.authors(old, facts(TASK, FEATURE, opener=BOT, commits=unsigned_flow)) == {BOT, "quinn"}
+    by_hand = [{"author": "quinn", "committer": "quinn", "committer_email": "quinn@example.com", "parents": ["x", "y"]}]
+    assert pe.authors(cfg, facts(TASK, FEATURE, opener=BOT, commits=by_hand)) == {BOT, "quinn"}
+    api = {"sha": "m", "author": {"login": "quinn"}, "committer": {"login": "web-flow"}, "parents": [{}, {}],
+           "commit": {"committer": {"email": "noreply@github.com"}, "verification": {"verified": True, "reason": "valid"}}}
+    got = pe.commit_facts(api)
+    assert got["committer_email"] == "noreply@github.com" and got["github_signed"] is True
+    api["commit"]["verification"] = {"verified": False, "reason": "unsigned"}
+    assert pe.commit_facts(api)["github_signed"] is False

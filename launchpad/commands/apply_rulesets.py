@@ -17,7 +17,7 @@ from launchpad.ui import print_next_box
 from launchpad.v3.contract import load_lock
 from launchpad.v3.policies import (DefaultBranchError, actions_event_policies, branch_names, ensure_event_policies,
                                    ensure_integration_default)
-from launchpad.v3.ruleset import BypassError, github_rulesets, resolve_bypass
+from launchpad.v3.ruleset import BypassError, github_rulesets, resolve_bypass, resolve_check_apps
 
 
 def _find_config(config_dir: Path, pattern: str) -> Path | None:
@@ -85,34 +85,40 @@ def run_apply_rulesets(
     names = branch_names(lock, governance.policy)
     token = bool(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"))
     bypass_actors: list[dict] = []
-    if governance.bypass and token:
+    apps = governance.check_apps(target)
+    check_apps: dict[str, int] = {}
+    if (governance.bypass or apps) and token:
         from launchpad.github_client import GitHubClient
         try:
             with GitHubClient(dry_run=False) as client:
                 bypass_actors = resolve_bypass(client, org, governance.bypass)
+                check_apps = resolve_check_apps(client, org, apps)
         except BypassError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             print_next_box([f"{str(exc).split(' — ', 1)[-1]}, then: {_lp()}apply-rulesets {flag}"])
             return 1
-    elif governance.bypass and apply:
-        print("ERROR: governance declares bypass actors, and resolving their GitHub ids needs GITHUB_TOKEN",
+    elif (governance.bypass or apps) and apply:
+        what = "bypass actors" if governance.bypass else "check_apps"
+        print(f"ERROR: governance declares {what}, and resolving their GitHub ids needs GITHUB_TOKEN",
               file=sys.stderr)
         print_next_box([f"add GITHUB_TOKEN to ~/.config/launchpad/env.d/<client>.env, then: "
                         f"{_lp()}apply-rulesets {flag} --apply"])
         return 1
 
     bodies = github_rulesets(names, lock=lock, extra_checks=governance.required_checks(target),
-                             bypass_actors=bypass_actors)
+                             bypass_actors=bypass_actors, check_apps=check_apps)
     print(f"apply-rulesets  →  {org}/{target}  [task gate: {governance.task_gate(target)}]")
     for body in bodies:
         refs = body["conditions"]["ref_name"]["include"]
-        checks = [c["context"] + ("*" if c.get("integration_id") else "") for r in body["rules"]
+        checks = [c["context"] + (f" (App {apps[c['context']]})" if c["context"] in apps else "*")
+                  for r in body["rules"]
                   if r["type"] == "required_status_checks" for c in r["parameters"]["required_status_checks"]]
         pr = next((r["parameters"] for r in body["rules"] if r["type"] == "pull_request"), {})
         print(f"  {body['name']}: {', '.join(refs)}  checks: {', '.join(checks) or 'none'}  "
               f"approvals: {pr.get('required_approving_review_count', 0)}  "
               f"dismiss stale: {'yes' if pr.get('dismiss_stale_reviews_on_push') else 'no'}")
-    print("  (* pinned to GitHub Actions: a status posted by hand does not count)")
+    print("  (* pinned to GitHub Actions, (App …) to the App governance check_apps names: a status posted by hand "
+          "does not count)")
     declared = ", ".join(f"{b['type']}{(' ' + b['actor']) if b['actor'] else ''} ({b['mode']})" for b in governance.bypass)
     print(f"  bypass: {declared or 'none'}  (governance bypass:, written on every run)")
     for p in actions_event_policies(lock):

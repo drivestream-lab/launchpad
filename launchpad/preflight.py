@@ -14,17 +14,19 @@ REQUIRED_SCOPES = ("repo", "admin:org", "workflow", "project")
 _IMPLIED = {"admin:org": {"admin:org"}, "project": {"project"}, "repo": {"repo"}, "workflow": {"workflow"}}
 
 
-def token_scope_problems(client: Any) -> list[str]:
-    """Missing classic-token scopes, with the fix; [] for a fine-grained token (no scope header)."""
+def token_scope_problems(client: Any, env_file: str = "") -> list[str]:
+    """Missing classic-token scopes, with the fix; [] for a fine-grained token (no scope header). launchpad reads
+    GITHUB_TOKEN from the client's env file (env.d/<client>.env), never from gh auth, so the fix is a PAT there."""
     scopes = client.token_scopes()
     if scopes is None:
         return []
     missing = [s for s in REQUIRED_SCOPES if not (_IMPLIED[s] & scopes)]
     if not missing:
         return []
-    return [f"the GitHub token lacks scope(s) {', '.join(missing)} — run: "
-            f"gh auth refresh -h github.com -s {','.join(missing)}  (or create a PAT with "
-            f"{', '.join(REQUIRED_SCOPES)})"]
+    where = env_file or "~/.config/launchpad/env.d/<client>.env"
+    return [f"the GitHub token lacks scope(s) {', '.join(missing)} — put a PAT with {', '.join(REQUIRED_SCOPES)} "
+            f"(or a fine-grained token with the permissions in docs/bootstrap.md §1) as GITHUB_TOKEN in {where}: "
+            f"launchpad reads that file, not gh auth"]
 
 
 def visibility_problems(client: Any, org: str, repos: dict[str, str]) -> list[str]:
