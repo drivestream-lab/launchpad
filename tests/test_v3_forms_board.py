@@ -55,6 +55,14 @@ def test_board_columns_follow_the_contract_and_are_idempotent() -> None:
     assert ensure_board_columns(gh, "org", 1, LOCK["board"]["states"]) is False
 
 
+def test_a_dry_run_names_the_board_column_rename_and_writes_nothing(capsys) -> None:
+    """LP-8: the init-client plan shows the Status options the apply sets."""
+    gh = FakeProjects(["Todo", "In Progress", "Done"])
+    assert ensure_board_columns(gh, "org", 1, LOCK["board"]["states"], apply=False) is True
+    assert gh.options == ["Todo", "In Progress", "Done"]
+    assert "[dry-run] Board columns ['Todo', 'In Progress', 'Done'] → " in capsys.readouterr().out
+
+
 def test_closed_states_come_from_the_contract() -> None:
     for state in LOCK["board"]["states"]:
         assert github_issue_state(state) == ("closed" if state in LOCK["board"]["closed"] else "open")

@@ -48,6 +48,7 @@ from launchpad.clients import (
     resolve_programme_workspace,
 )
 from launchpad.ui import print_next_box
+from launchpad.v3.policy_eval import POLICY_JSON
 
 
 def _find_config(config_dir: Path, pattern: str) -> Path | None:
@@ -281,12 +282,16 @@ def run_init_client(
     if os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"):
         from launchpad.github_client import GitHubClient
         from launchpad.preflight import token_scope_problems, visibility_problems
+        from launchpad.clients import ENV_D_DIR
+        env_file = str(ENV_D_DIR / f"{os.environ.get('LAUNCHPAD_CLIENT', '').strip() or slug}.env")
         with GitHubClient(dry_run=False) as client:
-            problems = token_scope_problems(client) + visibility_problems(
+            problems = token_scope_problems(client, env_file) + visibility_problems(
                 client, org, {t: gov.repos[t].visibility for t in targets if t in gov.repos})
         if problems:
             for prob in problems:
                 print(f"ERROR: {prob}", file=sys.stderr)
+            again = f"launchpad init-client {'--meta' if meta else '--repo ' + repo_name}{'' if dr else ' --apply'}"
+            print_next_box([f"{problems[0].split(' — ', 1)[-1]}, then: {again}"])
             return 1
     elif not dr:
         print("ERROR: GITHUB_TOKEN is not set", file=sys.stderr)
@@ -300,6 +305,20 @@ def run_init_client(
             if not dr:
                 print(f"  Ensuring project board: {board_name}")
             board_id = forge.ensure_project_board(org, board_name)
+            if dr and (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")):
+                from launchpad.github_client import GitHubClient
+                from launchpad.github_ops import _project_number_by_title, ensure_board_columns
+                from launchpad.v3.contract import load_lock
+                states = load_lock()["board"]["states"]
+                with GitHubClient(dry_run=False) as client:
+                    number = _project_number_by_title(client, org, board_name)
+                    if number is not None:  # the plan names the Status options the apply sets
+                        ensure_board_columns(client, org, number, states, apply=False)
+                    else:
+                        print(f"  [dry-run] Board columns ← {', '.join(states)} (contract board.states)")
+            elif dr:
+                from launchpad.v3.contract import load_lock
+                print(f"  [dry-run] Board columns ← {', '.join(load_lock()['board']['states'])} (contract board.states)")
             if not dr:
                 from launchpad.github_client import GitHubClient
                 from launchpad.github_ops import _project_number_by_title
@@ -384,6 +403,11 @@ def run_init_client(
     # NEXT step: a dry run's next step is its own apply
     if dr:
         print_next_box([f"launchpad init-client {'--meta' if meta else '--repo ' + repo_name} --apply"])
+        return 0
+    flag = "--meta" if meta else f"--repo {repo_name}"
+    local = ws / (prog.meta_repo if meta else repo_name)
+    if (local / POLICY_JSON).is_file():  # a re-run: the harness is already applied, status names what is left
+        print_next_box([f"launchpad status {flag}   (the harness is already applied; status names anything left)"])
         return 0
     if meta:
         sca_path = _find_config(cdir, "scaffold-*.yaml")

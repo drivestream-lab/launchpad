@@ -116,6 +116,42 @@ def test_generated_workflows_follow_the_contract() -> None:
         assert wf["jobs"][check]["steps"][0]["with"]["ref"] == "${{ github.event.pull_request.base.sha }}"
 
 
+def _run_branch_check(wf: dict, check: str, trees: dict[str, bool], base: str, default: str) -> str:
+    """The branch check's steps as the runner takes them: each checkout replaces the workspace with that ref's
+    .github/prayog (trees: ref → whether it has the evaluator), a step's `if: hashFiles(...) == ''` reads the
+    workspace, and the run step either runs the evaluator (naming the ref it came from) or posts the notice."""
+    refs = {"${{ github.event.pull_request.base.sha }}": base, "${{ github.event.repository.default_branch }}": default}
+    workspace = ""
+    for step in wf["jobs"][check]["steps"]:
+        if "if" in step:
+            assert step["if"] == "${{ hashFiles('.github/prayog/policy_eval.py') == '' }}"
+            if workspace:
+                continue
+        if "uses" in step:
+            assert step["with"]["sparse-checkout"] == ".github/prayog" and not step["with"]["persist-credentials"]
+            ref = refs[step["with"]["ref"]]
+            workspace = ref if trees.get(ref) else ""
+            continue
+        assert 'if [ ! -f .github/prayog/policy_eval.py ]' in step["run"]
+        return f"evaluator from {workspace}" if workspace else "bootstrap notice"
+    raise AssertionError("no run step")
+
+
+@pytest.mark.parametrize("trees, outcome", [
+    ({"main": False, "develop": True}, "evaluator from develop"),  # main before its first release: develop judges
+    ({"main": True, "develop": True}, "evaluator from main"),      # the base's own files once it has them
+    ({"main": False, "develop": False}, "bootstrap notice"),       # the pull request that adds the policy files
+])
+def test_branch_checks_into_a_base_without_policy_files_use_the_default_branchs(trees, outcome) -> None:
+    """LP-1: a pull request into main before its first release is never passed as the bootstrap pull request
+    while develop (the default branch) has the policy files."""
+    gov = _gov()
+    files = generated_files(LOCK, gov, _config(gov))
+    for check in ("policy-branch-name", "policy-merge-source"):
+        wf = yaml.safe_load(files[f".github/workflows/{check}.yml"])
+        assert _run_branch_check(wf, check, trees, base="main", default="develop") == outcome
+
+
 def test_app_token_secret_reaches_the_workflow() -> None:
     gov = _gov({"decider_source": {"type": "app-token", "secret": "POLICY_APP_TOKEN"}})
     files = generated_files(LOCK, gov, _config(gov))
@@ -151,7 +187,7 @@ def test_rulesets_pin_contract_checks_and_add_governance_checks() -> None:
     checks = {c["context"]: c.get("integration_id") for r in integration["rules"]
               if r["type"] == "required_status_checks" for c in r["parameters"]["required_status_checks"]}
     assert checks["policy-review"] == checks["policy-gate"] == GITHUB_ACTIONS_APP_ID
-    assert checks["pytest"] is None  # the programme's CI posts it
+    assert checks["pytest"] == GITHUB_ACTIONS_APP_ID  # a GitHub Actions workflow posts it
     assert integration["bypass_actors"] == []
     feature = by_name["sdd-governed-feature"]
     assert feature["conditions"]["ref_name"]["include"] == ["refs/heads/feature/*"]
@@ -191,6 +227,39 @@ def test_bypass_resolves_actor_ids_and_refuses_a_user() -> None:
         == [{"actor_id": 2, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
     with pytest.raises(BypassError, match="not found .* — install the App"):
         resolve_bypass(rest, "acme", _gov({"bypass": [{"type": "integration", "actor": "nope"}]}).bypass)
+
+
+def test_the_seeded_ci_check_is_pinned_to_github_actions() -> None:
+    """LP-3: the seeded `ci` required check (every programme check a GitHub Actions workflow posts) is pinned to
+    integration_id 15368; a check governance check_apps gives another App is pinned to that App."""
+    gov = _gov()
+    assert gov.required_checks("shop-api")["integration"] == ["ci"]
+    for body in github_rulesets(branch_names(LOCK, {}), lock=LOCK, extra_checks=gov.required_checks("shop-api")):
+        rule = next(r for r in body["rules"] if r["type"] == "required_status_checks")
+        checks = rule["parameters"]["required_status_checks"]
+        assert {"context": "ci", "integration_id": 15368} in checks
+        assert all(c["integration_id"] == 15368 for c in checks), body["name"]
+    other = _gov(repo={"required_checks": {"integration": ["ci", "sonarcloud"]}, "check_apps": {"sonarcloud": "sonarcloud"}})
+    assert other.check_apps("shop-api") == {"sonarcloud": "sonarcloud"}
+    from launchpad.v3.ruleset import resolve_check_apps
+    apps = resolve_check_apps(_Rest({"/apps/sonarcloud": {"id": 4242}}), "acme", other.check_apps("shop-api"))
+    body = github_rulesets({"integration": "develop"}, lock=LOCK, extra_checks=other.required_checks("shop-api"),
+                           check_apps=apps)[0]
+    pins = {c["context"]: c["integration_id"] for r in body["rules"] if r["type"] == "required_status_checks"
+            for c in r["parameters"]["required_status_checks"]}
+    assert pins["sonarcloud"] == 4242 and pins["ci"] == pins["policy-gate"] == 15368
+    with pytest.raises(BypassError, match="install the App nope .* check_apps"):
+        resolve_check_apps(_Rest({}), "acme", {"x": "nope"})
+    with pytest.raises(SchemaError, match="is not a GitHub App slug"):
+        _gov(repo={"check_apps": {"sonarcloud": "Sonar Cloud"}})
+    live = json.loads(json.dumps(github_rulesets({"integration": "develop"}, lock=LOCK,
+                                                 extra_checks={"integration": ["ci"]})[0]))
+    for r in live["rules"]:
+        for c in (r.get("parameters") or {}).get("required_status_checks") or []:
+            if c["context"] == "ci":
+                c["integration_id"] = None  # the rc.7 ruleset: ci unpinned
+    want = github_rulesets({"integration": "develop"}, lock=LOCK, extra_checks={"integration": ["ci"]})[0]
+    assert "does not pin ci to GitHub Actions" in ruleset_drift(live, want)
 
 
 def test_ruleset_drift_flags_undeclared_bypass_and_unpinned_checks() -> None:
@@ -543,8 +612,9 @@ def test_apply_reserves_its_harness_id_before_anything_is_pushed(tmp_path, monke
 
 
 def test_status_flags_a_feature_branch_that_runs_older_policy_files() -> None:
-    """LK-N2: pull_request_target runs the base branch's files, so a feature branch cut before a harness update
-    keeps the old evaluator; status names it and the fix."""
+    """LK-N2 / LP-6: the branch checks run the base branch's files, so a feature branch cut before a harness update
+    keeps the old branch checks (policy-review and policy-gate run the integration branch's); status names it and
+    the fix."""
     from launchpad.v3.policies import stale_feature_rows
 
     paths = [".github/prayog/policy.json", ".github/prayog/policy_eval.py", ".github/workflows/policy.yml"]
@@ -563,6 +633,8 @@ def test_status_flags_a_feature_branch_that_runs_older_policy_files() -> None:
     assert len(rows) == 1 and rows[0].startswith("feature/INIT-SHOP-012 runs older policy files than develop "
                                                  "(.github/prayog/policy_eval.py)")
     assert "merge origin/develop into the next task branch" in rows[0]
+    assert "keep the old policy-branch-name and policy-merge-source (policy-review and policy-gate run develop's)" \
+        in rows[0]
 
 
 def test_status_lists_what_is_held_and_who_added_hold() -> None:
@@ -590,3 +662,41 @@ def test_status_warns_when_one_identity_is_the_only_verifier() -> None:
     assert "launchpad apply-harness --repo shop-api --apply" in got and "new PR" in got
     assert independence_warning(_config(_gov(repo={"task_gate": "verified"})), "--repo shop-api") == ""  # many people
     assert independence_warning(_config(_gov({"verifiers": "shop-qa"}, repo={"task_gate": "open"})), "--repo x") == ""
+
+
+def test_meta_has_no_task_pull_requests_so_no_single_verifier_warning() -> None:
+    """LP-10: the warning is for repos that take task pull requests; meta builds nothing."""
+    from launchpad.v3.policies import has_task_prs, independence_warning
+    assert has_task_prs(LOCK, "service") and not has_task_prs(LOCK, "meta")
+    cfg = _config(_gov({"verifiers": "shop-qa"}), "shop-meta", "meta")
+    assert independence_warning(cfg, "--meta", has_task_prs(LOCK, "meta")) == ""
+    assert not any(r.startswith("task PR") for r in pr_needs(LOCK, _gov(), "shop-meta", "meta", ROLES))
+
+
+def test_drift_reads_the_integration_branch_not_the_checked_out_one(tmp_path) -> None:
+    """LP-6: a clone on an integrate branch (older generated files) shows no false drift: status reads the
+    integration branch's files."""
+    import subprocess
+    from launchpad.v3.policies import integration_ref, read_file
+    gov = _gov()
+    files = generated_files(LOCK, gov, _config(gov))
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "develop")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "t")
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    git("add", ".")
+    git("commit", "-qm", "policy files")
+    git("switch", "-qc", "initiative/INIT-SHOP-012-integrate")
+    (tmp_path / ".github/workflows/policy.yml").write_text("name: policy\n", encoding="utf-8")
+    git("commit", "-qam", "an older harness")
+    assert integration_ref(tmp_path, "develop") == "develop"
+    assert drift(tmp_path, files, "develop") == []
+    assert drift(tmp_path, files) == [".github/workflows/policy.yml (differs)"]  # the checked-out branch
+    assert read_file(tmp_path, ".github/prayog/policy.json", "develop") == files[".github/prayog/policy.json"]
+    assert integration_ref(tmp_path, "trunk") == ""

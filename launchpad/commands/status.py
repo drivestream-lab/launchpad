@@ -829,11 +829,13 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
     from launchpad.v3.contract import load_lock
     from launchpad.v3.policies import (actions_event_policies, audit_finding_rows, branch_names, decider_drift, default_branch_problems,
                                        drift, event_policy_problems, generated_files, list_event_policies,
-                                       held_rows, independence_warning, open_audit_findings, open_pr_policy_rows,
+                                       has_task_prs, held_rows, independence_warning, integration_ref, open_audit_findings,
+                                       open_pr_policy_rows, read_file,
                                        policy_config, pr_needs, stale_feature_rows, team_members,
                                        unlisted_bots)
     from launchpad.v3.reviewers import ReviewersError, render_reviewers
-    from launchpad.v3.ruleset import RULESET_NAME, BypassError, github_rulesets, resolve_bypass, ruleset_drift
+    from launchpad.v3.ruleset import (RULESET_NAME, BypassError, github_rulesets, resolve_bypass, resolve_check_apps,
+                                      ruleset_drift)
 
     _section("Policy checks")
     client_id = os.environ.get("LAUNCHPAD_CLIENT", "").strip()
@@ -859,18 +861,22 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
     harness = f"{lp}apply-harness {flag} --apply"
     config = policy_config(lock, gov, repo, repo_role=role, delivery_roles=roles, reviewers_text=reviewers_text,
                            members=team_members(gov, client))
-    lonely = independence_warning(config, flag)
+    lonely = independence_warning(config, flag, has_task_prs(lock, role))
     if lonely:
         print(f"  [!] {lonely}")
     files = generated_files(lock, gov, config)
-    stale = drift(repo_path, files)
+    # the landed files: the integration branch's, whatever branch the clone has checked out
+    integration_name = branch_names(lock, gov.policy)["integration"]
+    ref = integration_ref(repo_path, integration_name)
+    stale = drift(repo_path, files, ref)
     if stale:
-        problems.append((f"generated policy files differ from the contract and governance: {', '.join(stale)} — "
+        on = f" on {ref}" if ref else ""
+        problems.append((f"generated policy files{on} differ from the contract and governance: {', '.join(stale)} — "
                          f"{harness}, then land them through a pull request", harness))
-    written_path = repo_path / lock["policy_json"]["path"]
-    if written_path.is_file() and gov.decider_source["type"] == "generated":
+    written = read_file(repo_path, lock["policy_json"]["path"], ref)
+    if written is not None and gov.decider_source["type"] == "generated":
         try:
-            rows = decider_drift(_json.loads(written_path.read_text(encoding="utf-8")), config)
+            rows = decider_drift(_json.loads(written), config)
         except ValueError:
             rows = ["policy.json is not valid JSON"]
         if rows:
@@ -880,8 +886,10 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
     if client is not None:
         from launchpad.github_client import GitHubError
         rulesets_fix = f"{lp}apply-rulesets {flag} --apply"
+        apps: dict[str, int] = {}
         try:
             actors = resolve_bypass(client, org, gov.bypass)
+            apps = resolve_check_apps(client, org, gov.check_apps(repo))
         except BypassError as exc:
             problems.append((str(exc), str(exc).split(" — ", 1)[-1]))
             actors = None
@@ -889,7 +897,8 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
             listed = {r.get("name"): r for r in client.rest("GET", f"/repos/{org}/{repo}/rulesets") or []}
             if actors is not None:
                 for body in github_rulesets(branch_names(lock, gov.policy), lock=lock,
-                                            extra_checks=gov.required_checks(repo), bypass_actors=actors):
+                                            extra_checks=gov.required_checks(repo), bypass_actors=actors,
+                                            check_apps=apps):
                     rs = listed.get(body["name"])
                     if rs is None:
                         continue  # GitHub governance names the missing ruleset

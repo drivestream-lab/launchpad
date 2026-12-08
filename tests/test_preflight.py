@@ -18,7 +18,10 @@ class Fake:
 
 def test_missing_scopes_are_named_with_the_fix() -> None:
     probs = token_scope_problems(Fake({"repo", "workflow", "read:org"}))
-    assert probs and "admin:org" in probs[0] and "project" in probs[0] and "gh auth refresh" in probs[0]
+    assert probs and "admin:org" in probs[0] and "project" in probs[0]
+    assert "gh auth refresh" not in probs[0] and "env.d/<client>.env" in probs[0]  # launchpad reads the env file
+    named = token_scope_problems(Fake({"repo"}), env_file="/home/x/.config/launchpad/env.d/shop.env")
+    assert "as GITHUB_TOKEN in /home/x/.config/launchpad/env.d/shop.env" in named[0]
     assert token_scope_problems(Fake({"repo", "workflow", "admin:org", "project"})) == []
     assert token_scope_problems(Fake(None)) == []  # fine-grained token: no scope header
 
