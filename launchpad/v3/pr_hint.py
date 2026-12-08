@@ -97,17 +97,22 @@ def dirty_paths(repo_path: Path) -> list[str]:
 
 def programme_names(lock: dict[str, Any], gov: Any, repo_path: Path, kind: str, client: Any = None) -> str:
     """What a `{nnn}` is counted over, one per line, from the contract's item_id.nnn_sources over the repos of
-    item_id.nnn_scope (programme: every governed repo; else this clone only, read by next_item_id itself):
+    item_id.nnn_scope (programme: every governed repo; else this clone only, read by next_item_id itself), in the
+    contract's order:
+      intake-markers  the item keys in the board markers of the programme's issues (board.marker, on GitHub)
       branches        each repo's branch names (a clone beside this one: local and remote; on GitHub: `{kind}/`)
+      pr-heads        each repo's pull request head branches in any state, closed and unmerged included (GitHub)
       merge-subjects  each repo's merge commit subjects (a clone beside this one; on GitHub: the integration
                       branch's)
-      intake-markers  the item keys in the board markers of the programme's issues (board.marker, on GitHub)
-    GitHub is read only with a token. A repo or search that cannot be read adds nothing."""
+    An id followed by a suffix counts too (`{kind}/{id}-TSK-W1-01`, `{kind}/{id}-integrate`). GitHub is read
+    only with a token. A repo or search that cannot be read adds nothing."""
     from launchpad.v3.policies import branch_names
     ids = lock.get("item_id") or {}
     if ids.get("nnn_scope", "programme") != "programme":
         return ""
-    sources = set(ids.get("nnn_sources") or ["branches", "merge-subjects"])
+    known_sources = ("intake-markers", "branches", "pr-heads", "merge-subjects")
+    order = [x for x in ids.get("nnn_sources") or ["branches", "merge-subjects"] if x in known_sources]
+    sources = set(order)
     integration = branch_names(lock, gov.policy).get("integration", "develop")
     here = Path(repo_path).resolve()
     out: list[str] = []
@@ -126,31 +131,41 @@ def programme_names(lock: dict[str, Any], gov: Any, repo_path: Path, kind: str, 
         with GitHubClient(dry_run=False) as own:
             return programme_names(lock, gov, repo_path, kind, own)
     from launchpad.github_client import GitHubError
-    for name in gov.repos:
-        try:
-            if "branches" in sources:
-                refs = client.rest("GET", f"/repos/{gov.org}/{name}/git/matching-refs/heads/{kind}/") or []
-                out += [str(r.get("ref") or "").removeprefix("refs/heads/") for r in refs]
-            if "merge-subjects" in sources:
-                commits = client.rest("GET", f"/repos/{gov.org}/{name}/commits",
-                                      params={"sha": integration, "per_page": 100}) or []
-                out += [str((c.get("commit") or {}).get("message") or "").split("\n", 1)[0] for c in commits
-                        if len(c.get("parents") or []) >= 2]
-        except GitHubError:
-            continue
-    marker = str((lock.get("board") or {}).get("marker") or "")
-    if "intake-markers" in sources and "{key}" in marker:
+
+    def intake_markers() -> list[str]:
+        marker = str((lock.get("board") or {}).get("marker") or "")
+        if "{key}" not in marker:
+            return []
         head, tail = marker.split("{key}", 1)
         phrase = head.removeprefix("<!--").strip()
         key = re.compile(re.escape(head) + r"(\S+?)" + re.escape(tail))
-        try:
-            got = client.rest("GET", "/search/issues",
-                              params={"q": f'"{phrase}" in:body org:{gov.org}', "per_page": 100}) or {}
-        except GitHubError:
-            got = {}
-        for hit in got.get("items") or []:
-            if str(hit.get("repository_url") or "").rsplit("/", 1)[-1] in gov.repos:
-                out += key.findall(str(hit.get("body") or ""))
+        got = client.rest("GET", "/search/issues",
+                          params={"q": f'"{phrase}" in:body org:{gov.org}', "per_page": 100}) or {}
+        return [k for hit in got.get("items") or []
+                if str(hit.get("repository_url") or "").rsplit("/", 1)[-1] in gov.repos
+                for k in key.findall(str(hit.get("body") or ""))]
+
+    def branches(name: str) -> list[str]:
+        refs = client.rest("GET", f"/repos/{gov.org}/{name}/git/matching-refs/heads/{kind}/") or []
+        return [str(r.get("ref") or "").removeprefix("refs/heads/") for r in refs]
+
+    def pr_heads(name: str) -> list[str]:  # every pull request's head branch, closed and unmerged included
+        prs = client.rest("GET", f"/repos/{gov.org}/{name}/pulls", params={"state": "all", "per_page": 100}) or []
+        return [str((p.get("head") or {}).get("ref") or "") for p in prs]
+
+    def merge_subjects(name: str) -> list[str]:
+        commits = client.rest("GET", f"/repos/{gov.org}/{name}/commits",
+                              params={"sha": integration, "per_page": 100}) or []
+        return [str((c.get("commit") or {}).get("message") or "").split("\n", 1)[0] for c in commits
+                if len(c.get("parents") or []) >= 2]
+
+    per_repo = {"branches": branches, "pr-heads": pr_heads, "merge-subjects": merge_subjects}
+    for source in order:  # the contract's order: intake-markers, branches, pr-heads, merge-subjects
+        for name in ([None] if source == "intake-markers" else list(gov.repos)):
+            try:
+                out += intake_markers() if name is None else per_repo[source](name)
+            except GitHubError:
+                continue
     return "\n".join(out)
 
 

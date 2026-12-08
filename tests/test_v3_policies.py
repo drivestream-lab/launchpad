@@ -495,13 +495,19 @@ def test_a_launchpad_id_is_counted_across_the_programmes_repos(tmp_path, monkeyp
                      "body": "<!-- prayog-board: HARNESS-SHOP-050 -->"}]}  # not a programme repo
             if path.endswith("/git/matching-refs/heads/harness/"):
                 return [{"ref": "refs/heads/harness/HARNESS-SHOP-004"}]
+            if path.endswith("/pulls"):
+                assert params["state"] == "all"  # closed, unmerged pull requests too
+                return [{"head": {"ref": "harness/HARNESS-SHOP-013-integrate"}}]  # an id with a suffix counts
             return [{"commit": {"message": "Merge pull request #9 from acme/harness/HARNESS-SHOP-007\n\nx"},
                      "parents": [{}, {}]},
                     {"commit": {"message": "HARNESS-SHOP-099 in a plain commit"}, "parents": [{}]}]
 
     forge = _Forge()
     assert LOCK["item_id"]["nnn_scope"] == "programme"
-    assert next_item_id(api, LOCK, _gov(), "shop-api", forge) == "HARNESS-SHOP-012"  # an intake marker took 011
+    assert LOCK["item_id"]["nnn_sources"] == ["intake-markers", "branches", "pr-heads", "merge-subjects"]
+    assert next_item_id(api, LOCK, _gov(), "shop-api", forge) == "HARNESS-SHOP-014"  # a closed PR head took 013
+    no_heads = {**LOCK, "item_id": {**LOCK["item_id"], "nnn_sources": ["intake-markers", "branches", "merge-subjects"]}}
+    assert next_item_id(api, no_heads, _gov(), "shop-api", _Forge()) == "HARNESS-SHOP-012"  # a marker took 011
     no_markers = {**LOCK, "item_id": {**LOCK["item_id"], "nnn_sources": ["branches", "merge-subjects"]}}
     assert next_item_id(api, no_markers, _gov(), "shop-api", _Forge()) == "HARNESS-SHOP-008"  # merge subjects only
     assert "/repos/acme/shop-api/commits" in forge.calls

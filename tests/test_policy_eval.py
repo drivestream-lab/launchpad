@@ -951,7 +951,7 @@ def test_independence_counts_openers_authors_and_committers_never_co_authors() -
                {"author": "dev", "committer": "web-flow", "parents": ["x"]},
                {"author": "ana", "committer": "web-flow", "parents": ["x", "y"]}]  # "Update branch"
     f = facts(TASK, FEATURE, opener=BOT, commits=commits)
-    assert pe.authors(f) == {BOT, "dev"}
+    assert pe.authors(cfg_for(), f) == {BOT, "dev"}
     assert pe.independent(cfg_for(), f, "rel") and pe.independent(cfg_for(), f, "ana")
     f.commits.append({"author": "dev", "committer": "rel", "parents": ["x"]})
     assert not pe.independent(cfg_for(), f, "rel")  # rel committed it (an amend, a rebase): an author
@@ -968,7 +968,7 @@ def test_a_conflict_resolution_in_a_merge_commit_makes_its_author_an_author() ->
     commits = [{"author": BOT, "committer": BOT, "parents": ["x"]},
                {"author": "quinn", "committer": "quinn", "parents": ["x", "y"]}]  # quinn resolved a conflict
     f = facts(TASK, FEATURE, opener=BOT, commits=commits, reviews=[approve("quinn")], **_verified_by("quinn"))
-    assert pe.authors(f) == {BOT, "quinn"}
+    assert pe.authors(cfg_for(), f) == {BOT, "quinn"}
     v = verdicts(cfg, f)["policy-review"]
     assert not v.ok and "set by an author (quinn)" in v.why and "authors: quinn, shop-bot" in v.why
     lead = v.why.split(" — ")[0]
@@ -976,6 +976,15 @@ def test_a_conflict_resolution_in_a_merge_commit_makes_its_author_an_author() ->
     clicked = [commits[0], {"author": "quinn", "committer": "web-flow", "parents": ["x", "y"]}]
     assert verdicts(cfg, facts(TASK, FEATURE, opener=BOT, commits=clicked, reviews=[approve("quinn")],
                                **_verified_by("quinn")))["policy-review"].ok
+
+
+def test_the_merge_exemption_is_read_from_the_contract_not_a_constant() -> None:
+    cfg = cfg_for()
+    assert cfg["merge_commits"] == "count" and cfg["merge_exempt_committers"] == ["web-flow"]  # from the lock
+    merge = [{"author": "quinn", "committer": "merge-bot", "parents": ["x", "y"]}]
+    f = facts(TASK, FEATURE, opener=BOT, commits=merge)
+    assert pe.authors(cfg, f) == {BOT, "quinn", "merge-bot"}
+    assert pe.authors({**cfg, "merge_exempt_committers": ["merge-bot"]}, f) == {BOT}
 
 
 def test_policy_gate_never_names_an_author_as_able_to_sign() -> None:

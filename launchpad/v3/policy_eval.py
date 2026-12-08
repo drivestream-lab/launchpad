@@ -314,22 +314,20 @@ class Facts:
     held: dict[str, str] | None = None                # the item ticket's hold: {where, by}; None: not held / not read
 
 
-# GitHub's own committer identity: it commits what a person does in the web UI (an edit, a merge), so it is
-# never a person who changed the code.
-GITHUB_COMMITTER = "web-flow"
-
-
-def authors(f: Facts) -> set[str]:
-    """The change's authors (independence.authors): the opener and every commit's author and committer, by
-    their GitHub login. A merge commit counts too: its author may have resolved a conflict in it, and that is
-    code. The one exception is a merge GitHub committed (committer web-flow: the "Update branch" button, or a
-    pull request merged on the forge), which carries no hand-written change. Co-Authored-By trailers never
+def authors(cfg: dict[str, Any], f: Facts) -> set[str]:
+    """The change's authors (policy.json from the contract's independence block): the opener and every commit's
+    author and committer, by their GitHub login. A merge commit counts too (merge_commits: count): its author may
+    have resolved a conflict in it, and that is code. The exception is a merge whose committer is in
+    merge_exempt_committers (web-flow: the "Update branch" button, or a pull request merged on the forge), which
+    carries no hand-written change; an exempt committer is never itself an author. Co-Authored-By trailers never
     count: a co-author named in a commit message is not an identity that acted on the forge."""
+    exempt = set(cfg.get("merge_exempt_committers") or [])
+    count_merges = cfg.get("merge_commits", "count") == "count"
     out = {f.opener}
     for c in f.commits:
-        if len(c.get("parents") or []) >= 2 and c.get("committer") == GITHUB_COMMITTER:
+        if len(c.get("parents") or []) >= 2 and (not count_merges or c.get("committer") in exempt):
             continue
-        out |= {c[k] for k in ("author", "committer") if c.get(k) and c[k] != GITHUB_COMMITTER}
+        out |= {c[k] for k in ("author", "committer") if c.get(k) and c[k] not in exempt}
     return out
 
 
@@ -394,7 +392,7 @@ def named(cfg: dict[str, Any], logins: list[str], how: str = "") -> str:
 
 
 def independent(cfg: dict[str, Any], f: Facts, login: str) -> bool:
-    return not cfg.get("independent", True) or login not in authors(f)
+    return not cfg.get("independent", True) or login not in authors(cfg, f)
 
 
 def short(sha: str) -> str:
@@ -819,7 +817,7 @@ REDO = "the agent redoes the change in a new PR (close this one and delete its b
 
 def no_one_left(cfg: dict[str, Any], f: Facts, who: str, team: str) -> str:
     """The way out when every identity allowed to verify / review / sign is an author of the change."""
-    return (f"no independent {who} left (authors: {', '.join(sorted(authors(f)))}) — add a {who} to {team}, "
+    return (f"no independent {who} left (authors: {', '.join(sorted(authors(cfg, f)))}) — add a {who} to {team}, "
             f"or {REDO}")
 
 
@@ -836,7 +834,7 @@ def review_verdict(cfg: dict[str, Any], f: Facts) -> Verdict:
     needs = list(cfg.get("task_gate_needs") or [])
     wanted: list[tuple[str, list[str] | None, str]] = []  # (what is missing, who may act or None, the detail)
     passed: list[str] = []
-    who = authors(f)
+    who = authors(cfg, f)
     label = cfg["verified_label"]
     known = known_identities(cfg)
     verifiers_team = str(cfg.get("verifiers_team") or "")
@@ -1197,7 +1195,7 @@ def audit_next(cfg: dict[str, Any], branch: str, sha: str, f: Facts | None) -> s
         if teams and not pool:
             team = " or ".join(teams)
             return (f"NEXT: add a second human to the {team} team. Every decider who may sign this repair is among "
-                    f"PR #{f.number}'s authors ({', '.join(sorted(authors(f)))}), and the signer must not be an "
+                    f"PR #{f.number}'s authors ({', '.join(sorted(authors(cfg, f)))}), and the signer must not be an "
                     f"author (independence). Declare the person under the team's members in the governance config, "
                     f"run launchpad init-client --meta --apply and apply-harness, and land the regenerated "
                     f"policy.json; then they repair it with `{repair}` and close this issue.")

@@ -232,6 +232,8 @@ def policy_config(
         "task_gate": gov.task_gate(repo),
         "task_gate_needs": gov.task_gate_needs(repo),
         "independent": gov.verify_independent,
+        "merge_commits": str(lock["independence"].get("merge_commits") or "count"),
+        "merge_exempt_committers": list(lock["independence"].get("merge_exempt_committers") or []),
         "wave_signoff": gov.wave_signoff(repo),
         "wave_label": lock["wave_signoff"]["label"],
         "wave_gate": lock["wave_signoff"]["gate"],
@@ -561,7 +563,7 @@ def audit_finding_rows(client: Any, org: str, repo: str, config: dict[str, Any],
                        f"{lp}init-client --meta --apply, then: {lp}apply-harness {flag} --apply and land it; "
                        f"then they run {repair} and close issue #{n}")
                 out.append((f"{row} — nobody may sign its repair: every decider who may sign it is an author of "
-                            f"PR #{f.number} ({', '.join(sorted(authors(f)))}), and the signer must not be an author; "
+                            f"PR #{f.number} ({', '.join(sorted(authors(config, f)))}), and the signer must not be an author; "
                             f"{fix}", fix))
                 continue
             fix = f"{repair} (signed by {' or '.join(pool)}), then close issue #{n}"
