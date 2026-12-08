@@ -14,6 +14,6 @@ decision: >-
   New programmes pin drivestream-lab/prayog-skills at v3.0.0-rc.7
   (sdd-delivery/v3). Mandate W8 can use online-signal schema on this tag.
   Mandate reads the pin from the base branch and refuses an unrecorded change.
-lock_ref: feat/rc8-item-ids
-lock_commit: 174b8c225d903d5282618b148281663f1c2567f2
+lock_ref: contract-v3
+lock_commit: daed91d2f6f1532a0825af4f8f50185c1d33f20a
 lock_sha256: 5643c4ace28630adad14337f34b84b51579040c9052ec49251565ac1e06b9778
