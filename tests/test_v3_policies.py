@@ -31,9 +31,11 @@ def _gov(extra: dict | None = None, repo: dict | None = None) -> GovernanceSchem
         "stack_profiles": {"meta-pm": "m", "python-backend": "p"},
         "teams": [{"name": t, "members": m} for t, m in MEMBERS.items()],
         "repos": {
-            "shop-meta": {"stack": "meta-pm", "role": "meta", "teams": ["shop-pm"]},
-            "shop-api": {"stack": "python-backend", "role": "service", "teams": ["shop-arch"], **(repo or {})},
+            "shop-meta": {"stack": "meta-pm", "role": "meta", "teams": ["shop-pm"], "code": "META"},
+            "shop-api": {"stack": "python-backend", "role": "service", "teams": ["shop-arch"], "code": "API",
+                         **(repo or {})},
         },
+        "programme_code": "SHOP",
         **(extra or {}),
     }
     return GovernanceSchema(raw, lock=LOCK)
@@ -417,3 +419,35 @@ def test_status_reads_the_items_from_the_remote_branches(tmp_path) -> None:
     names, trees = _item_trees(clone, LOCK, _gov())
     assert set(trees) == {"develop", "feature/INIT-SHOP-012"}
     assert item_steps(LOCK, "service", names, trees) == ["INIT-SHOP-012 (spec passed): /build-task INIT-SHOP-012"]
+
+
+def test_policy_json_carries_the_item_id_formats_and_codes() -> None:
+    cfg = _config(_gov({"item_ids": {"spike": "SPK-{repo}-{issue}"}}))
+    for key in ("item_ids", "programme_code", "repo_codes"):
+        assert key in LOCK["policy_json"]["shape"] and key in cfg, key
+    assert cfg["item_ids"] == {**LOCK["item_id"]["formats"], "spike": "SPK-{repo}-{issue}"}
+    assert cfg["programme_code"] == "SHOP" and cfg["repo_codes"] == {"shop-meta": "META", "shop-api": "API"}
+
+
+def test_a_launchpad_change_takes_the_next_free_id_of_its_kind(tmp_path) -> None:
+    import subprocess
+
+    from launchpad.v3.pr_hint import next_item_id
+
+    def git(*args: str) -> None:
+        subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+    git("init", "-q", "-b", "develop")
+    git("-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "init")
+    assert next_item_id(tmp_path, LOCK, _gov(), "shop-api") == "HARNESS-SHOP-001"
+    git("branch", "harness/HARNESS-SHOP-003")
+    git("branch", "harness/HARNESS-ACME-009")  # another programme's code: not ours
+    git("-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "x")
+    git("checkout", "-q", "-b", "side")
+    git("-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "y")
+    git("checkout", "-q", "develop")
+    git("-c", "user.email=a@b", "-c", "user.name=a", "merge", "-q", "--no-ff", "side",
+        "-m", "Merge pull request #9 from acme/harness/HARNESS-SHOP-005")
+    assert next_item_id(tmp_path, LOCK, _gov(), "shop-api") == "HARNESS-SHOP-006"
+    own = _gov({"item_ids": {"harness": "HAR-{repo}-{issue}"}})
+    assert next_item_id(tmp_path, LOCK, own, "shop-api") == "HAR-API-1"  # no intake issue: numbered like {nnn}

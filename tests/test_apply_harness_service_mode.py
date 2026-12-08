@@ -45,10 +45,12 @@ def _write_minimal_meta(config: Path, *, org: str = "example-org", meta: str = "
                 "    privacy: closed",
                 "repos:",
                 "  example-api:",
+                "    code: API",
                 "    description: api",
                 "    stack: python-backend",
                 "    teams: [backend-devs]",
                 "    visibility: private",
+                "programme_code: EX",
                 "",
             ]
         ),

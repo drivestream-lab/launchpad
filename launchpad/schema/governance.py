@@ -452,6 +452,10 @@ def unknown_contract_keys(lock: dict[str, Any]) -> list[str]:
     def known(k: str, spec: dict[str, Any]) -> bool:
         if spec.get("preflight") == "launchpad":
             return spec.get("requirement") in PREFLIGHT_REQUIREMENTS
+        if k == "item_ids":  # the evaluator must be able to check every placeholder the contract lists
+            from launchpad.v3.policy_eval import known_placeholder
+            if not all(known_placeholder(p) for p in item_id_placeholders(lock)):
+                return False
         return _values(lock, spec) is not None or k in _SHAPE_KEYS or str(spec.get("shape") or "") in _SHAPES
     return [k for k, spec in (lock.get("governance") or {}).items() if not known(k, spec)]
 
@@ -504,6 +508,102 @@ def _bypass(lock, key, spec, value, *, where, path, teams, agents=()):
 
 
 _SHAPE_KEYS["bypass"] = _bypass
+
+
+# ── item ids: per-kind formats and the codes they name ───────────────────────
+
+
+def suggest_code(name: str, prefix: str = "", pattern: str = r"^[A-Z][A-Z0-9]{1,9}$") -> str:
+    """A code recommended from a name: the initials of its hyphen-joined words, or the one word upper-cased,
+    after dropping the programme prefix (`shop-api` with prefix `shop` → API; `order-service` → OS)."""
+    rest = name[len(prefix):] if prefix and name.startswith(prefix + "-") else name
+    words = [w for w in re.split(r"[^A-Za-z0-9]+", rest) if w]
+    while words and not words[0][0].isalpha():
+        words.pop(0)
+    if not words:
+        return ""
+    code = ("".join(w[0] for w in words) if len(words) > 1 else words[0]).upper()
+    if len(code) < 2:
+        code = (code + words[0][1:2].upper()) if len(words[0]) > 1 else ""
+    code = code[:10]
+    return code if re.fullmatch(pattern, code) else ""
+
+
+def _common_prefix(names: list[str]) -> str:
+    """The hyphen-joined words every repo name starts with (`shop-meta`, `shop-api` → shop), when there are
+    at least two names and every name has more after it."""
+    if len(names) < 2:
+        return ""
+    split = [n.split("-") for n in names]
+    out: list[str] = []
+    for words in zip(*split):
+        if len(set(words)) != 1:
+            break
+        out.append(words[0])
+    if any(len(s) <= len(out) for s in split):
+        out = out[:-1] if out else out
+    return "-".join(out)
+
+
+def code_pattern(lock: dict[str, Any], spec: dict[str, Any]) -> str:
+    """A code key's pattern: a lock path (`item_id.code_pattern`) resolves; anything else is the pattern."""
+    pattern = str(spec.get("pattern") or "")
+    return str(lock_value(lock, pattern) or pattern)
+
+
+def _code(lock, key, spec, value, *, where, path, **_):
+    pattern = code_pattern(lock, spec)
+    if not isinstance(value, str) or not re.fullmatch(pattern, value):
+        example = suggest_code(str(value or ""), pattern=pattern) or "SHOP"
+        raise SchemaError(f"{where}={value!r} is not a code", path=path,
+                          hint=f"write capitals and digits, starting with a letter ({pattern}), e.g. "
+                               f"{where.rsplit('.', 1)[-1]}: {example}")
+    return value
+
+
+def item_id_placeholders(lock: dict[str, Any]) -> list[str]:
+    return [str(p) for p in (lock.get("item_id") or {}).get("placeholders") or []]
+
+
+def _item_ids(lock, key, spec, value, *, where, path, **_):
+    """item_ids: each key a kind or '*', each value a format naming only the contract's placeholders (a run of
+    3 or more n counts as {nnn}) that, rendered with sample values, is an item id within max_length."""
+    from launchpad.v3.policy_eval import known_placeholder, placeholders, render_item_id
+    contract = lock.get("item_id") or {}
+    allowed = item_id_placeholders(lock)
+    runs = any(re.fullmatch(r"n+", p) for p in allowed)
+    shown = ", ".join("{" + p + "}" for p in allowed)
+    kinds = ["*", *(lock.get("kinds") or [])]
+    if not isinstance(value, dict):
+        raise SchemaError(f"{where} must map a kind (or '*') to an id format", path=path,
+                          hint=f"e.g. {where}: {{spike: 'SPK-{{repo}}-{{issue}}'}}  (placeholders: {shown})")
+    limit = int(contract.get("max_length") or 64)
+    for kind, fmt in value.items():
+        w = f"{where}.{kind}"
+        if kind not in kinds:
+            raise SchemaError(f"{w}: {kind!r} is not a kind of the contract", path=path,
+                              hint=f"use '*' or one of: {', '.join(kinds[1:])}")
+        if not isinstance(fmt, str) or not fmt.strip():
+            raise SchemaError(f"{w} must be an id format", path=path, hint=f"e.g. {w}: 'X-{{prog}}-{{nnn}}'")
+        bad = [p for p in placeholders(fmt)
+               if p not in allowed and not (runs and re.fullmatch(r"n{3,}", p) and known_placeholder(p))]
+        if bad:
+            raise SchemaError(f"{w}={fmt!r} names {', '.join('{' + p + '}' for p in bad)}, which is not a "
+                              f"placeholder", path=path, hint=f"use only: {shown} ({{nnn}}: 3 or more n)")
+        sample_kind = kind if kind != "*" else "chore"
+        sample = render_item_id(fmt, sample_kind, prog="SHOP", repo="API", issue=31, number=7)
+        if not re.fullmatch(str(contract.get("pattern") or ".*"), sample):
+            raise SchemaError(f"{w}={fmt!r} renders {sample}, which is not an item id ({contract.get('pattern')})",
+                              path=path, hint=f"join letters and digits with hyphens, at least two parts, e.g. "
+                                              f"{w}: '{{KIND}}-{{prog}}-{{nnn}}'")
+        if len(sample) > limit:
+            raise SchemaError(f"{w}={fmt!r} renders {sample}, longer than {limit} characters", path=path,
+                              hint="shorten the literal text of the format")
+    return {str(k): str(v) for k, v in value.items()}
+
+
+_SHAPES["code"] = _code
+_SHAPE_KEYS["item_ids"] = _item_ids
 
 
 # ── launchpad mechanics: decider_source ──────────────────────────────────────
@@ -598,6 +698,7 @@ class GovernanceSchema:
             if key in raw:
                 self.settings[key] = _validate_key(lock, key, spec, raw[key], where=key, path=p, teams=known_teams,
                                                    agents=self.agents)
+        self._check_required_codes(p)
         self.decider_source = _validate_decider_source(raw.get("decider_source"), path=p)
 
         self.policy = dict(raw.get("policy") or {})
@@ -624,7 +725,51 @@ class GovernanceSchema:
                     hint="Example: number: 3",
                 ) from exc
 
+    def _check_required_codes(self, p: str) -> None:
+        """A code key (`required_when: '{prog}'`) must be set once an effective id format names its placeholder;
+        repo codes are distinct ({repo} names the repo that holds the intake issue)."""
+        formats = self.item_ids
+        for key, spec in (self._lock.get("governance") or {}).items():
+            needed = str(spec.get("required_when") or "")
+            using = [k for k, f in formats.items() if needed and needed in f]
+            if not using:
+                continue
+            why = f"the item id format of {', '.join(using)} names {needed}"
+            drop = f"or drop {needed} from those formats under item_ids:"
+            if spec.get("scope") == "programme" and key not in self.settings:
+                raise SchemaError(f"{key} is required: {why}", path=p,
+                                  hint=f"set {key}: {suggest_code(self.org) or 'SHOP'} (capitals and digits, "
+                                       f"{code_pattern(self._lock, spec)}), {drop}")
+            if spec.get("scope") == "repo":
+                prefix = _common_prefix(list(self.repos))
+                for name, entry in self.repos.items():
+                    if key not in entry.settings:
+                        raise SchemaError(f"repos.{name}.{key} is required: {why}", path=p,
+                                          hint=f"set repos.{name}.{key}: {suggest_code(name, prefix) or 'API'} "
+                                               f"(capitals and digits, {code_pattern(self._lock, spec)}), {drop}")
+                seen: dict[str, str] = {}
+                for name, entry in self.repos.items():
+                    code = str(entry.settings[key])
+                    if code in seen:
+                        raise SchemaError(f"repos.{name}.{key}={code!r} is also the code of {seen[code]}", path=p,
+                                          hint=f"give each repo its own {key}: {needed} must name one repo")
+                    seen[code] = name
+
     # ── getters (defaults from the contract) ─────────────────────────────────
+
+    @property
+    def item_ids(self) -> dict[str, str]:
+        """The effective id format per kind: the contract's formats with the programme's item_ids over them."""
+        return {**dict(contract_default(self._lock, "item_ids") or {}), **(self.settings.get("item_ids") or {})}
+
+    @property
+    def programme_code(self) -> str:
+        return str(self.settings.get("programme_code") or "")
+
+    @property
+    def repo_codes(self) -> dict[str, str]:
+        """{repo: code} for every repo that sets one."""
+        return {n: str(r.settings["code"]) for n, r in self.repos.items() if r.settings.get("code")}
 
     @property
     def team_names(self) -> list[str]:

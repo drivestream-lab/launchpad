@@ -67,7 +67,7 @@ INTEGRATE = "initiative/INIT-SHOP-012-integrate"
 
 @pytest.mark.parametrize("ref, kind", [
     (TASK, "task"), ("initiative/INIT-SHOP-012-W1", "closeout"), ("initiative/INIT-SHOP-012", "work"),
-    (FEATURE, "feature"), (INTEGRATE, "integrate"), ("harness/PIN-7fdf7d0", "work"), ("develop", "integration"), ("main", "release"),
+    (FEATURE, "feature"), (INTEGRATE, "integrate"), ("harness/HARNESS-SHOP-001", "work"), ("develop", "integration"), ("main", "release"),
     ("random", None), ("initiative/x", None),
 ])
 def test_branches_classify_from_the_contract(ref, kind) -> None:
@@ -81,7 +81,7 @@ def test_branches_classify_from_the_contract(ref, kind) -> None:
     (TASK, FEATURE, True, True),
     (TASK, "feature/INIT-SHOP-099", True, False),   # another item's feature branch
     (TASK, "develop", True, False),                 # initiative is not a shortcut kind
-    ("incident-fix/INIT-SHOP-013-TSK-W1-01", "develop", True, True),  # shortcut kind flow
+    ("incident-fix/INC-API-13-TSK-W1-01", "develop", True, True),  # shortcut kind flow
     (FEATURE, "develop", False, False),             # the feature branch never merges itself
     (INTEGRATE, "develop", True, True),             # contains the feature tip (tips below)
     (INTEGRATE, "main", False, False),
@@ -200,22 +200,22 @@ def test_develop_accepts_a_task_branch_only_for_a_shortcut_kind() -> None:
     cfg = cfg_for()
     assert not verdicts(cfg, facts(TASK, "develop", notes=[signed("integrate", "rel", CLOSEOUT)],
                                    contents=at_head(CLOSEOUT)))["policy-gate"].ok
-    closeout = "docs/spec/INIT-SHOP-013/closeout/W1.md"
-    ok = verdicts(cfg, facts("incident-fix/INIT-SHOP-013-TSK-W1-01", "develop", contents=at_head(closeout),
-                             notes=[signed("integrate", "rel", closeout, item="INIT-SHOP-013")]))
+    closeout = "docs/spec/INC-API-13/closeout/W1.md"
+    ok = verdicts(cfg, facts("incident-fix/INC-API-13-TSK-W1-01", "develop", contents=at_head(closeout),
+                             notes=[signed("integrate", "rel", closeout, item="INC-API-13")]))
     assert ok["policy-gate"].ok and "integrate" in ok["policy-gate"].why
 
 
 def test_harness_pin_pr_passes_through_the_housekeeping_decider() -> None:
     cfg = cfg_for()
-    pin = "harness/PIN-7fdf7d0"
+    pin = "harness/HARNESS-SHOP-001"
     files = [{"filename": "prayog-skills", "status": "modified"}]
     v = verdicts(cfg, facts(pin, "develop", files=files))["policy-gate"]
     assert not v.ok and v.why.startswith("harness:") and "shop-ops" in v.why
     assert verdicts(cfg, facts(pin, "develop", files=files, reviews=[approve("ops")]))["policy-gate"].ok
     assert not verdicts(cfg, facts(pin, "develop", files=files, reviews=[approve("rel")]))["policy-gate"].ok
     agent = cfg_for({"autonomy": {"sign": {"harness": {"*": "agent"}}}})
-    note = signed("harness", BOT, item="PIN-7fdf7d0")
+    note = signed("harness", BOT, item="HARNESS-SHOP-001")
     assert verdicts(agent, facts(pin, "develop", files=files, notes=[note]))["policy-gate"].ok
     wf = files + [{"filename": ".github/workflows/policy.yml", "status": "modified"}]
     assert not verdicts(cfg, facts(pin, "develop", files=wf, reviews=[approve("ops")]))["policy-gate"].ok
@@ -279,8 +279,8 @@ ROUTES = [
     ("meta", WORK, "develop", [], "repair: spec INIT-SHOP-012", "", None),           # not a meta gate
     ("meta", WORK, "develop", [], "closure: INIT-SHOP-012", "prd", None),            # title and attestation differ
     ("meta", WORK, "develop", _files((PRD,)), "closure: INIT-SHOP-012", "", ["prd"]),  # signed files win
-    ("meta", "harness/PIN-7fdf7d0", "develop", [], "", "", ["harness"]),
-    ("meta", "enhancement/INIT-SHOP-012", "develop", _files((SPEC,)), "", "", []),   # spec is not a meta gate
+    ("meta", "harness/HARNESS-SHOP-001", "develop", [], "", "", ["harness"]),
+    ("meta", "enhancement/ENH-SHOP-012", "develop", _files((SPEC,)), "", "", []),   # spec is not a meta gate
     ("meta", FEATURE, "develop", [], "", "", []),
     ("meta", "develop", "main", [], "", "", ["release"]),
     ("service", WORK, "develop", _files((SPEC,)), "", "", ["spec"]),
@@ -291,15 +291,15 @@ ROUTES = [
     ("service", WORK, "develop", [], "closure: INIT-SHOP-012", "", ["closure"]),
     ("service", WORK, "develop", [], "", "", None),                                  # was closure
     ("service", WORK, "develop", [], "repair: prd INIT-SHOP-012", "", None),         # not a service gate
-    ("service", "enhancement/INIT-SHOP-012", "develop", [], "", "", ["spec"]),       # one gate on its path
-    ("service", "chore/INIT-SHOP-012", "develop", [], "", "", []),                   # no work-branch gate
-    ("service", "harness/PIN-7fdf7d0", "develop", [], "", "", ["harness"]),
+    ("service", "enhancement/ENH-SHOP-012", "develop", [], "", "", ["spec"]),       # one gate on its path
+    ("service", "chore/CHR-API-12", "develop", [], "", "", []),                   # no work-branch gate
+    ("service", "harness/HARNESS-SHOP-001", "develop", [], "", "", ["harness"]),
     ("service", TASK, FEATURE, [], "", "", []),                                      # policy-review applies
     ("service", "initiative/INIT-SHOP-012-W1", FEATURE, [], "", "", []),             # wave_signoff none
     ("service", FEATURE, "develop", [], "", "", []),                                 # never merges itself
     ("service", INTEGRATE, "develop", [], "", "", ["integrate"]),
     ("meta", INTEGRATE, "develop", [], "", "", []),                                  # no integrate on meta
-    ("service", "incident-fix/INIT-SHOP-013-TSK-W1-01", "develop", [], "", "", ["integrate"]),
+    ("service", "incident-fix/INC-API-13-TSK-W1-01", "develop", [], "", "", ["integrate"]),
     ("service", "develop", "main", [], "", "", ["release", "rollout"]),
 ]
 
@@ -420,11 +420,11 @@ def test_a_push_removes_task_verified_in_the_same_job(tmp_path, monkeypatch) -> 
 
 def test_an_integrate_pr_takes_its_kind_and_decider_from_its_branch() -> None:
     cfg = cfg_for({"kind_flows": {"chore": {"integrate_decider": "housekeeping-decider"}}})
-    closeout = "docs/spec/INIT-SHOP-020/closeout/W1.md"
-    note = [signed("integrate", "ops", closeout, item="INIT-SHOP-020")]
-    f = facts("chore/INIT-SHOP-020-integrate", "develop", notes=note, contents=at_head(closeout))
+    closeout = "docs/spec/CHR-API-20/closeout/W1.md"
+    note = [signed("integrate", "ops", closeout, item="CHR-API-20")]
+    f = facts("chore/CHR-API-20-integrate", "develop", notes=note, contents=at_head(closeout))
     assert verdicts(cfg, f)["policy-gate"].ok
-    f.head_ref = "initiative/INIT-SHOP-020-integrate"
+    f.head_ref = "initiative/CHR-API-20-integrate"
     assert not verdicts(cfg, f)["policy-gate"].ok
 
 
@@ -437,7 +437,7 @@ def test_statuses_name_who_acted_and_whether_human_or_agent() -> None:
     gate = verdicts(cfg, facts(INTEGRATE, "develop", notes=[signed("integrate", "rel", CLOSEOUT)],
                                contents=at_head(CLOSEOUT)))["policy-gate"]
     assert gate.why == "integrate: signed by rel (human, attestation)"
-    pin = facts("harness/PIN-7fdf7d0", "develop", files=[{"filename": "prayog-skills", "status": "modified"}],
+    pin = facts("harness/HARNESS-SHOP-001", "develop", files=[{"filename": "prayog-skills", "status": "modified"}],
                 reviews=[approve("ops")])
     assert verdicts(cfg, pin)["policy-gate"].why == "harness: signed by ops (human, approval)"
     agent = cfg_for({"autonomy": {"sign": {"integrate": {"*": "agent"}}}})
@@ -524,7 +524,7 @@ def test_a_human_decider_always_signs() -> None:
 
 def test_the_github_guard_refuses_an_agent_on_a_human_gate() -> None:
     cfg = _with_agent_in_teams(cfg_for())
-    pin = "harness/PIN-7fdf7d0"
+    pin = "harness/HARNESS-SHOP-001"
     files = [{"filename": ".github/workflows/policy.yml", "status": "modified"}]
     v = verdicts(cfg, facts(pin, "develop", files=files, reviews=[approve(BOT)]))["policy-gate"]
     assert not v.ok and f"{BOT} is an agent" in v.why
@@ -539,7 +539,7 @@ def test_the_bootstrap_merge_passes_when_a_decider_approved_it() -> None:
     cfg = cfg_for(name="shop-meta", role="meta")
     files = [{"filename": ".github/prayog/policy.json", "status": "added"},
              {"filename": "prayog-skills", "status": "added"}]
-    f = facts("harness/PIN-7fdf7d0", "develop", files=files, reviews=[approve("ops"), approve("rel")])
+    f = facts("harness/HARNESS-SHOP-001", "develop", files=files, reviews=[approve("ops"), approve("rel")])
     assert pe.bootstrap_finding(cfg, f) == ""
     f.reviews = [approve(BOT)]
     got = pe.bootstrap_finding(cfg, f)
@@ -548,8 +548,8 @@ def test_the_bootstrap_merge_passes_when_a_decider_approved_it() -> None:
 
 def test_the_repair_hint_names_the_gate_and_item() -> None:
     cfg = cfg_for(name="shop-meta", role="meta")
-    f = facts("harness/PIN-7fdf7d0", "develop", files=[{"filename": "prayog-skills", "status": "added"}])
-    assert pe.repair_hint(cfg, "develop", f) == "/sign-gate harness PIN-7fdf7d0 --repair"
+    f = facts("harness/HARNESS-SHOP-001", "develop", files=[{"filename": "prayog-skills", "status": "added"}])
+    assert pe.repair_hint(cfg, "develop", f) == "/sign-gate harness HARNESS-SHOP-001 --repair"
     assert pe.repair_hint(cfg, "develop", None) == "/sign-gate {gate} {id} --repair"
 
 
@@ -565,7 +565,7 @@ def test_a_base_without_policy_files_reads_the_default_branch_or_passes_the_boot
     gh = _NoConfig(cfg_for(), [])
     assert gh.config_for("main", "develop") == gh.cfg
     assert gh.config_for("main", "") is None
-    event = {"pull_request": {"head": {"ref": "harness/PIN-7fdf7d0"}, "base": {"ref": "main"}}, "repository": {}}
+    event = {"pull_request": {"head": {"ref": "harness/HARNESS-SHOP-001"}, "base": {"ref": "main"}}, "repository": {}}
     assert pe.run_branch_check("branch-name", gh, event) == 0
     assert pe.BOOTSTRAP in capsys.readouterr().out
 
@@ -578,7 +578,7 @@ def test_the_branch_checks_pass_with_a_notice_until_the_evaluator_is_on_the_base
 
 
 class _AuditGitHub(pe.GitHub):
-    """A push to develop that merged PR #7 (harness/PIN-7fdf7d0), whose base had no policy files."""
+    """A push to develop that merged PR #7 (harness/HARNESS-SHOP-001), whose base had no policy files."""
 
     def __init__(self, cfg: dict, reviews: list[dict]) -> None:
         super().__init__("t", "acme/shop-meta")
@@ -596,7 +596,7 @@ class _AuditGitHub(pe.GitHub):
             return [{"number": 7, "merged_at": "now", "base": {"ref": "develop", "sha": "base0"},
                      "merge_commit_sha": HEAD, "head": {"sha": OLD}, "merged_by": {"login": "ops"}}]
         if path.endswith("/pulls/7"):
-            return {"head": {"sha": OLD, "ref": "harness/PIN-7fdf7d0"}, "base": {"ref": "develop"},
+            return {"head": {"sha": OLD, "ref": "harness/HARNESS-SHOP-001"}, "base": {"ref": "develop"},
                     "user": {"login": "shop-bot"}}
         return {}
 
@@ -623,7 +623,7 @@ def test_the_audit_accepts_the_bootstrap_merge_a_decider_approved(tmp_path, monk
     gh = _AuditGitHub(cfg, [])
     pe.run_audit(gh, {"ref": "refs/heads/develop", "after": HEAD}, "ops", "run")
     issue = [b for m, p, b in gh.calls if p.endswith("/issues")][0]
-    assert "/sign-gate harness PIN-7fdf7d0 --repair" in issue["body"] and "{gate}" not in issue["body"]
+    assert "/sign-gate harness HARNESS-SHOP-001 --repair" in issue["body"] and "{gate}" not in issue["body"]
 
 
 # ── signing gates need an attestation whose digests match the head (launchpad#154 L4) ──
@@ -659,7 +659,7 @@ def test_a_stale_head_fails_the_gate() -> None:
 
 def test_a_harness_approval_alone_signs_the_harness_gate() -> None:
     files = [{"filename": "prayog-skills", "status": "modified"}]
-    v = verdicts(cfg_for(), facts("harness/PIN-7fdf7d0", "develop", files=files, reviews=[approve("ops")]))["policy-gate"]
+    v = verdicts(cfg_for(), facts("harness/HARNESS-SHOP-001", "develop", files=files, reviews=[approve("ops")]))["policy-gate"]
     assert v.ok and v.why == "harness: signed by ops (human, approval)"
 
 
@@ -777,7 +777,7 @@ def test_the_evaluator_reads_the_signed_files_through_the_api_at_the_head() -> N
 
 def test_a_missing_approval_names_who_approves_on_which_head() -> None:
     files = [{"filename": "prayog-skills", "status": "modified"}]
-    v = verdicts(cfg_for(), facts("harness/PIN-7fdf7d0", "develop", files=files))["policy-gate"]
+    v = verdicts(cfg_for(), facts("harness/HARNESS-SHOP-001", "develop", files=files))["policy-gate"]
     assert v.why.startswith(f"harness: needs an approval by a member of shop-ops on {HEAD[:7]}")
 
 
@@ -787,15 +787,15 @@ def test_a_missing_approval_names_who_approves_on_which_head() -> None:
 def test_the_audit_next_names_a_second_human_when_every_decider_is_an_author() -> None:
     cfg = cfg_for(name="shop-meta", role="meta")
     files = [{"filename": "prayog-skills", "status": "added"}]
-    alone = facts("harness/PIN-7fdf7d0", "develop", files=files, opener="ops", commits=[])
+    alone = facts("harness/HARNESS-SHOP-001", "develop", files=files, opener="ops", commits=[])
     assert pe.repair_pool(cfg, "develop", alone) == ([], ["shop-ops"])
     got = pe.audit_next(cfg, "develop", HEAD, alone)
     assert got.startswith("NEXT: add a second human to the shop-ops team") and "PR #7's authors (ops)" in got
-    assert "/sign-gate harness PIN-7fdf7d0 --repair" in got and "revert" not in got
-    agent_opened = facts("harness/PIN-7fdf7d0", "develop", files=files, opener=BOT, commits=[])
+    assert "/sign-gate harness HARNESS-SHOP-001 --repair" in got and "revert" not in got
+    agent_opened = facts("harness/HARNESS-SHOP-001", "develop", files=files, opener=BOT, commits=[])
     assert pe.repair_pool(cfg, "develop", agent_opened)[0] == ["ops"]
     assert pe.audit_next(cfg, "develop", HEAD, agent_opened).startswith(
-        "NEXT: repair it with `/sign-gate harness PIN-7fdf7d0 --repair`")
+        "NEXT: repair it with `/sign-gate harness HARNESS-SHOP-001 --repair`")
 
 
 def test_facts_head_ancestry_comes_from_the_compare_api() -> None:
@@ -818,9 +818,9 @@ CONTAINS = [
      f"feature-not-contained: {INTEGRATE} does not contain the tip of {FEATURE} ({OLD[:7]}) — merge {FEATURE} into "
      f"{INTEGRATE}, push, and re-run"),
     (INTEGRATE, "develop", {}, True, f"{FEATURE} is gone: nothing to contain"),  # a repair after the merge
-    ("chore/INIT-SHOP-012-integrate", "develop", {FEATURE: (OLD, True)}, True, "contains the tip"),
+    ("chore/CHR-API-12-integrate", "develop", {"feature/CHR-API-12": (OLD, True)}, True, "contains the tip"),
     (FEATURE, "develop", {FEATURE: (OLD, True)}, False, "develop accepts {kind}/{id}, {kind}/{id}-integrate"),
-    ("incident-fix/INIT-SHOP-013-TSK-W1-01", "develop", {}, True, "→ develop"),  # a shortcut: no feature branch
+    ("incident-fix/INC-API-13-TSK-W1-01", "develop", {}, True, "→ develop"),  # a shortcut: no feature branch
     (TASK, FEATURE, {}, True, f"{TASK} → {FEATURE}"),                             # no containment into feature
 ]
 
@@ -925,7 +925,7 @@ def test_facts_read_the_open_findings_of_the_feature_branch_an_integrate_head_co
 
 def test_a_shortcut_task_pr_carries_the_integrate_gate_of_its_kind() -> None:
     cfg = cfg_for()
-    head = "incident-fix/INIT-SHOP-013-TSK-W1-01"
+    head = "incident-fix/INC-API-13-TSK-W1-01"
     assert pe.route(cfg, facts(head, "develop"), "integration", pe.classify(head, cfg))[0] == ["integrate"]
 
 
@@ -978,3 +978,50 @@ def test_policy_gate_refuses_when_the_feature_branch_moved_after_the_pull_reques
     ok.tips = {FEATURE: (OLD, False)}
     v = verdicts(cfg_for(), ok)["policy-gate"]
     assert not v.ok and f"to contain the tip of {FEATURE} ({OLD[:7]}): merge {FEATURE} into {INTEGRATE}" in v.why
+
+
+# ── item id formats (#162): the branch-name check reads policy.json item_ids ──
+
+
+@pytest.mark.parametrize("head, base, ok", [
+    ("initiative/INIT-SHOP-012", "develop", True),                     # work
+    ("initiative/INIT-SHOP-1234", "develop", True),                    # the number outgrew its padding
+    ("initiative/INIT-SHOP-12", "develop", False),                     # {nnn} is zero-padded to 3
+    ("initiative/INIT-SHOP-0012", "develop", False),
+    ("initiative/INIT-ACME-012", "develop", False),                    # another programme's code
+    (TASK, FEATURE, True),                                             # task
+    ("bug/BUG-API-31-TSK-W1-01", "develop", True),                     # shortcut task, the repo's code
+    ("bug/BUG-META-31-TSK-W1-01", "develop", True),                    # any programme repo holds intake
+    ("bug/BUG-WEB-31-TSK-W1-01", "develop", False),                    # not a programme repo's code
+    ("bug/BUG-API-031-TSK-W1-01", "develop", False),                   # {issue} is not padded
+    ("bug/INIT-SHOP-012-TSK-W1-01", "develop", False),                 # another kind's format
+    ("initiative/INIT-SHOP-012-W1", FEATURE, True),                    # closeout
+    ("chore/CHR-API-12-integrate", "develop", True),                   # integrate
+    ("chore/CHR-12-integrate", "develop", False),
+    ("data-migration/DATA-MIGRATION-SHOP-001", "develop", True),       # '*': {KIND} upper-cased
+    ("spike/SPK-SHOP-001", "develop", False),
+])
+def test_branch_name_checks_the_id_against_its_kinds_format(head, base, ok) -> None:
+    got, why = pe.branch_name_verdict(head, base, cfg_for())
+    assert got is ok, why
+    if not ok and pe.classify(head, cfg_for()):
+        kind = pe.classify(head, cfg_for())["kind"]
+        assert f"the format is {pe.item_id_format(cfg_for(), kind)}" in why and "git branch -m " in why
+        assert " — " in why  # names the fix
+
+
+def test_the_refusal_names_the_format_and_a_renamed_branch() -> None:
+    ok, why = pe.branch_name_verdict("bug/BUG-API-031-TSK-W1-01", "develop", cfg_for())
+    assert not ok and why == ("BUG-API-031 is not a bug id: the format is BUG-{repo}-{issue} — rename the branch "
+                              "(git branch -m bug/BUG-API-1-TSK-W1-01) and open the pull request again")
+
+
+def test_a_programmes_own_format_is_the_one_checked() -> None:
+    cfg = cfg_for({"item_ids": {"spike": "SPK-{repo}-{issue}"}})
+    assert pe.branch_name_verdict("spike/SPK-API-7", "develop", cfg)[0]
+    assert not pe.branch_name_verdict("spike/SPIKE-SHOP-001", "develop", cfg)[0]
+
+
+def test_without_formats_in_policy_json_only_the_outer_rule_applies() -> None:
+    cfg = {k: v for k, v in cfg_for().items() if k != "item_ids"}
+    assert pe.branch_name_verdict("initiative/anything-goes", "develop", cfg)[0]

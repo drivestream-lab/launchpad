@@ -82,6 +82,7 @@ class TestGovernanceSchema:
     def test_stack_profiles_yaml_only(self):
         gov = GovernanceSchema({
             "org": "acme",
+            "programme_code": "ACME",
             "stack_profiles": {"go-backend": "Go microservice"},
             "teams": [],
             "repos": {},
@@ -90,7 +91,7 @@ class TestGovernanceSchema:
         assert "python-backend" not in gov.stack_profiles
 
     def test_empty_stack_profiles(self):
-        gov = GovernanceSchema({"org": "acme", "teams": [], "repos": {}})
+        gov = GovernanceSchema({"org": "acme", "programme_code": "ACME", "teams": [], "repos": {}})
         assert gov.stack_profiles == {}
 
     def test_missing_org_raises(self):

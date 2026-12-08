@@ -20,11 +20,15 @@ def _gov(extra: dict | None = None, repo: dict | None = None, lock: dict | None 
         "stack_profiles": {"meta-pm": "m", "python-backend": "p"},
         "teams": [{"name": "acme-eng"}, {"name": "acme-qa"}],
         "repos": {
-            "shop-meta": {"stack": "meta-pm", "role": "meta", "teams": ["acme-eng"]},
-            "shop-api": {"stack": "python-backend", "role": "service", "teams": ["acme-eng"], **(repo or {})},
+            "shop-meta": {"stack": "meta-pm", "role": "meta", "teams": ["acme-eng"], "code": "META"},
+            "shop-api": {"stack": "python-backend", "role": "service", "teams": ["acme-eng"], "code": "API",
+                         **(repo or {})},
         },
+        "programme_code": "SHOP",
         **(extra or {}),
     }
+    raw = {k: v for k, v in raw.items() if v is not None}  # None drops a key
+    raw["repos"]["shop-api"] = {k: v for k, v in raw["repos"]["shop-api"].items() if v is not None}
     return GovernanceSchema(raw, lock=lock or LOCK)
 
 
@@ -202,7 +206,8 @@ def test_github_problems_name_the_fix() -> None:
     gov = GovernanceSchema({
         "org": "acme", "stack_profiles": {"p": "p"},
         "teams": [{"name": "acme-eng"}, {"name": "acme-rel"}],
-        "repos": {"shop-api": {"stack": "p", "teams": ["acme-eng"], "visibility": "private"}},
+        "programme_code": "SHOP",
+        "repos": {"shop-api": {"stack": "p", "teams": ["acme-eng"], "visibility": "private", "code": "API"}},
         "agents": [AGENT, {"login": "shop-bot", "type": "machine-user", "model": "m"},
                    {"login": "ghost-bot", "type": "machine-user", "model": "m"}],
         "bypass": [{"type": "team", "actor": "acme-rel"}],
@@ -294,3 +299,74 @@ def test_the_seeded_ci_job_is_required_by_default(tmp_path) -> None:
     assert seeded_ci_checks(LOCK, tmp_path / "none.yml") == {}
     assert _gov(repo={"required_checks": {}}).required_checks("shop-api") == {}
     assert _gov(repo={"required_checks": {"feature": ["pytest"]}}).required_checks("shop-api") == {"feature": ["pytest"]}
+
+
+# ── item ids (#162): formats per kind and the codes they name, from the lock ────
+
+
+def test_item_id_formats_come_from_the_contract_with_the_programmes_overrides() -> None:
+    gov = _gov()
+    assert gov.item_ids == LOCK["item_id"]["formats"]
+    assert gov.programme_code == "SHOP" and gov.repo_codes == {"shop-meta": "META", "shop-api": "API"}
+    gov = _gov({"item_ids": {"spike": "SPK-{repo}-{issue}"}})
+    assert gov.item_ids["spike"] == "SPK-{repo}-{issue}" and gov.item_ids["bug"] == LOCK["item_id"]["formats"]["bug"]
+    lock = copy.deepcopy(LOCK)
+    lock["item_id"]["formats"]["bug"] = "DEF-{repo}-{issue}"
+    assert _gov(lock=lock).item_ids["bug"] == "DEF-{repo}-{issue}"  # read from the lock, not launchpad
+
+
+@pytest.mark.parametrize("formats, match", [
+    ({"story": "S-{prog}-{nnn}"}, "'story' is not a kind of the contract"),
+    ({"bug": "BUG-{repo}-{id}"}, r"names \{id\}, which is not a placeholder"),
+    ({"bug": "BUG-{repo}-{nn}"}, r"names \{nn\}, which is not a placeholder"),
+    ({"bug": "BUG_{repo}_{issue}"}, "renders BUG_API_31, which is not an item id"),
+    ({"bug": "B" * 60 + "-{repo}-{issue}"}, "longer than 64 characters"),
+    ({"bug": ""}, "must be an id format"),
+])
+def test_item_id_formats_are_refused_with_the_fix(formats, match) -> None:
+    _refused(match, extra={"item_ids": formats})
+
+
+def test_a_longer_number_run_counts_as_nnn() -> None:
+    assert _gov({"item_ids": {"spike": "SPK-{prog}-{nnnn}"}}).item_ids["spike"] == "SPK-{prog}-{nnnn}"
+
+
+def test_codes_are_required_when_a_format_names_them() -> None:
+    raw_extra = {"programme_code": None}
+    err = _refused("programme_code is required: the item id format of initiative, enhancement, \\* names "
+                   "\\{prog\\}", extra=raw_extra)
+    assert "set programme_code: ACME" in err.hint and "drop {prog}" in err.hint
+    err = _refused("repos.shop-api.code is required", repo={"code": None})
+    assert "set repos.shop-api.code: API" in err.hint  # recommended from the name, programme prefix dropped
+    no_prog = {k: "X-{repo}-{issue}" for k in ("initiative", "enhancement", "*")}
+    assert _gov({"programme_code": None, "item_ids": no_prog}).programme_code == ""
+
+
+@pytest.mark.parametrize("extra, repo, match", [
+    ({"programme_code": "shop"}, None, "programme_code='shop' is not a code"),
+    ({"programme_code": "S"}, None, "programme_code='S' is not a code"),
+    ({}, {"code": "api"}, "repos.shop-api.code='api' is not a code"),
+    ({}, {"code": "META"}, "repos.shop-api.code='META' is also the code of shop-meta"),
+])
+def test_codes_are_refused_with_the_fix(extra, repo, match) -> None:
+    _refused(match, extra=extra, repo=repo)
+
+
+def test_a_placeholder_launchpad_cannot_check_refuses_to_load() -> None:
+    lock = copy.deepcopy(LOCK)
+    lock["item_id"]["placeholders"].append("team")
+    assert unknown_contract_keys(lock) == ["item_ids"]
+
+
+def test_code_recommendations() -> None:
+    from launchpad.schema.governance import suggest_code
+    assert suggest_code("shop-search") == "SS" and suggest_code("shop-search-api", "shop-search") == "API"
+    assert suggest_code("shop-meta", "shop") == "META" and suggest_code("order-service") == "OS"
+    assert suggest_code("kola") == "KOLA" and suggest_code("x") == ""
+    assert suggest_code("a-very-long-name-with-many-words-in-it-x") == "AVLNWMWIIX"  # at most 10 characters
+
+
+def test_status_shows_the_item_id_formats_and_codes() -> None:
+    rows = dict((text.split(":", 1)[0], text) for _, text in governance_rows(_gov(), "shop-api", LOCK))
+    assert "initiative INIT-{prog}-{nnn}" in rows["item ids"] and "* {KIND}-{prog}-{nnn}" in rows["item ids"]
+    assert "programme code SHOP, repo code API" in rows["item ids"]

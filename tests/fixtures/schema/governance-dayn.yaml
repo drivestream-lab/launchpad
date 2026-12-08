@@ -18,12 +18,16 @@ teams:
 
 repos:
   kola-meta:
+    code: META
     stack: meta-pm
     teams: [platform-core]
     visibility: private
 
   kola-platform-core:
+    code: PC
     stack: python-backend
     teams: [platform-core]
     visibility: private
     description: Core platform microservice
+
+programme_code: KOLA

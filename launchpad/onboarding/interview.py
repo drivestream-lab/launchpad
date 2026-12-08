@@ -8,8 +8,9 @@ Flow:
   3. The governance the contract declares (`governance:` in the lock), each
      with its options and a recommendation: task gate, wave sign-off,
      required checks, agent identities, autonomy (always asked — never
-     applied silently), verifiers, independence, kind flows, bypass actors,
-     decider source, extra REVIEWERS lines
+     applied silently), verifiers, independence, kind flows, item id formats
+     and the programme and repo codes they name, bypass actors, decider
+     source, extra REVIEWERS lines
   4. Creates <workspace>/<slug>-meta/config/ with all 5 YAML files
   5. Patches ~/.config/launchpad/clients.yaml with path + workspace
   6. Writes env.d/<slug>.env stub; prints NEXT
@@ -338,8 +339,80 @@ def _parse_bypass(text: str, teams: list[str], types: list[str]) -> dict[str, st
     return {"type": kind, **({"actor": actor} if actor else {})}
 
 
-def ask_governance(lock: dict[str, Any], *, teams: list[str], org: str, input_fn=None,
-                   out: TextIO = sys.stdout) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+# what each item id placeholder stands for (the contract lists them in item_id.placeholders)
+_PLACEHOLDER_TEXT = {"prog": "the programme code", "repo": "the code of the repo that holds the intake issue",
+                     "issue": "the intake issue number", "KIND": "the kind upper-cased"}
+
+
+def _placeholder_text(name: str) -> str:
+    return _PLACEHOLDER_TEXT.get(name) or f"the next free number, zero-padded to {len(name)} digits"
+
+
+def _ask_item_ids(lock: dict[str, Any], spec: dict[str, Any], *, slug: str, meta_repo: str, input_fn,
+                  out) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+    """The id format per kind (item_ids) and the codes the formats name (programme_code, repos.<name>.code):
+    (programme keys, meta repo keys, app repo keys)."""
+    from launchpad.schema.errors import SchemaError
+    from launchpad.schema.governance import (_SHAPES, _item_ids, code_pattern, contract_default,
+                                             item_id_placeholders, suggest_code)
+    programme: dict[str, Any] = {}
+    meta: dict[str, Any] = {}
+    app: dict[str, Any] = {}
+    formats = dict(contract_default(lock, "item_ids") or {})
+    out.write("\n  Item ids (item_ids) — the id format of each kind of item. Triage proposes ids from it and the\n"
+              "  policy checks refuse a branch whose id does not match its kind's format. Placeholders:\n")
+    for p in item_id_placeholders(lock):
+        out.write(f"    {'{' + p + '}':<8} {_placeholder_text(p)}\n")
+    out.write("  The contract's formats ('*' for a kind without its own):\n")
+    for kind, fmt in formats.items():
+        out.write(f"    {kind:<16} {fmt}\n")
+    out.write("  Recommended: keep the contract's formats (change one later in governance item_ids:).\n")
+    if _ask_choice("Keep the contract's id formats", ["yes", "no"], "yes", input_fn=input_fn, out=out) == "no":
+        for kind in list(formats):
+            while True:
+                fmt = _ask(f"{kind} id format", formats[kind], input_fn=input_fn, out=out)
+                try:
+                    _item_ids(lock, "item_ids", spec["item_ids"], {kind: fmt}, where="item_ids", path="")
+                except SchemaError as exc:
+                    out.write(f"    {str(exc).splitlines()[0]} — {exc.hint}\n")
+                    continue
+                formats[kind] = fmt
+                break
+    programme["item_ids"] = formats
+
+    for key, key_spec in spec.items():
+        needed = str(key_spec.get("required_when") or "")
+        if not needed or not any(needed in f for f in formats.values()):
+            continue
+        pattern = code_pattern(lock, key_spec)
+        check = _SHAPES[str(key_spec.get("shape"))]
+
+        def ask_code(label: str, rec: str) -> str:
+            while True:
+                value = _ask(label, rec, input_fn=input_fn, out=out)
+                try:
+                    return check(lock, key, key_spec, value, where=key, path="")
+                except SchemaError as exc:
+                    out.write(f"    {exc.hint}\n")
+
+        if key_spec.get("scope") == "programme":
+            rec = suggest_code(slug, pattern=pattern)
+            out.write(f"\n  Programme code ({key}) — {needed} in the id formats: capitals and digits ({pattern}).\n"
+                      f"  Recommended: {rec or 'the initials of the programme'} (from {slug}).\n")
+            programme[key] = ask_code("Programme code", rec)
+        else:
+            rec = suggest_code(meta_repo, slug, pattern=pattern)
+            app_rec = suggest_code(f"{slug}-api", slug, pattern=pattern)
+            out.write(f"\n  Repo codes ({key}) — {needed} in the id formats: each repo's own short code, repos.<name>.{key}\n"
+                      f"  ({pattern}), from its name without the programme prefix (e.g. {app_rec} for {slug}-api).\n"
+                      f"  Every repo sets one; add it to each app repo you add on Day N.\n")
+            meta[key] = ask_code(f"Code for {meta_repo}", rec)
+            app[key] = app_rec
+    return programme, meta, app
+
+
+def ask_governance(lock: dict[str, Any], *, teams: list[str], org: str, slug: str = "", meta_repo: str = "",
+                   input_fn=None, out: TextIO = sys.stdout) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Ask every governance key the contract declares, with its options and a recommendation.
 
     Returns (programme keys, meta repo keys, app repo keys). Nothing is applied silently: each answer
@@ -464,6 +537,13 @@ def ask_governance(lock: dict[str, Any], *, teams: list[str], org: str, input_fn
                     overrides[k] = change
             if overrides:
                 programme["kind_flows"] = overrides
+
+    if "item_ids" in spec:
+        slug = slug or org
+        ids = _ask_item_ids(lock, spec, slug=slug, meta_repo=meta_repo or f"{slug}-meta", input_fn=input_fn, out=out)
+        programme.update(ids[0])
+        meta.update(ids[1])
+        app.update(ids[2])
 
     if "bypass" in spec:
         from launchpad.schema.governance import shape_options
@@ -650,10 +730,11 @@ def run_interview(
                 break
             out.write(f"    Not GitHub logins: {bad or raw!r}\n")
 
-    governance, meta_settings, app_settings = ask_governance(
-        lock, teams=list(dict.fromkeys(delivery_roles.values())), org=org, input_fn=input_fn, out=out)
-
     meta_repo = f"{slug}-meta"
+    governance, meta_settings, app_settings = ask_governance(
+        lock, teams=list(dict.fromkeys(delivery_roles.values())), org=org, slug=slug, meta_repo=meta_repo,
+        input_fn=input_fn, out=out)
+
     workspace_path = Path(workspace).expanduser().resolve()
     meta_path = workspace_path / meta_repo
     config_dir = meta_path / "config"
@@ -676,6 +757,10 @@ def run_interview(
         shown = ", ".join(f"{g if g != '*' else 'every gate'} {w.get('*')}" if isinstance(w, dict) else str(w)
                           for g, w in rule.items())
         out.write(f"  {act + ':':<17}{shown}\n")
+    if governance.get("programme_code"):
+        out.write(f"  programme code:  {governance['programme_code']}\n")
+    if meta_settings.get("code"):
+        out.write(f"  meta repo code:  {meta_settings['code']}\n")
     out.write(f"  agents:          {', '.join(a['login'] for a in governance.get('agents') or []) or 'none'}\n")
     out.write(f"  visibility:      {visibility}\n")
     out.write(f"  workspace:       {workspace_path}\n")

@@ -56,7 +56,8 @@ def test_the_pr_command_never_adds_a_worktree(clone: Path) -> None:
 
     _git(clone, "worktree", "add", "-q", ".worktrees/task-1", "-b", "task-1")
     (clone / "AGENTS.md").write_text("x\n", encoding="utf-8")
-    cmd = pr_command(clone, dirty_paths(clone), lock=load_lock(), integration="develop")
+    from test_v3_policies import _gov
+    cmd = pr_command(clone, dirty_paths(clone), lock=load_lock(), gov=_gov(), repo="shop-api", integration="develop")
     assert "git add AGENTS.md &&" in cmd and ".worktrees" not in cmd
 
 

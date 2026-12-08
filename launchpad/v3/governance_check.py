@@ -5,6 +5,8 @@ what a task PR needs, its wave sign-off, its required checks, the flow per
 kind, who may sign / review / verify / accept, the agent identities, the
 declared bypass actors and the decider source. All of it is read from the
 governance file with the contract's defaults; launchpad decides none of it.
+It also shows the item id format per kind and the programme and repo codes
+they name.
 
 `github_problems` checks GitHub against it, each problem with the command
 that fixes it: private repos on a free-plan org (rulesets would not be
@@ -74,6 +76,9 @@ def governance_rows(gov: Any, repo: str, lock: dict[str, Any]) -> list[tuple[str
                                             if checks else "contract policy checks only") + (default if checks else "")))
     rows.append(("✔", "flow: " + "; ".join(f"{flow} ({', '.join(kinds)})"
                                           for flow, kinds in flow_groups(gov, lock).items())))
+    rows.append(("✔", "item ids: " + "; ".join(f"{k} {f}" for k, f in gov.item_ids.items())
+                 + f" (programme code {gov.programme_code or 'none'}, repo code "
+                   f"{gov.repo_codes.get(repo) or 'none'})"))
     rows.append(("✔", "autonomy: " + ", ".join(autonomy_overview(gov, lock))))
     agents = gov.agents
     rows.append(("✔", "agents: " + (", ".join(f"{a['login']} ({a['type']}, {a['model']})" for a in agents)

@@ -128,7 +128,8 @@ def containment(cfg: dict[str, Any], head: dict[str, str], role: str) -> list[di
 
 
 def branch_name_verdict(head: str, base: str, cfg: dict[str, Any]) -> tuple[bool, str]:
-    """policy-branch-name: the head is well formed as a branch kind the base role accepts."""
+    """policy-branch-name: the head is well formed as a branch kind the base role accepts, and the item id it
+    carries matches its kind's id format (policy.json item_ids; the kind comes from the branch prefix)."""
     role = base_role(base, cfg)
     if role is None:
         return True, f"{NA}: {base} is not a governed branch"
@@ -138,7 +139,80 @@ def branch_name_verdict(head: str, base: str, cfg: dict[str, Any]) -> tuple[bool
     if not got or got["type"] not in accepts:
         return False, (f"{head} is not a branch {base} accepts ({shapes}); kinds: {', '.join(cfg['kinds'])} — "
                        f"rename the branch (git branch -m <new>) and open the pull request again")
+    if got.get("kind") and got.get("id") and not item_id_matches(cfg, got["kind"], got["id"]):
+        fmt = item_id_format(cfg, got["kind"])
+        renamed = fill(cfg["branches"][got["type"]], {**got, "id": example_item_id(cfg, got["kind"])})
+        return False, (f"{got['id']} is not a {got['kind']} id: the format is {fmt} — rename the branch "
+                       f"(git branch -m {renamed}) and open the pull request again")
     return True, f"{head} is a {got['type']} branch"
+
+
+# ── item ids ─────────────────────────────────────────────────────────────────
+# policy.json item_ids: the effective id format per kind ('*' for a kind with none of its own), with the
+# placeholders the contract lists (item_id.placeholders): {prog} the programme code, {repo} the code of the
+# repo that holds the intake issue (any programme repo), {issue} the intake issue number, a run of n ({nnn})
+# the next free number zero-padded to that many digits (3 or more n), {KIND} the kind upper-cased.
+
+ITEM_ID_PLACEHOLDERS = ("prog", "repo", "issue", "KIND")
+_PLACEHOLDER_RE = re.compile(r"\{([^{}]*)\}")
+
+
+def known_placeholder(name: str) -> bool:
+    """A placeholder this evaluator can check: one of ITEM_ID_PLACEHOLDERS or a run of 3 or more n."""
+    return name in ITEM_ID_PLACEHOLDERS or re.fullmatch(r"n{3,}", name) is not None
+
+
+def placeholders(fmt: str) -> list[str]:
+    return _PLACEHOLDER_RE.findall(fmt)
+
+
+def item_id_format(cfg: dict[str, Any], kind: str) -> str:
+    """The kind's id format (its own, else '*'), or "" when policy.json carries no formats."""
+    formats = cfg.get("item_ids") or {}
+    return str(formats.get(kind) or formats.get("*") or "")
+
+
+def _placeholder_regex(name: str, kind: str, cfg: dict[str, Any]) -> str:
+    if name == "prog":
+        return re.escape(str(cfg.get("programme_code") or "")) or "(?!)"
+    if name == "repo":
+        codes = sorted(set((cfg.get("repo_codes") or {}).values()))
+        return "(?:" + "|".join(re.escape(c) for c in codes) + ")" if codes else "(?!)"
+    if name == "issue":
+        return r"[1-9]\d*"
+    if name == "KIND":
+        return re.escape(kind.upper())
+    width = len(name)  # a run of n: zero-padded to its width, longer once the numbers outgrow it
+    return rf"(?:\d{{{width}}}|[1-9]\d{{{width},}})"
+
+
+def item_id_regex(fmt: str, kind: str, cfg: dict[str, Any]) -> re.Pattern[str]:
+    parts = _PLACEHOLDER_RE.split(fmt)  # literal, name, literal, name, …
+    return re.compile("^" + "".join(re.escape(p) if i % 2 == 0 else _placeholder_regex(p, kind, cfg)
+                                    for i, p in enumerate(parts)) + "$")
+
+
+def render_item_id(fmt: str, kind: str, *, prog: str, repo: str, issue: int = 1, number: int = 1) -> str:
+    """An id from a format: the codes, the issue number and the number (zero-padded) filled in."""
+    def value(m: re.Match[str]) -> str:
+        name = m.group(1)
+        given = {"prog": prog, "repo": repo, "issue": str(issue), "KIND": kind.upper()}
+        return given[name] if name in given else str(number).zfill(len(name))
+    return _PLACEHOLDER_RE.sub(value, fmt)
+
+
+def example_item_id(cfg: dict[str, Any], kind: str) -> str:
+    """An example id of the kind for this repo (its own code for {repo})."""
+    codes = cfg.get("repo_codes") or {}
+    repo = str(codes.get(cfg.get("repo")) or next(iter(codes.values()), "") or "<repo code>")
+    return render_item_id(item_id_format(cfg, kind), kind, prog=str(cfg.get("programme_code") or "<programme code>"),
+                          repo=repo)
+
+
+def item_id_matches(cfg: dict[str, Any], kind: str, item: str) -> bool:
+    """The item id matches its kind's format; True when policy.json carries no formats (the outer rule only)."""
+    fmt = item_id_format(cfg, kind)
+    return not fmt or item_id_regex(fmt, kind, cfg).match(item) is not None
 
 
 def merge_source_verdict(head: str, base: str, cfg: dict[str, Any],
