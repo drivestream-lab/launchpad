@@ -1795,7 +1795,11 @@
     "per": "task",
     "authors": [
       "opener",
-      "commit-authors"
+      "commit-authors",
+      "commit-committers"
+    ],
+    "not_authors": [
+      "co-authors"
     ],
     "reviewer": "not-an-author",
     "verifier": "not-an-author",
@@ -2048,7 +2052,8 @@
       "wave",
       "reqs",
       "tasks",
-      "risks"
+      "risks",
+      "learnings"
     ],
     "online-signal": [
       "skill",

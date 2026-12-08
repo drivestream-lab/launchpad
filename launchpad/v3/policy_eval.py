@@ -148,7 +148,8 @@ def merge_source_verdict(head: str, base: str, cfg: dict[str, Any],
     meets every containment rule for it (an integrate branch contains the tip of feature/{id}).
 
     tips: branch → (its tip sha, whether the head contains it), read through the compare API; a branch
-    missing from it does not exist."""
+    missing from it does not exist, and a rule on a branch that is gone passes (nothing left to contain: the
+    repair of an integrate after feature/{id} was deleted)."""
     role = base_role(base, cfg)
     if role is None:
         return True, f"{NA}: {base} is not a governed branch"
@@ -165,16 +166,17 @@ def merge_source_verdict(head: str, base: str, cfg: dict[str, Any],
         if got.get("id") != want.get("id"):
             return False, (f"{head} belongs to {got.get('id')}, not {want.get('id')} — open it into "
                            f"{fill(cfg['branches'][role], got)}")
+    held = []
     for rule in containment(cfg, got, role):
         tip = (tips or {}).get(rule["branch"])
-        if tip is None:
-            return False, (f"{rule['branch']} does not exist, so {head} cannot show it contains its tip — open the "
-                           f"pull request from the integrate branch of an item whose {rule['branch']} is on the "
-                           f"remote (git push origin {rule['branch']})")
-        if not tip[1]:
+        if tip is None:  # gone (deleted after the integrate merge, then a repair): nothing to contain
+            held.append(f"{rule['branch']} is gone: nothing to contain")
+        elif not tip[1]:
             text = rule["refuses"] or f"{head} does not contain the tip of {rule['branch']} ({{sha}}) — merge it"
             return False, fill(text, {**got, "head": head, "sha": short(tip[0])})
-    contained = "; ".join(f"contains the tip of {r['branch']}" for r in containment(cfg, got, role))
+        else:
+            held.append(f"contains the tip of {rule['branch']}")
+    contained = "; ".join(held)
     return True, f"{head} → {base}" + (f" ({contained})" if contained else "")
 
 

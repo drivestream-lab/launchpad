@@ -240,6 +240,8 @@ def test_status_flags_merge_settings_apply_rulesets_did_not_set() -> None:
     assert merge_settings_problems(good, LOCK, fix) == []
     probs = merge_settings_problems({**good, "delete_branch_on_merge": False}, LOCK, fix)
     assert len(probs) == 1 and "not deleted on merge" in probs[0][0] and probs[0][1] == fix
+    kinds = ", ".join(LOCK["branches"]["delete_on_merge"])
+    assert f"deletes {kinds} branches" in probs[0][0] and "feature" not in kinds  # the lock's list, integrate in it
     probs = merge_settings_problems({**good, "allow_squash_merge": True}, LOCK, fix)
     assert len(probs) == 1 and "squash" in probs[0][0]
     assert all(" — " in p for p, _ in probs)

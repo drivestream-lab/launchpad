@@ -817,7 +817,7 @@ CONTAINS = [
     (INTEGRATE, "develop", {FEATURE: (OLD, False)}, False,
      f"feature-not-contained: {INTEGRATE} does not contain the tip of {FEATURE} ({OLD[:7]}) — merge {FEATURE} into "
      f"{INTEGRATE}, push, and re-run"),
-    (INTEGRATE, "develop", {}, False, f"{FEATURE} does not exist"),
+    (INTEGRATE, "develop", {}, True, f"{FEATURE} is gone: nothing to contain"),  # a repair after the merge
     ("chore/INIT-SHOP-012-integrate", "develop", {FEATURE: (OLD, True)}, True, "contains the tip"),
     (FEATURE, "develop", {FEATURE: (OLD, True)}, False, "develop accepts {kind}/{id}, {kind}/{id}-integrate"),
     ("incident-fix/INIT-SHOP-013-TSK-W1-01", "develop", {}, True, "→ develop"),  # a shortcut: no feature branch
@@ -854,7 +854,7 @@ def test_the_branch_kinds_order_and_containment_come_from_the_lock() -> None:
     del lock["gates"]["integrate"]["contains"]
     cfg = policy_config(lock, gov, "shop-api", repo_role="service", delivery_roles=ROLES, reviewers_text="",
                         members=lambda t: MEMBERS.get(t, []))
-    assert pe.merge_source_verdict(head, "develop", cfg, {})[0]
+    assert pe.merge_source_verdict(head, "develop", cfg, {FEATURE: (OLD, False)})[0]
 
 
 class _BranchGitHub(pe.GitHub):
@@ -881,7 +881,7 @@ class _BranchGitHub(pe.GitHub):
 
 @pytest.mark.parametrize("compare, code, text", [
     ("ahead", 0, "OK: "), ("identical", 0, "OK: "), ("diverged", 1, "feature-not-contained"),
-    ("behind", 1, "feature-not-contained"), (None, 1, "does not exist"),
+    ("behind", 1, "feature-not-contained"), (None, 0, "is gone: nothing to contain"),
 ])
 def test_merge_source_reads_the_feature_tip_through_the_compare_api(compare, code, text, capsys) -> None:
     event = {"pull_request": {"head": {"ref": INTEGRATE, "sha": HEAD}, "base": {"ref": "develop"}}, "repository": {}}
