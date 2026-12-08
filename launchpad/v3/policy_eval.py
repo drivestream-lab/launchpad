@@ -20,6 +20,13 @@ Modes (argv[1]):
   branch-name   policy-branch-name.yml: the head branch is a branch kind the base accepts.
   merge-source  policy-merge-source.yml: the head's branch kind may merge into the base.
 
+A pull request leads to one gate, derived from its head branch (kind and item) and the repo's routes. A work
+branch (`{kind}/{id}`) can lead to more than one gate on the same item (prd or closure on meta; spec or
+closure on a service repo; a repair PR of either reuses the branch, sign-gate § Repair). The gate is then the
+one whose signed files the pull request adds or changes, else the one its title names (`<gate>: {id}`,
+`repair: <gate> {id}`) or its attestation on the head names, else the one whose papers it drops. When none of
+these settles it, policy-gate fails and names the fix; it never falls back to a gate that signs nothing.
+
 A gate that signs artifacts (its contract `signs` is not empty: prd, spec, wave, integrate) passes only
 with a valid attestation: its digests are checked against the files at the pull request's head, read
 through the API (git trees and blobs), never by checking the code out. A plain decider approval signs
@@ -144,6 +151,7 @@ class Facts:
     head_ref: str
     base_ref: str
     opener: str
+    title: str = ""
     draft: bool = False
     labels: list[str] = field(default_factory=list)
     commits: list[dict[str, Any]] = field(default_factory=list)   # {sha, author, parents}
@@ -487,24 +495,77 @@ def signed_paths(cfg: dict[str, Any], gate: str, item: str) -> list[str]:
             if "{" not in p.replace("{id}", "")]
 
 
-def candidate_gates(cfg: dict[str, Any], f: Facts, role: str, head: dict[str, str]) -> list[str]:
-    """The gate(s) a pull request into `role` from this head leads to (policy.json routes)."""
+def drop_paths(cfg: dict[str, Any], gate: str, item: str) -> list[str]:
+    """The paths of the papers a gate drops for an item (policy.json gates.<gate>.drops, from artifacts.drop-at)."""
+    return [p.replace("{id}", item) for p in ((cfg.get("gates") or {}).get(gate) or {}).get("drops", [])
+            if "{" not in p.replace("{id}", "")]
+
+
+def _under(name: str, paths: list[str]) -> bool:
+    return any(name == p or name.startswith(p.rstrip("/") + "/") for p in paths)
+
+
+_TITLE = re.compile(r"^\s*(?:repair:\s*(?P<repair>[\w-]+)\s+(?P<rid>\S+)|(?P<gate>[\w-]+):\s*(?P<id>\S+))")
+
+
+def declared_gates(cfg: dict[str, Any], f: Facts, found: list[str], item: str) -> list[str]:
+    """The gates among `found` that the pull request names for its item: its title (`<gate>: {id}`, or
+    `repair: <gate> {id}` for a sign-gate repair) and the attestations on its head (their `gate`)."""
+    out: list[str] = []
+    m = _TITLE.match(f.title or "")
+    if m:
+        gate, named_item = (m["repair"], m["rid"]) if m["repair"] else (m["gate"], m["id"])
+        if gate in found and named_item == item:
+            out.append(gate)
+    for note in f.notes:
+        fields = parse_attestation(note.get("body") or "") or {}
+        gate = str(fields.get("gate") or "")
+        if gate in found and str(fields.get("item") or "") == item and fields.get("head") == f.head_sha:
+            out.append(gate)
+    return list(dict.fromkeys(out))
+
+
+def route(cfg: dict[str, Any], f: Facts, role: str, head: dict[str, str]) -> tuple[list[str], str]:
+    """(the gate(s) a pull request into `role` from this head leads to, why none when it cannot be told).
+
+    From policy.json routes, filtered for a work branch by its kind's path. When a work branch could lead to
+    more than one gate: the gate whose signed files it adds or changes; else the one its title or its
+    attestation names (declared_gates); else the one whose papers it drops. Never a fallback to a gate that
+    signs nothing: an undecided pull request gets [] and the fix."""
     kind = head.get("kind", "")
     if role == "feature" and head["type"] == "closeout":
-        return [cfg["wave_gate"]] if cfg.get("wave_signoff") == "gate" else []
+        return ([cfg["wave_gate"]] if cfg.get("wave_signoff") == "gate" else []), ""
     if role == "integration" and head["type"] == "task":
-        return [g for g in cfg["routes"] if cfg["routes"][g]["from"] == "feature" and cfg["routes"][g]["into"] == role]
+        return [g for g in cfg["routes"] if cfg["routes"][g]["from"] == "feature"
+                and cfg["routes"][g]["into"] == role], ""
     found = [g for g, r in cfg["routes"].items() if r["into"] == role and r["from"] == head["type"]
              and (head["type"] != "work" or g in (cfg.get("kind_gates") or {}).get(kind, []))]
     if head["type"] != "work" or len(found) < 2:
-        return found
-    changed = {x["filename"] for x in f.files if x.get("status") != "removed"}
-    signing = [g for g in found if any(p in changed or any(c.startswith(p.rstrip("/") + "/") for c in changed)
-                                       for p in signed_paths(cfg, g, head.get("id", "")))]
-    if len(signing) == 1:
-        return signing
-    unsigned = [g for g in found if not cfg["gates"].get(g, {}).get("signs")]
-    return unsigned if not signing and unsigned else (signing or found)
+        return found, ""
+    item = head.get("id", "")
+    changed = [x["filename"] for x in f.files if x.get("status") != "removed"]
+    signing = [g for g in found if any(_under(c, signed_paths(cfg, g, item)) for c in changed)]
+    if signing:
+        return signing, ""
+    declared = declared_gates(cfg, f, found, item)
+    if len(declared) == 1:
+        return declared, ""
+    either = " or ".join(found)
+    if declared:
+        return [], (f"its title and attestation name different gates ({' and '.join(declared)}) for {item}: "
+                    f"make them name the one gate this pull request signs")
+    removed = [x["filename"] for x in f.files if x.get("status") == "removed"]
+    dropping = [g for g in found if any(_under(r, drop_paths(cfg, g, item)) for r in removed)]
+    if len(dropping) == 1:
+        return dropping, ""
+    return [], (f"cannot tell which gate ({either}) {f.head_ref} leads to: it changes none of their signed files "
+                f"— title the pull request `<gate>: {item}` (a repair: `repair: <gate> {item}`, as "
+                f"/sign-gate <gate> {item} --repair opens it), then comment on it")
+
+
+def candidate_gates(cfg: dict[str, Any], f: Facts, role: str, head: dict[str, str]) -> list[str]:
+    """The gate(s) a pull request into `role` from this head leads to ([] when it cannot be told; see route)."""
+    return route(cfg, f, role, head)[0]
 
 
 def guard_verdict(cfg: dict[str, Any], f: Facts, gates: list[str] | None = None,
@@ -695,12 +756,15 @@ def evaluate(cfg: dict[str, Any], f: Facts) -> list[Verdict]:
         else:
             out["policy-gate"] = Verdict("policy-gate", True, f"{NA}: wave sign-off none (required checks only)")
     else:
-        gates = candidate_gates(cfg, f, role, head) if head["type"] != "unknown" else []
+        gates, undecided = route(cfg, f, role, head) if head["type"] != "unknown" else ([], "")
         if head["type"] == "task" and not is_shortcut(kind, cfg):
             gates = []
         out["policy-review"] = Verdict("policy-review", True, f"{NA}: not a task pull request into a feature branch")
         if gates:
             out["policy-gate"] = gate_verdict(cfg, f, gates, kind)
+        elif undecided:
+            need = undecided.split(" — ", 1)[-1]
+            out["policy-gate"] = Verdict("policy-gate", False, undecided, [need])
         else:
             need = f"open it from a branch {f.base_ref} accepts (see policy-merge-source)"
             out["policy-gate"] = Verdict("policy-gate", False, f"no gate leads from {f.head_ref} into {f.base_ref}: "
@@ -926,7 +990,7 @@ class GitHub:
                  *[n for n in ((d.get("reviews") or {}).get("nodes") or []) if n.get("state") == "APPROVED"]]
         f = Facts(
             number=number, head_sha=pr["head"]["sha"], head_ref=pr["head"]["ref"], base_ref=pr["base"]["ref"],
-            opener=pr["user"]["login"], draft=bool(pr.get("draft")),
+            opener=pr["user"]["login"], title=str(pr.get("title") or ""), draft=bool(pr.get("draft")),
             labels=[lb["name"] for lb in pr.get("labels") or []],
             commits=[{"sha": c.get("sha"), "author": (c.get("author") or {}).get("login"),
                       "parents": c.get("parents") or []} for c in commits],

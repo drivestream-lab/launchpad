@@ -251,6 +251,93 @@ def test_meta_work_branch_picks_the_gate_by_its_signed_files() -> None:
     assert v["policy-gate"].ok and v["policy-gate"].why.startswith("closure:")
 
 
+WORK = "initiative/INIT-SHOP-012"
+GROUNDING = "docs/grounding/INIT-SHOP-012/report.md"
+READINESS = "docs/readiness/INIT-SHOP-012/report.md"
+
+
+def _files(added: tuple = (), removed: tuple = ()) -> list[dict]:
+    return [{"filename": p, "status": "added"} for p in added] + [{"filename": p, "status": "removed"} for p in removed]
+
+
+# Every branch kind into every governed base, on a meta and a service repo: the gate(s) the pull request leads
+# to, or None when it cannot be told (policy-gate then fails and names the fix; it never falls back to a gate
+# that signs nothing).
+ROUTES = [
+    # role, head, base, files, title, attested gate, expected
+    ("meta", WORK, "develop", _files((PRD,)), "", "", ["prd"]),
+    ("meta", WORK, "develop", _files(removed=(READINESS,)), "", "", ["prd"]),        # the prd drop
+    ("meta", WORK, "develop", _files(removed=(PRD,)), "", "", ["closure"]),          # the closure drop
+    ("meta", WORK, "develop", [], "repair: prd INIT-SHOP-012", "", ["prd"]),         # a prd repair
+    ("meta", WORK, "develop", [], "closure: INIT-SHOP-012", "", ["closure"]),
+    ("meta", WORK, "develop", [], "", "prd", ["prd"]),                               # its attestation names it
+    ("meta", WORK, "develop", [], "", "", None),                                     # was closure
+    ("meta", WORK, "develop", [], "repair: prd INIT-SHOP-099", "", None),            # another item
+    ("meta", WORK, "develop", [], "repair: spec INIT-SHOP-012", "", None),           # not a meta gate
+    ("meta", WORK, "develop", [], "closure: INIT-SHOP-012", "prd", None),            # title and attestation differ
+    ("meta", WORK, "develop", _files((PRD,)), "closure: INIT-SHOP-012", "", ["prd"]),  # signed files win
+    ("meta", "harness/PIN-7fdf7d0", "develop", [], "", "", ["harness"]),
+    ("meta", "enhancement/INIT-SHOP-012", "develop", _files((SPEC,)), "", "", []),   # spec is not a meta gate
+    ("meta", FEATURE, "develop", [], "", "", []),
+    ("meta", "develop", "main", [], "", "", ["release"]),
+    ("service", WORK, "develop", _files((SPEC,)), "", "", ["spec"]),
+    ("service", WORK, "develop", _files(removed=(GROUNDING,)), "", "", ["spec"]),    # the spec drop
+    ("service", WORK, "develop", [], "repair: spec INIT-SHOP-012", "", ["spec"]),    # the walk's repair PR
+    ("service", WORK, "develop", [], "spec: INIT-SHOP-012", "", ["spec"]),
+    ("service", WORK, "develop", [], "", "spec", ["spec"]),
+    ("service", WORK, "develop", [], "closure: INIT-SHOP-012", "", ["closure"]),
+    ("service", WORK, "develop", [], "", "", None),                                  # was closure
+    ("service", WORK, "develop", [], "repair: prd INIT-SHOP-012", "", None),         # not a service gate
+    ("service", "enhancement/INIT-SHOP-012", "develop", [], "", "", ["spec"]),       # one gate on its path
+    ("service", "chore/INIT-SHOP-012", "develop", [], "", "", []),                   # no work-branch gate
+    ("service", "harness/PIN-7fdf7d0", "develop", [], "", "", ["harness"]),
+    ("service", TASK, FEATURE, [], "", "", []),                                      # policy-review applies
+    ("service", "initiative/INIT-SHOP-012-W1", FEATURE, [], "", "", []),             # wave_signoff none
+    ("service", FEATURE, "develop", [], "", "", ["integrate"]),
+    ("service", "incident-fix/INIT-SHOP-013-TSK-W1-01", "develop", [], "", "", ["integrate"]),
+    ("service", "develop", "main", [], "", "", ["release", "rollout"]),
+]
+
+
+@pytest.mark.parametrize("role, head, base, files, title, attested, want", ROUTES)
+def test_gate_routing_per_branch_kind_and_repo_role(role, head, base, files, title, attested, want) -> None:
+    cfg = cfg_for(name="shop-meta" if role == "meta" else "shop-api", role=role)
+    head_item = (pe.classify(head, cfg) or {}).get("id", "INIT-SHOP-012")
+    notes = [signed(attested, "ana", item=head_item)] if attested else []
+    f = facts(head, base, files=files, title=title, notes=notes)
+    gates, why = pe.route(cfg, f, pe.base_role(base, cfg), pe.classify(head, cfg))
+    assert gates == (want or [])
+    if want is None:
+        assert "title the pull request" in why or "name the one gate" in why
+        gate = verdicts(cfg, f)["policy-gate"]
+        assert not gate.ok and gate.needs and not gate.why.startswith("closure:")
+
+
+def test_a_spec_repair_pr_needs_the_spec_attestation_not_a_plain_approval() -> None:
+    """The empty repair PR sign-gate § Repair opens on a service repo: judged as spec, never closure."""
+    cfg = cfg_for()
+    facts_head = "c" * 40
+    repair = {"title": "repair: spec INIT-SHOP-012", "ancestors": {HEAD, facts_head}}
+    v = verdicts(cfg, facts(WORK, "develop", reviews=[approve("ops")], **repair))["policy-gate"]
+    assert not v.ok and v.why.startswith("spec:")
+    v = verdicts(cfg, facts(WORK, "develop", reviews=[approve("ana")], **repair))["policy-gate"]
+    assert not v.ok and "approval without attestation" in v.why and "/sign-gate spec INIT-SHOP-012" in v.why
+    note = signed("spec", "ana", SPEC, facts_head=facts_head)
+    contents = {HEAD: at_head(SPEC)[HEAD], facts_head: at_head(SPEC)[HEAD]}
+    v = verdicts(cfg, facts(WORK, "develop", notes=[note], contents=contents, **repair))["policy-gate"]
+    assert v.ok and v.why.startswith("spec: signed by ana (human, attestation)")
+    untitled = verdicts(cfg, facts(WORK, "develop", reviews=[approve("ops")], ancestors={HEAD}))["policy-gate"]
+    assert not untitled.ok and "cannot tell which gate (spec or closure)" in untitled.why
+    assert "repair: <gate> INIT-SHOP-012" in untitled.needs[0]
+
+
+def test_a_repair_hint_names_the_gate_its_title_declares() -> None:
+    f = facts(WORK, "develop", title="repair: spec INIT-SHOP-012")
+    assert pe.repair_hint(cfg_for(), "develop", f) == "/sign-gate spec INIT-SHOP-012 --repair"
+    f.title = ""
+    assert pe.repair_hint(cfg_for(), "develop", f) == "/sign-gate {gate} INIT-SHOP-012 --repair"
+
+
 def test_release_pr_reports_the_integration_audit() -> None:
     cfg = cfg_for()
     v = verdicts(cfg, facts("develop", "main", reviews=[approve("rel")]))

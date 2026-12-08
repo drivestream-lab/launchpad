@@ -232,6 +232,33 @@ def test_github_problems_name_the_fix() -> None:
     assert all(fix for _, fix in probs) and all(" — " in p for p, _ in probs), probs
 
 
+def test_status_flags_merge_settings_apply_rulesets_did_not_set() -> None:
+    from launchpad.v3.governance_check import merge_settings_problems
+    fix = "launchpad apply-rulesets --repo shop-api --apply"
+    good = {"allow_merge_commit": True, "allow_squash_merge": False, "allow_rebase_merge": False,
+            "delete_branch_on_merge": True}
+    assert merge_settings_problems(good, LOCK, fix) == []
+    probs = merge_settings_problems({**good, "delete_branch_on_merge": False}, LOCK, fix)
+    assert len(probs) == 1 and "not deleted on merge" in probs[0][0] and probs[0][1] == fix
+    probs = merge_settings_problems({**good, "allow_squash_merge": True}, LOCK, fix)
+    assert len(probs) == 1 and "squash" in probs[0][0]
+    assert all(" — " in p for p, _ in probs)
+
+
+def test_apply_rulesets_deletes_head_branches_on_merge(monkeypatch) -> None:
+    from launchpad import github_ops
+    sent = []
+
+    class _Client:
+        def rest(self, method, path, json_body=None, **_):
+            sent.append((method, path, json_body))
+
+    github_ops.ensure_merge_commit_only(_Client(), "acme", "shop-meta", delete_branch_on_merge=True)
+    assert sent == [("PATCH", "/repos/acme/shop-meta", {"allow_merge_commit": True, "allow_squash_merge": False,
+                                                         "allow_rebase_merge": False, "delete_branch_on_merge": True})]
+    assert LOCK["branches"]["delete_on_merge"]  # apply-rulesets passes it from the contract, for every repo
+
+
 def test_init_client_creates_teams_visible_to_the_org() -> None:
     from launchpad import github_ops
 
