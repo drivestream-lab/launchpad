@@ -745,7 +745,7 @@ class GovernanceSchema:
             drop = f"or drop {needed} from those formats under item_ids:"
             if spec.get("scope") == "programme" and key not in self.settings:
                 raise SchemaError(f"{key} is required: {why}", path=p,
-                                  hint=f"set {key}: {suggest_code(self.org) or 'SHOP'} (capitals and digits, "
+                                  hint=f"set {key}: {suggest_code(self.programme_slug()) or 'SHOP'} (capitals and digits, "
                                        f"{code_pattern(self._lock, spec)}), {drop}")
             if spec.get("scope") == "repo":
                 prefix = _common_prefix(list(self.repos))
@@ -761,6 +761,23 @@ class GovernanceSchema:
                         raise SchemaError(f"repos.{name}.{key}={code!r} is also the code of {seen[code]}", path=p,
                                           hint=f"give each repo its own {key}: {needed} must name one repo")
                     seen[code] = name
+
+    def programme_slug(self) -> str:
+        """The programme's slug, the name a programme code is recommended from: programme.yaml's (beside this
+        governance file), else the words every repo name starts with (`shop-meta`, `shop-api` → shop), else the
+        org."""
+        prog = Path(self._path).parent / "programme.yaml" if self._path else None
+        if prog is not None and prog.is_file():
+            try:
+                raw = yaml.safe_load(prog.read_text(encoding="utf-8")) or {}
+            except (OSError, yaml.YAMLError):
+                raw = {}
+            if isinstance(raw, dict):
+                slug = str(raw.get("programme_slug") or "").strip()
+                name = str(raw.get("programme") or "").strip()
+                if slug or name:
+                    return slug or re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+        return _common_prefix(list(self.repos)) or self.org
 
     # ── getters (defaults from the contract) ─────────────────────────────────
 

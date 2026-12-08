@@ -95,11 +95,47 @@ def dirty_paths(repo_path: Path) -> list[str]:
     return sorted(paths)
 
 
-def next_item_id(repo_path: Path, lock: dict[str, Any], gov: Any, repo: str) -> str:
+def programme_names(lock: dict[str, Any], gov: Any, repo_path: Path, kind: str, client: Any = None) -> str:
+    """The branch names and merge commit subjects of every governed repo of the programme, one per line, so a
+    `{nnn}` counts programme-wide: each repo's clone beside this one (its local and remote branches, its merge
+    subjects), and, with a GitHub token, each repo on GitHub (its `{kind}/` branches and the merge subjects on
+    its integration branch). A repo that cannot be read adds nothing."""
+    from launchpad.v3.policies import branch_names
+    integration = branch_names(lock, gov.policy).get("integration", "develop")
+    here = Path(repo_path).resolve()
+    out: list[str] = []
+    for name in gov.repos:
+        sibling = here.parent / name
+        if sibling != here and (sibling / ".git").exists():
+            out.append(_git(sibling, "for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes"))
+            out.append(_git(sibling, "log", "--all", "--merges", "--format=%s", "-n", "2000"))
+    if client is None:
+        import os
+        if not (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")):
+            return "\n".join(out)
+        from launchpad.github_client import GitHubClient
+        with GitHubClient(dry_run=False) as own:
+            return programme_names(lock, gov, repo_path, kind, own)
+    from launchpad.github_client import GitHubError
+    for name in gov.repos:
+        try:
+            refs = client.rest("GET", f"/repos/{gov.org}/{name}/git/matching-refs/heads/{kind}/") or []
+            commits = client.rest("GET", f"/repos/{gov.org}/{name}/commits",
+                                  params={"sha": integration, "per_page": 100}) or []
+        except GitHubError:
+            continue
+        out += [str(r.get("ref") or "").removeprefix("refs/heads/") for r in refs]
+        out += [str((c.get("commit") or {}).get("message") or "").split("\n", 1)[0] for c in commits
+                if len(c.get("parents") or []) >= 2]
+    return "\n".join(out)
+
+
+def next_item_id(repo_path: Path, lock: dict[str, Any], gov: Any, repo: str, client: Any = None) -> str:
     """The next free id of launchpad's kind for a change to `repo`: its id format (governance item_ids) with the
-    programme and repo codes, numbered one past the highest id of that format the clone knows (its branches,
-    local and remote, and its merge commit subjects). launchpad changes have no intake issue, so {issue} takes
-    the same number."""
+    programme and repo codes, numbered one past the highest id of that format the programme knows: this clone's
+    branches (local and remote) and merge commit subjects, and every other governed repo's (programme_names), so
+    a `{nnn}` is counted programme-wide and one id never names changes in two repos. launchpad changes have no
+    intake issue, so {issue} takes the same number."""
     from launchpad.v3.policy_eval import ITEM_ID_PLACEHOLDERS, _PLACEHOLDER_RE, _placeholder_regex, render_item_id
     kind = launchpad_kind(lock)
     fmt = gov.item_ids.get(kind) or gov.item_ids.get("*") or ""
@@ -111,6 +147,7 @@ def next_item_id(repo_path: Path, lock: dict[str, Any], gov: Any, repo: str) -> 
         for i, p in enumerate(parts)) + "(?![A-Za-z0-9])")
     known = _git(repo_path, "for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes")
     known += _git(repo_path, "log", "--all", "--merges", "--format=%s", "-n", "2000")
+    known += "\n" + programme_names(lock, gov, repo_path, kind, client)
     numbers = [int(v) for m in rx.finditer(known) for v in m.groupdict().values() if v]
     number = max(numbers, default=0) + 1
     return render_item_id(fmt, kind, prog=gov.programme_code, repo=gov.repo_codes.get(repo, ""), issue=number,

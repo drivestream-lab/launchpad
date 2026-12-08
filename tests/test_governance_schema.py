@@ -345,7 +345,7 @@ def test_codes_are_required_when_a_format_names_them() -> None:
     raw_extra = {"programme_code": None}
     err = _refused("programme_code is required: the item id format of initiative, enhancement, \\* names "
                    "\\{prog\\}", extra=raw_extra)
-    assert "set programme_code: ACME" in err.hint and "drop {prog}" in err.hint
+    assert "set programme_code: SHOP" in err.hint and "drop {prog}" in err.hint  # the programme, not the org acme
     err = _refused("repos.shop-api.code is required", repo={"code": None})
     assert "set repos.shop-api.code: API" in err.hint  # recommended from the name, programme prefix dropped
     no_prog = {k: "X-{repo}-{issue}" for k in ("initiative", "enhancement", "*")}
@@ -366,6 +366,20 @@ def test_a_placeholder_launchpad_cannot_check_refuses_to_load() -> None:
     lock = copy.deepcopy(LOCK)
     lock["item_id"]["placeholders"].append("team")
     assert unknown_contract_keys(lock) == ["item_ids"]
+
+
+def test_the_programme_code_is_recommended_from_the_programme_slug(tmp_path) -> None:
+    """launchpad#167: from programme.yaml beside governance (the programme), never from the org's initials."""
+    raw = {"org": "drive-lab", "stack_profiles": {"meta-pm": "m"}, "teams": [{"name": "eng"}],
+           "repos": {"meta": {"stack": "meta-pm", "role": "meta", "teams": ["eng"], "code": "META"}}}
+    gov_path = tmp_path / "governance-drive-lab.yaml"
+    with pytest.raises(SchemaError) as exc:
+        GovernanceSchema(raw, path=str(gov_path), lock=LOCK)
+    assert "set programme_code: DL" in exc.value.hint  # no programme.yaml, one repo: the org is all there is
+    (tmp_path / "programme.yaml").write_text("programme: Tea Stall\nprogramme_slug: tea-stall\n", encoding="utf-8")
+    with pytest.raises(SchemaError) as exc:
+        GovernanceSchema(raw, path=str(gov_path), lock=LOCK)
+    assert "set programme_code: TS" in exc.value.hint
 
 
 def test_code_recommendations() -> None:
