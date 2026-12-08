@@ -196,7 +196,8 @@
       "owner": "tech-lead",
       "ask": "always",
       "escalation": true,
-      "mention": "design-decider"
+      "mention": "design-decider",
+      "dependency": "blocks"
     },
     "reclassify": {
       "lane": "pm",
@@ -418,6 +419,11 @@
       "actor_type": [
         "human",
         "agent"
+      ],
+      "answered_by": [
+        "owner",
+        "acting",
+        "policy"
       ]
     }
   },
@@ -470,6 +476,7 @@
     "raiser",
     "blocks",
     "answer",
+    "answered-by",
     "round",
     "applies-to",
     "kind"
@@ -1942,6 +1949,7 @@
       "raiser",
       "blocks",
       "answer",
+      "answered-by",
       "round",
       "applies-to",
       "kind"

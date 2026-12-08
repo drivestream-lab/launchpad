@@ -524,8 +524,9 @@ def _print_delivery_gates_check(
     drift = False
     try:
         with GitHubClient(dry_run=False) as client:
+            live = github_ops.repo_labels(client, org, repo)
             for expected in labels:
-                actual = github_ops.get_label(client, org, repo, expected["name"])
+                actual = live.get(expected["name"])
                 if actual is None:
                     print(f"  [✗] label missing: {expected['name']}")
                     drift = True
@@ -585,8 +586,9 @@ def run_status(
     client_id: str | None = None,
     output_format: str = "text",
 ) -> int:
+    from launchpad.github_client import cached_reads
     report = CommandReport("status", output_format=output_format)
-    with report:
+    with report, cached_reads():
         return _run_status(
             report,
             meta=meta,
@@ -803,7 +805,7 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
     command that fixes the first problem ("" when none)."""
     import json as _json
     from launchpad.v3.contract import load_lock
-    from launchpad.v3.policies import (actions_event_policies, branch_names, decider_drift, default_branch_problems,
+    from launchpad.v3.policies import (actions_event_policies, audit_finding_rows, branch_names, decider_drift, default_branch_problems,
                                        drift, event_policy_problems, generated_files, list_event_policies,
                                        open_audit_findings, open_pr_policy_rows, policy_config, pr_needs,
                                        team_members, unlisted_bots)
@@ -877,19 +879,16 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
             suites = client.rest("GET", f"/repos/{org}/{repo}/rulesets/rule-suites",
                                  params={"rule_suite_result": "bypass", "time_period": "week"}) or []
             for suite in suites[:3]:
+                fix = f"{lock['receipts']['repair']}, or revert it through a pull request"
                 problems.append((f"{suite.get('actor_name')} bypassed the rulesets on {suite.get('ref')} "
-                                 f"({str(suite.get('after_sha') or '')[:7]}, {suite.get('pushed_at')}) — repair it with "
-                                 f"{lock['receipts']['repair']} or revert through a pull request", ""))
+                                 f"({str(suite.get('after_sha') or '')[:7]}, {suite.get('pushed_at')}) — {fix}", fix))
         except GitHubError as exc:
             print(f"  [?] rulesets not checked ({exc.status})")
         try:
             integration = branch_names(lock, gov.policy)["integration"]
             problems += default_branch_problems(client, org, repo, integration,
                                                 lock["generated_workflows"]["policy"]["file"], rulesets_fix)
-            for issue in open_audit_findings(client, org, repo):
-                problems.append((f"open policy-audit finding #{issue.get('number')}: {issue.get('title')} — follow "
-                                 f"its NEXT (repair or revert, then close it); policy-gate refuses pull requests "
-                                 f"from that branch until it is closed", ""))
+            problems += audit_finding_rows(client, org, repo, config, open_audit_findings(client, org, repo), lp, flag)
         except GitHubError as exc:
             print(f"  [?] default branch and policy-audit findings not checked ({exc.status})")
         try:
@@ -1209,13 +1208,13 @@ def _run_status(
             ):
                 drift_detected = True
                 gate_drift = True
+    reviewer_drift = False
     if clone_ok and (repo_path / "REVIEWERS").is_file():
         if _print_reviewer_teams_check(repo_path, org, target, (gov.policy if gov else {}) or {}):
             drift_detected = True
             reviewer_drift = True
     gov_fix = ""
     policy_fix = ""
-    reviewer_drift = False
     if clone_ok and h and h.delivery_contract and gov:
         gov_fix = _print_github_governance_check(repo_path, org, target, gov, h,
                                                  "--meta" if meta else f"--repo {target}", bool(ref_fix))
@@ -1288,7 +1287,10 @@ def _run_status(
     elif drift_detected:
         next_cmd = f"launchpad {client_prefix}apply-harness {flag} --apply"
     else:
-        next_cmd = f"launchpad {client_prefix}status {flag}  (all checks pass)"
+        from launchpad.v3.contract import load_lock
+        from launchpad.v3.policies import delivery_next
+        role = gov.repos[target].role if gov and target in gov.repos else ("meta" if meta else "service")
+        next_cmd = f"all checks pass; next delivery step: {delivery_next(load_lock(), role)}"
 
     print_next_box([next_cmd.strip()])
 

@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import httpx
@@ -39,6 +42,37 @@ def _retry_delay_seconds(attempt: int) -> float:
     except ValueError:
         base = 0.5
     return base * (2**attempt)
+
+
+_READS: dict[tuple[str, ...], Any] | None = None  # the per-run read cache, while cached_reads() is open
+
+
+@contextmanager
+def cached_reads() -> Iterator[None]:
+    """Within the block, every client answers a repeated GET (and GraphQL query) from the first answer, its
+    error included. For read-only runs (status), where the same team, ruleset or label is read by several
+    checks."""
+    global _READS
+    outer = _READS
+    _READS = {} if outer is None else outer
+    try:
+        yield
+    finally:
+        _READS = outer
+
+
+def _cached(key: tuple[str, ...], read: Any) -> Any:
+    if _READS is None:
+        return read()
+    if key not in _READS:
+        try:
+            _READS[key] = read()
+        except GitHubError as exc:
+            _READS[key] = exc
+    got = _READS[key]
+    if isinstance(got, GitHubError):
+        raise got
+    return copy.deepcopy(got)
 
 
 class GitHubClient:
@@ -113,6 +147,13 @@ class GitHubClient:
         if self.dry_run and method != "GET":
             print(f"[dry-run] {method} {path}")
             return {}
+        if method == "GET" and json_body is None:
+            key = (str(self.token), path, json.dumps(params or {}, sort_keys=True), json.dumps(headers or {}, sort_keys=True))
+            return _cached(key, lambda: self._rest_uncached(method, path, params=params, headers=headers))
+        return self._rest_uncached(method, path, json_body=json_body, params=params, headers=headers)
+
+    def _rest_uncached(self, method: str, path: str, *, json_body: dict | None = None, params: dict | None = None,
+                       headers: dict | None = None) -> Any:
         last_error: GitHubError | None = None
         for attempt in range(_api_retries()):
             r = self._request(method, path, json_body=json_body, params=params, headers=headers)
@@ -142,6 +183,12 @@ class GitHubClient:
         if self.dry_run and "mutation" in query.lower():
             print(f"[dry-run] GraphQL mutation")
             return {}
+        if "mutation" not in query.lower():
+            key = (str(self.token), "graphql", query, json.dumps(variables or {}, sort_keys=True))
+            return _cached(key, lambda: self._graphql_uncached(query, variables))
+        return self._graphql_uncached(query, variables)
+
+    def _graphql_uncached(self, query: str, variables: dict | None) -> dict:
         last_error: GitHubError | None = None
         for attempt in range(_api_retries()):
             try:

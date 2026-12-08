@@ -245,6 +245,11 @@ def test_status_says_what_each_pull_request_needs() -> None:
     assert rows[-1].startswith("every PR") and "shop-rel" in rows[-1]
     meta = pr_needs(LOCK, gov, "shop-meta", "meta", ROLES)
     assert not any(r.startswith("task PR") for r in meta) and any(r.startswith("prd PR") for r in meta)
+    prd = next(r for r in meta if r.startswith("prd PR"))
+    assert "an attestation on the head by a shop-pm (intent-decider) member (/sign-gate prd <id>" in prd
+    assert "attestation on the head" in integrate and "approval" not in integrate.split("policy-gate: ", 1)[1].split(";")[0]
+    harness = next(r for r in rows if r.startswith("harness PR"))
+    assert "shop-ops (housekeeping-decider) approval on the head" in harness
 
 
 def test_harness_pin_pr_names_who_approves() -> None:

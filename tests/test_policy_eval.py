@@ -27,8 +27,31 @@ def approve(user: str, sha: str = HEAD) -> dict:
     return {"user": user, "state": "APPROVED", "commit_id": sha}
 
 
-def attestation(gate: str, head: str = HEAD) -> str:
-    return f"signed\n```yaml\nattestation:\n  item: INIT-SHOP-012\n  kind: initiative\n  gate: {gate}\n  head: {head}\n  stamp:\n    act: sign\n```\n"
+def attestation(gate: str, head: str = HEAD, item: str = "INIT-SHOP-012", digests: dict | None = None,
+                facts_head: str = "") -> str:
+    """An attestation as attest.py prints it; digests: path → digest (artifact-paths in that order)."""
+    digests = digests or {}
+    paths = "".join(f"\n    - {p}" for p in digests) or " []"
+    sums = "".join(f"\n    {p}: {d}" for p, d in digests.items()) or " {}"
+    return (f"signed\n```yaml\nattestation:\n  item: {item}\n  kind: initiative\n  gate: {gate}\n"
+            f"  repo: acme/shop-api\n  pull-request: 7\n  head: {head}\n  facts-head: {facts_head or head}\n"
+            f"  artifact-paths:{paths}\n  digests:{sums}\n  upstream-heads: []\n  stamp:\n    act: sign\n```\n")
+
+
+CLOSEOUT = "docs/spec/INIT-SHOP-012/closeout/W1.md"
+PRD = "docs/prd/INIT-SHOP-012.md"
+SPEC = "docs/spec/INIT-SHOP-012/spec.md"
+
+
+def at_head(*paths: str) -> dict[str, dict[str, str]]:
+    """Facts.contents: the files at HEAD, each with content `<path>`."""
+    return {HEAD: {p: pe.content_digest(p.encode()) for p in paths}}
+
+
+def signed(gate: str, by: str, *paths: str, item: str = "INIT-SHOP-012", **kw) -> dict:
+    """A note: `by` attests the gate, its digests taken from the at_head() contents."""
+    body = attestation(gate, item=item, digests={p: pe.content_digest(p.encode()) for p in paths}, **kw)
+    return {"author": by, "body": body, "editor": None, "url": "u"}
 
 
 def verdicts(cfg, f) -> dict[str, pe.Verdict]:
@@ -142,21 +165,24 @@ def test_integrate_needs_the_decider_or_an_allowed_attestation() -> None:
     v = verdicts(cfg, facts(FEATURE, "develop"))
     assert not v["policy-gate"].ok and "shop-rel" in v["policy-gate"].why and BOT in v["policy-gate"].why
     assert v["policy-review"].ok and v["policy-audit"].ok
-    assert verdicts(cfg, facts(FEATURE, "develop", reviews=[approve("rel")]))["policy-gate"].ok
-    assert not verdicts(cfg, facts(FEATURE, "develop", reviews=[approve("ana")]))["policy-gate"].ok
-    note = {"author": BOT, "body": attestation("integrate"), "editor": None, "url": "u"}
-    assert verdicts(cfg, facts(FEATURE, "develop", notes=[note]))["policy-gate"].ok
+    assert verdicts(cfg, facts(FEATURE, "develop", notes=[signed("integrate", "rel", CLOSEOUT)],
+                               contents=at_head(CLOSEOUT)))["policy-gate"].ok
+    assert not verdicts(cfg, facts(FEATURE, "develop", notes=[signed("integrate", "ana", CLOSEOUT)],
+                                   contents=at_head(CLOSEOUT)))["policy-gate"].ok
+    note = signed("integrate", BOT, CLOSEOUT)
+    assert verdicts(cfg, facts(FEATURE, "develop", notes=[note], contents=at_head(CLOSEOUT)))["policy-gate"].ok
     for bad in ({**note, "body": attestation("integrate", OLD)}, {**note, "editor": "dev"},
                 {**note, "body": attestation("spec")}, {**note, "author": "pat"}):
-        v = verdicts(cfg, facts(FEATURE, "develop", notes=[bad]))["policy-gate"]
+        v = verdicts(cfg, facts(FEATURE, "develop", notes=[bad], contents=at_head(CLOSEOUT)))["policy-gate"]
         assert not v.ok and "ignored" in v.why
-    author = facts(FEATURE, "develop", notes=[note], commits=[{"author": BOT, "parents": ["x"]}])
+    author = facts(FEATURE, "develop", notes=[note], commits=[{"author": BOT, "parents": ["x"]}],
+                   contents=at_head(CLOSEOUT))
     assert not verdicts(cfg, author)["policy-gate"].ok
 
 
 def test_people_sign_by_default() -> None:
-    note = {"author": BOT, "body": attestation("integrate"), "editor": None, "url": "u"}
-    assert not verdicts(cfg_for(), facts(FEATURE, "develop", notes=[note]))["policy-gate"].ok
+    note = signed("integrate", BOT, CLOSEOUT)
+    assert not verdicts(cfg_for(), facts(FEATURE, "develop", notes=[note], contents=at_head(CLOSEOUT)))["policy-gate"].ok
 
 
 def test_an_open_audit_finding_holds_the_gate() -> None:
@@ -167,8 +193,11 @@ def test_an_open_audit_finding_holds_the_gate() -> None:
 
 def test_develop_accepts_a_task_branch_only_for_a_shortcut_kind() -> None:
     cfg = cfg_for()
-    assert not verdicts(cfg, facts(TASK, "develop", reviews=[approve("rel")]))["policy-gate"].ok
-    ok = verdicts(cfg, facts("incident-fix/INIT-SHOP-013-TSK-W1-01", "develop", reviews=[approve("rel")]))
+    assert not verdicts(cfg, facts(TASK, "develop", notes=[signed("integrate", "rel", CLOSEOUT)],
+                                   contents=at_head(CLOSEOUT)))["policy-gate"].ok
+    closeout = "docs/spec/INIT-SHOP-013/closeout/W1.md"
+    ok = verdicts(cfg, facts("incident-fix/INIT-SHOP-013-TSK-W1-01", "develop", contents=at_head(closeout),
+                             notes=[signed("integrate", "rel", closeout, item="INIT-SHOP-013")]))
     assert ok["policy-gate"].ok and "integrate" in ok["policy-gate"].why
 
 
@@ -181,7 +210,7 @@ def test_harness_pin_pr_passes_through_the_housekeeping_decider() -> None:
     assert verdicts(cfg, facts(pin, "develop", files=files, reviews=[approve("ops")]))["policy-gate"].ok
     assert not verdicts(cfg, facts(pin, "develop", files=files, reviews=[approve("rel")]))["policy-gate"].ok
     agent = cfg_for({"autonomy": {"sign": {"harness": {"*": "agent"}}}})
-    note = {"author": BOT, "body": attestation("harness"), "editor": None, "url": "u"}
+    note = signed("harness", BOT, item="PIN-7fdf7d0")
     assert verdicts(agent, facts(pin, "develop", files=files, notes=[note]))["policy-gate"].ok
     wf = files + [{"filename": ".github/workflows/policy.yml", "status": "modified"}]
     assert not verdicts(cfg, facts(pin, "develop", files=wf, reviews=[approve("ops")]))["policy-gate"].ok
@@ -203,7 +232,9 @@ def test_closeout_follows_wave_signoff(setting) -> None:
         assert verdicts(cfg, facts(closeout, FEATURE, wave_accepted=True))["policy-gate"].ok
     else:
         assert "shop-arch" in v["policy-gate"].why
-        assert verdicts(cfg, facts(closeout, FEATURE, reviews=[approve("ana")]))["policy-gate"].ok
+        assert not verdicts(cfg, facts(closeout, FEATURE, reviews=[approve("ana")]))["policy-gate"].ok
+        assert verdicts(cfg, facts(closeout, FEATURE, notes=[signed("wave", "ana", CLOSEOUT)],
+                                   contents=at_head(CLOSEOUT)))["policy-gate"].ok
 
 
 def test_meta_work_branch_picks_the_gate_by_its_signed_files() -> None:
@@ -211,8 +242,8 @@ def test_meta_work_branch_picks_the_gate_by_its_signed_files() -> None:
     prd = [{"filename": "docs/prd/INIT-SHOP-012.md", "status": "added"}]
     v = verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=prd, reviews=[approve("ops")]))
     assert not v["policy-gate"].ok and v["policy-gate"].why.startswith("prd:")
-    assert verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=prd,
-                               reviews=[approve("pat")]))["policy-gate"].ok
+    assert verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=prd, contents=at_head(PRD),
+                               notes=[signed("prd", "pat", PRD)]))["policy-gate"].ok
     closure = [{"filename": "docs/prd/INIT-SHOP-012.md", "status": "removed"}]
     v = verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=closure, reviews=[approve("ops")]))
     assert v["policy-gate"].ok and v["policy-gate"].why.startswith("closure:")
@@ -295,7 +326,9 @@ def test_a_push_removes_task_verified_in_the_same_job(tmp_path, monkeypatch) -> 
 
 def test_a_feature_pr_takes_its_kind_from_the_kind_label() -> None:
     cfg = cfg_for({"kind_flows": {"chore": {"integrate_decider": "housekeeping-decider"}}})
-    f = facts("feature/INIT-SHOP-020", "develop", reviews=[approve("ops")], labels=["kind/chore"])
+    closeout = "docs/spec/INIT-SHOP-020/closeout/W1.md"
+    f = facts("feature/INIT-SHOP-020", "develop", notes=[signed("integrate", "ops", closeout, item="INIT-SHOP-020")],
+              contents=at_head(closeout), labels=["kind/chore"])
     assert verdicts(cfg, f)["policy-gate"].ok
     f.labels = []
     assert not verdicts(cfg, f)["policy-gate"].ok
@@ -307,11 +340,15 @@ def test_statuses_name_who_acted_and_whether_human_or_agent() -> None:
     assert review.ok and "verified by quinn (human)" in review.why and "approved by ana (human)" in review.why
     by_agent = verdicts(cfg, facts(TASK, FEATURE, **_verified_by("quinn"), reviews=[approve(BOT)]))["policy-review"]
     assert f"approved by {BOT} (agent)" in by_agent.why
-    gate = verdicts(cfg, facts(FEATURE, "develop", reviews=[approve("rel")]))["policy-gate"]
-    assert gate.why == "integrate: signed by rel (human, approval)"
+    gate = verdicts(cfg, facts(FEATURE, "develop", notes=[signed("integrate", "rel", CLOSEOUT)],
+                               contents=at_head(CLOSEOUT)))["policy-gate"]
+    assert gate.why == "integrate: signed by rel (human, attestation)"
+    pin = facts("harness/PIN-7fdf7d0", "develop", files=[{"filename": "prayog-skills", "status": "modified"}],
+                reviews=[approve("ops")])
+    assert verdicts(cfg, pin)["policy-gate"].why == "harness: signed by ops (human, approval)"
     agent = cfg_for({"autonomy": {"sign": {"integrate": {"*": "agent"}}}})
-    note = {"author": BOT, "body": attestation("integrate"), "editor": None, "url": "u"}
-    gate = verdicts(agent, facts(FEATURE, "develop", notes=[note]))["policy-gate"]
+    gate = verdicts(agent, facts(FEATURE, "develop", notes=[signed("integrate", BOT, CLOSEOUT)],
+                                 contents=at_head(CLOSEOUT)))["policy-gate"]
     assert gate.why == f"integrate: signed by {BOT} (agent, attestation)"
 
 
@@ -367,22 +404,28 @@ def test_an_agent_approval_does_not_sign_a_human_gate() -> None:
     prd = [{"filename": "docs/prd/INIT-SHOP-012.md", "status": "added"}]
     v = verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=prd, reviews=[approve(BOT)]))["policy-gate"]
     assert not v.ok and v.why.startswith(f"prd: needs a human signer; {BOT} is an agent")
-    assert verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=prd,
-                               reviews=[approve(BOT), approve("pat")]))["policy-gate"].ok
+    v = verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=prd, contents=at_head(PRD),
+                            notes=[signed("prd", BOT, PRD)]))["policy-gate"]
+    assert not v.ok and f"prd needs a human signer; {BOT} is an agent" in v.why
+    assert verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=prd, contents=at_head(PRD),
+                               notes=[signed("prd", BOT, PRD), signed("prd", "pat", PRD)]))["policy-gate"].ok
 
 
 def test_an_agent_approval_signs_a_gate_autonomy_gives_agents() -> None:
     cfg = _with_agent_in_teams(cfg_for({"autonomy": {"sign": {"spec": {"*": "agent"}}}}))
     spec = [{"filename": "docs/spec/INIT-SHOP-012/spec.md", "status": "added"}]
     v = verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=spec, reviews=[approve(BOT)]))["policy-gate"]
-    assert v.ok and v.why == f"spec: signed by {BOT} (agent, approval)"
+    assert not v.ok and v.why == "spec: approval without attestation; sign with /sign-gate spec INIT-SHOP-012"
+    v = verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=spec, contents=at_head(SPEC),
+                            notes=[signed("spec", BOT, SPEC)]))["policy-gate"]
+    assert v.ok and v.why == f"spec: signed by {BOT} (agent, attestation)"
 
 
 def test_a_human_decider_always_signs() -> None:
     cfg = _with_agent_in_teams(cfg_for({"autonomy": {"sign": {"spec": {"*": "agent"}}}}))
     spec = [{"filename": "docs/spec/INIT-SHOP-012/spec.md", "status": "added"}]
-    assert verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=spec,
-                               reviews=[approve("ana")]))["policy-gate"].ok
+    assert verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=spec, contents=at_head(SPEC),
+                               notes=[signed("spec", "ana", SPEC)]))["policy-gate"].ok
 
 
 def test_the_github_guard_refuses_an_agent_on_a_human_gate() -> None:
@@ -487,3 +530,158 @@ def test_the_audit_accepts_the_bootstrap_merge_a_decider_approved(tmp_path, monk
     pe.run_audit(gh, {"ref": "refs/heads/develop", "after": HEAD}, "ops", "run")
     issue = [b for m, p, b in gh.calls if p.endswith("/issues")][0]
     assert "/sign-gate harness PIN-7fdf7d0 --repair" in issue["body"] and "{gate}" not in issue["body"]
+
+
+# ── signing gates need an attestation whose digests match the head (launchpad#154 L4) ──
+
+META_WORK = "initiative/INIT-SHOP-012"
+PRD_FILES = [{"filename": PRD, "status": "added"}]
+
+
+def _prd(**kw) -> pe.Verdict:
+    return verdicts(cfg_for(name="shop-meta", role="meta"), facts(META_WORK, "develop", files=PRD_FILES, **kw))["policy-gate"]
+
+
+def test_an_approval_alone_does_not_sign_a_gate_that_signs_artifacts() -> None:
+    v = _prd(reviews=[approve("pat")], contents=at_head(PRD))
+    assert not v.ok and v.why == "prd: approval without attestation; sign with /sign-gate prd INIT-SHOP-012"
+
+
+def test_a_valid_attestation_signs_the_prd_gate() -> None:
+    v = _prd(notes=[signed("prd", "pat", PRD)], contents=at_head(PRD))
+    assert v.ok and v.why == "prd: signed by pat (human, attestation)"
+
+
+def test_a_digest_mismatch_fails_the_gate() -> None:
+    changed = {HEAD: {PRD: pe.content_digest(b"edited after signing")}}
+    v = _prd(notes=[signed("prd", "pat", PRD)], contents=changed)
+    assert not v.ok and "digest mismatch" in v.why and "sign again with /sign-gate prd INIT-SHOP-012" in v.why
+
+
+def test_a_stale_head_fails_the_gate() -> None:
+    v = _prd(notes=[signed("prd", "pat", PRD, head=OLD)], contents=at_head(PRD))
+    assert not v.ok and f"head {OLD[:7]} is not {HEAD[:7]}" in v.why
+
+
+def test_a_harness_approval_alone_signs_the_harness_gate() -> None:
+    files = [{"filename": "prayog-skills", "status": "modified"}]
+    v = verdicts(cfg_for(), facts("harness/PIN-7fdf7d0", "develop", files=files, reviews=[approve("ops")]))["policy-gate"]
+    assert v.ok and v.why == "harness: signed by ops (human, approval)"
+
+
+def test_an_attestation_must_name_the_item_sign_every_changed_artifact_and_be_by_a_decider() -> None:
+    other = _prd(notes=[signed("prd", "pat", PRD, item="INIT-SHOP-099")], contents=at_head(PRD))
+    assert not other.ok and "item INIT-SHOP-099 is not INIT-SHOP-012" in other.why
+    nothing = _prd(notes=[signed("prd", "pat")], contents=at_head(PRD))
+    assert not nothing.ok and "no artifact-paths" in nothing.why
+    stranger = _prd(notes=[signed("prd", "ops", PRD)], contents=at_head(PRD))
+    assert not stranger.ok and "ops is not a shop-pm decider" in stranger.why
+    unread = _prd(notes=[signed("prd", "pat", PRD)])
+    assert not unread.ok and "could not be read" in unread.why
+    cfg = cfg_for(name="shop-meta", role="meta")
+    two = [*PRD_FILES, {"filename": "docs/prd/INIT-SHOP-012/1.md", "status": "added"}]
+    cfg["gates"]["prd"]["signs"] = ["docs/prd/{id}.md", "docs/prd/{id}/"]
+    v = verdicts(cfg, facts(META_WORK, "develop", files=two, notes=[signed("prd", "pat", PRD)],
+                            contents=at_head(PRD, "docs/prd/INIT-SHOP-012/1.md")))["policy-gate"]
+    assert not v.ok and "docs/prd/INIT-SHOP-012/1.md is changed but not in its artifact-paths" in v.why
+
+
+def test_a_signed_file_the_pull_request_drops_is_checked_at_facts_head() -> None:
+    facts_head = "c" * 40
+    note = signed("integrate", "rel", CLOSEOUT, facts_head=facts_head)
+    dropped = {HEAD: {}, facts_head: at_head(CLOSEOUT)[HEAD]}
+    ours = [{"sha": facts_head, "author": "dev", "parents": ["x"]}, {"sha": HEAD, "author": "dev", "parents": ["c"]}]
+    assert verdicts(cfg_for(), facts(FEATURE, "develop", notes=[note], contents=dropped, commits=ours))["policy-gate"].ok
+    foreign = verdicts(cfg_for(), facts(FEATURE, "develop", notes=[note], contents=dropped))["policy-gate"]
+    assert not foreign.ok and f"{CLOSEOUT} is not in the pull request" in foreign.why
+
+
+def test_the_digest_rule_matches_the_contract_example() -> None:
+    root = "tests/fixtures/attestation-digest"
+    files = {f"{root}/hello.txt": "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03",
+             f"{root}/nested/world.txt": "e258d248fda94c63753607f7c4494ee0fcbe92f1a76bfdac795c9d84101eb317"}
+    assert pe.path_digest(files, root) == "53b59f4608081cf3c7ae486be0d76284b8f1a3a1a3f3d56a473cfb438e0753cb"
+    assert pe.path_digest(files, f"{root}/hello.txt") == files[f"{root}/hello.txt"]
+    assert pe.path_digest(files, "nowhere") is None
+    assert pe.content_digest(b"hello\n") == "5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03"
+
+
+def test_the_evaluator_reads_the_fields_the_lock_declares_for_an_attestation() -> None:
+    from launchpad.v3.contract import load_lock
+    assert {"item", "gate", "head", "facts-head", "artifact-paths", "digests"} <= set(load_lock()["records"]["attestation"])
+
+
+def test_attestation_parsing_reads_lists_and_maps() -> None:
+    body = attestation("spec", digests={SPEC: "d1", "docs/spec/INIT-SHOP-012/manifest.yaml": "d2"}, facts_head=OLD)
+    body = body.replace("upstream-heads: []", "upstream-heads:\n    - repo: acme/shop-meta\n      pull-request: 12\n"
+                                              "      head: " + "e" * 40)
+    got = pe.parse_attestation(body)
+    assert got["artifact-paths"] == [SPEC, "docs/spec/INIT-SHOP-012/manifest.yaml"]
+    assert got["digests"] == {SPEC: "d1", "docs/spec/INIT-SHOP-012/manifest.yaml": "d2"}
+    assert got["facts-head"] == OLD and got["stamp"] == {"act": "sign"}
+    assert got["upstream-heads"] == [{"repo": "acme/shop-meta", "pull-request": "12", "head": "e" * 40}]
+
+
+class _TreeGitHub(FakeGitHub):
+    """A prd pull request whose head carries the PRD; the files come from the git tree and blob API."""
+
+    def __init__(self, cfg: dict, prd: bytes) -> None:
+        super().__init__(cfg, [])
+        self.prd = prd
+
+    def req(self, method, path, body=None, params=None):
+        import base64
+        self.calls.append((method, path, body))
+        if path.endswith("/pulls/7"):
+            return {"head": {"sha": HEAD, "ref": META_WORK}, "base": {"ref": "develop"}, "user": {"login": "dev"}}
+        if path.endswith(f"/git/trees/{HEAD}"):
+            return {"tree": [{"path": PRD, "type": "blob", "sha": "b1"}, {"path": "README.md", "type": "blob", "sha": "b2"}]}
+        if path.endswith("/git/blobs/b1"):
+            return {"content": base64.b64encode(self.prd).decode()}
+        return {}
+
+    def paginate(self, path, params=None):
+        if path.endswith("/commits"):
+            return [{"sha": HEAD, "author": {"login": "dev"}, "parents": [{}]}]
+        if path.endswith("/files"):
+            return PRD_FILES
+        return []
+
+    def graphql(self, query, variables):
+        note = {"author": {"login": "pat"}, "body": signed("prd", "pat", PRD)["body"], "editor": None, "url": "u",
+                "state": "APPROVED"}
+        return {"repository": {"pullRequest": {"comments": {"nodes": []}, "reviews": {"nodes": [note]}}}}
+
+
+def test_the_evaluator_reads_the_signed_files_through_the_api_at_the_head() -> None:
+    cfg = cfg_for(name="shop-meta", role="meta")
+    gh = _TreeGitHub(cfg, PRD.encode())
+    f = gh.facts(7, cfg)
+    assert f.contents == at_head(PRD)
+    assert not [p for _, p, _ in gh.calls if "/git/blobs/b2" in p]  # only the signed files are read
+    assert verdicts(cfg, f)["policy-gate"].ok
+    tampered = _TreeGitHub(cfg, b"changed after signing").facts(7, cfg)
+    assert not verdicts(cfg, tampered)["policy-gate"].ok
+
+
+def test_a_missing_approval_names_who_approves_on_which_head() -> None:
+    files = [{"filename": "prayog-skills", "status": "modified"}]
+    v = verdicts(cfg_for(), facts("harness/PIN-7fdf7d0", "develop", files=files))["policy-gate"]
+    assert v.why.startswith(f"harness: needs an approval by a member of shop-ops on {HEAD[:7]}")
+
+
+# ── an audit finding nobody may repair (launchpad#154 L1) ──────────────────────
+
+
+def test_the_audit_next_names_a_second_human_when_every_decider_is_an_author() -> None:
+    cfg = cfg_for(name="shop-meta", role="meta")
+    files = [{"filename": "prayog-skills", "status": "added"}]
+    alone = facts("harness/PIN-7fdf7d0", "develop", files=files, opener="ops", commits=[])
+    assert pe.repair_pool(cfg, "develop", alone) == ([], ["shop-ops"])
+    got = pe.audit_next(cfg, "develop", HEAD, alone)
+    assert got.startswith("NEXT: add a second human to the shop-ops team") and "PR #7's authors (ops)" in got
+    assert "/sign-gate harness PIN-7fdf7d0 --repair" in got and "revert" not in got
+    agent_opened = facts("harness/PIN-7fdf7d0", "develop", files=files, opener=BOT, commits=[])
+    assert pe.repair_pool(cfg, "develop", agent_opened)[0] == ["ops"]
+    assert pe.audit_next(cfg, "develop", HEAD, agent_opened).startswith(
+        "NEXT: repair it with `/sign-gate harness PIN-7fdf7d0 --repair`")

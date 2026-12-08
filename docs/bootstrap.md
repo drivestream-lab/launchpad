@@ -95,6 +95,7 @@ base branch: bootstrap PR". Have a member of the housekeeping decider team
 approve its head, and a member of the release decider team too (it changes
 `.github/`): the push audit then accepts the merge. Without those approvals it
 opens a `policy-audit` issue whose NEXT names the repair.
+Re-applying on an existing programme whose bootstrap pull request the only human decider opened: nobody may sign the repair (independence), so add a second human to the decider team first; the issue's NEXT and `status` say so.
 
 **Who opens launchpad's pull requests.** With `verify_independent: true` the
 signer may not open the pull request or commit to it. So an agent identity or
@@ -114,7 +115,7 @@ approval counts:
 | Check | Passes when |
 |---|---|
 | `policy-review` | a task pull request meets its repo's `task_gate` level |
-| `policy-gate` | a gate pull request has a decider-team approval or an attestation that `autonomy` allows, and no audit finding is open |
+| `policy-gate` | a gate that signs artifacts (prd, spec, wave, integrate) has a valid attestation (`/sign-gate`): right gate and item, the current head, a decider `autonomy` allows, not an author, unedited, and digests that match the files at the head (read through the API); a gate that signs nothing (harness, closure, release) also passes on a decider-team approval; and no audit finding is open |
 | `policy-audit` | pushes to governed branches carry provenance; a finding opens an issue with its NEXT |
 
 `apply-rulesets` writes one ruleset per contract branch role (integration,
@@ -139,7 +140,9 @@ branch or without `policy.yml`, and open `policy-audit` findings. The board
 row checks its Status options against the contract's states. With a token it also lists each open pull
 request's policy statuses. Each status names who satisfied it and whether that
 identity is human or agent, for example `integrate: signed by rel (human,
-approval)`. It warns about any bot account that reviewed, attested, set
+attestation)` or `harness: signed by ops (human, approval)`; an approval on a
+signing gate reads `prd: approval without attestation; sign with /sign-gate prd
+<id>`. It warns about any bot account that reviewed, attested, set
 `task/verified` or merged in a recent pull request without being listed under
 `agents:`.
 
