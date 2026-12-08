@@ -314,20 +314,20 @@ class Facts:
     held: dict[str, str] | None = None                # the item ticket's hold: {where, by}; None: not held / not read
 
 
-# GitHub's own committer identity: it commits what a person does in the web UI (an edit, a merge), so it is
-# never a person who changed the code.
-GITHUB_COMMITTER = "web-flow"
-
-
-def authors(f: Facts) -> set[str]:
-    """The change's authors (independence.authors): the opener and every non-merge commit's author and
-    committer, by their GitHub login. Co-Authored-By trailers never count: a co-author named in a commit
-    message is not an identity that acted on the forge."""
+def authors(cfg: dict[str, Any], f: Facts) -> set[str]:
+    """The change's authors (policy.json from the contract's independence block): the opener and every commit's
+    author and committer, by their GitHub login. A merge commit counts too (merge_commits: count): its author may
+    have resolved a conflict in it, and that is code. The exception is a merge whose committer is in
+    merge_exempt_committers (web-flow: the "Update branch" button, or a pull request merged on the forge), which
+    carries no hand-written change; an exempt committer is never itself an author. Co-Authored-By trailers never
+    count: a co-author named in a commit message is not an identity that acted on the forge."""
+    exempt = set(cfg.get("merge_exempt_committers") or [])
+    count_merges = cfg.get("merge_commits", "count") == "count"
     out = {f.opener}
     for c in f.commits:
-        if len(c.get("parents") or []) >= 2:
+        if len(c.get("parents") or []) >= 2 and (not count_merges or c.get("committer") in exempt):
             continue
-        out |= {c[k] for k in ("author", "committer") if c.get(k) and c[k] != GITHUB_COMMITTER}
+        out |= {c[k] for k in ("author", "committer") if c.get(k) and c[k] not in exempt}
     return out
 
 
@@ -392,7 +392,7 @@ def named(cfg: dict[str, Any], logins: list[str], how: str = "") -> str:
 
 
 def independent(cfg: dict[str, Any], f: Facts, login: str) -> bool:
-    return not cfg.get("independent", True) or login not in authors(f)
+    return not cfg.get("independent", True) or login not in authors(cfg, f)
 
 
 def short(sha: str) -> str:
@@ -811,12 +811,13 @@ def one_of(names: list[str]) -> str:
     return f"{', '.join(names[:3])} or {len(names) - 3} more"
 
 
-REDO = "the agent redoes the change in a new PR"
+# a task has one branch name ({kind}/{id}-{task}), so the redo closes the old PR and deletes its branch first
+REDO = "the agent redoes the change in a new PR (close this one and delete its branch first)"
 
 
 def no_one_left(cfg: dict[str, Any], f: Facts, who: str, team: str) -> str:
     """The way out when every identity allowed to verify / review / sign is an author of the change."""
-    return (f"no independent {who} left (authors: {', '.join(sorted(authors(f)))}) — add a {who} to {team}, "
+    return (f"no independent {who} left (authors: {', '.join(sorted(authors(cfg, f)))}) — add a {who} to {team}, "
             f"or {REDO}")
 
 
@@ -833,7 +834,7 @@ def review_verdict(cfg: dict[str, Any], f: Facts) -> Verdict:
     needs = list(cfg.get("task_gate_needs") or [])
     wanted: list[tuple[str, list[str] | None, str]] = []  # (what is missing, who may act or None, the detail)
     passed: list[str] = []
-    who = authors(f)
+    who = authors(cfg, f)
     label = cfg["verified_label"]
     known = known_identities(cfg)
     verifiers_team = str(cfg.get("verifiers_team") or "")
@@ -948,7 +949,9 @@ def gate_verdict(cfg: dict[str, Any], f: Facts, gates: list[str], kind: str) -> 
             refused.append(agent_refused(own, a))
     attested, ignored = accepted_attestations(cfg, f, gates, kind)
     teams = sorted({r["decider_team"] for r in rules.values() if r["decider_team"]}) or ["the decider team"]
-    attesters = sorted({a for r in rules.values() for a in r["attesters"]})
+    # who may act never lists an author (independence) or an agent autonomy keeps from signing
+    attesters = sorted({a for g, r in rules.items() for a in r["attesters"]
+                        if independent(cfg, f, a) and allowed(cfg, "sign", kind, a, g)})
     label = "/".join(gates)
     item = head_item(cfg, f)
     cmd = " or ".join(dict.fromkeys(c for c in (sign_command(cfg, g, item) for g in gates if g not in plain) if c))
@@ -959,16 +962,19 @@ def gate_verdict(cfg: dict[str, Any], f: Facts, gates: list[str], kind: str) -> 
     if not signers and not attested:
         member = f"a member of {' or '.join(teams)}"
         by = member + (f" or {' / '.join(attesters)}" if attesters else "")
+        who_may = f" (who may act: {one_of(pool)})" if pool else ""
         if plain:
             how = f"needs an approval by {member} on {short(f.head_sha)}"
             if attesters:
                 how += f", or an attestation for {label} by {' / '.join(attesters)}"
+            how += who_may
         elif ignored:
             how = f"attestation ignored ({ignored[0]})" + (f"; sign again with {cmd}" if cmd else "")
         elif unattested:
             how = "approval without attestation" + (f"; sign with {cmd}" if cmd else "")
         else:
-            how = f"needs an attestation by {by} on {short(f.head_sha)}" + (f"; sign with {cmd}" if cmd else "")
+            how = (f"needs an attestation by {by} on {short(f.head_sha)}{who_may}"
+                   + (f"; sign with {cmd}" if cmd else ""))
         missing.append(how)
     if blockers(f):
         missing.append(f"needs changes requested by {', '.join(blockers(f))} resolved")
@@ -1189,7 +1195,7 @@ def audit_next(cfg: dict[str, Any], branch: str, sha: str, f: Facts | None) -> s
         if teams and not pool:
             team = " or ".join(teams)
             return (f"NEXT: add a second human to the {team} team. Every decider who may sign this repair is among "
-                    f"PR #{f.number}'s authors ({', '.join(sorted(authors(f)))}), and the signer must not be an "
+                    f"PR #{f.number}'s authors ({', '.join(sorted(authors(cfg, f)))}), and the signer must not be an "
                     f"author (independence). Declare the person under the team's members in the governance config, "
                     f"run launchpad init-client --meta --apply and apply-harness, and land the regenerated "
                     f"policy.json; then they repair it with `{repair}` and close this issue.")

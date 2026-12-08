@@ -127,8 +127,10 @@ def test_task_gate_reviewed_needs_a_fresh_independent_approval() -> None:
     coauthor = [{"author": "dev", "parents": ["x"]}, {"author": "ana", "parents": ["y"]}]
     v = verdicts(cfg, facts(TASK, FEATURE, **base, commits=coauthor, reviews=[approve("ana")]))["policy-review"]
     assert not v.ok and "non-author" in v.why  # independence covers commit authors
-    merge = [{"author": "dev", "parents": ["x"]}, {"author": "ana", "parents": ["y", "z"]}]
-    assert verdicts(cfg, facts(TASK, FEATURE, **base, commits=merge, reviews=[approve("ana")]))["policy-review"].ok
+    merge = [{"author": "dev", "parents": ["x"]}, {"author": "ana", "committer": "ana", "parents": ["y", "z"]}]
+    assert not verdicts(cfg, facts(TASK, FEATURE, **base, commits=merge, reviews=[approve("ana")]))["policy-review"].ok
+    update = [{"author": "dev", "parents": ["x"]}, {"author": "ana", "committer": "web-flow", "parents": ["y", "z"]}]
+    assert verdicts(cfg, facts(TASK, FEATURE, **base, commits=update, reviews=[approve("ana")]))["policy-review"].ok
     assert verdicts(cfg, facts(TASK, FEATURE, **base, reviews=[approve(BOT)]))["policy-review"].ok  # review: agent
     blocked = [approve("ana"), {"user": "raj", "state": "CHANGES_REQUESTED", "commit_id": HEAD}]
     assert not verdicts(cfg, facts(TASK, FEATURE, **base, reviews=blocked))["policy-review"].ok
@@ -947,9 +949,9 @@ def test_independence_counts_openers_authors_and_committers_never_co_authors() -
     trailer = "fix\n\nCo-Authored-By: rel <rel@example.com>\nCo-Authored-By: Claude <noreply@anthropic.com>"
     commits = [{"author": BOT, "committer": BOT, "message": trailer, "parents": ["x"]},
                {"author": "dev", "committer": "web-flow", "parents": ["x"]},
-               {"author": "ana", "committer": "ana", "parents": ["x", "y"]}]  # a merge commit
+               {"author": "ana", "committer": "web-flow", "parents": ["x", "y"]}]  # "Update branch"
     f = facts(TASK, FEATURE, opener=BOT, commits=commits)
-    assert pe.authors(f) == {BOT, "dev"}
+    assert pe.authors(cfg_for(), f) == {BOT, "dev"}
     assert pe.independent(cfg_for(), f, "rel") and pe.independent(cfg_for(), f, "ana")
     f.commits.append({"author": "dev", "committer": "rel", "parents": ["x"]})
     assert not pe.independent(cfg_for(), f, "rel")  # rel committed it (an amend, a rebase): an author
@@ -957,6 +959,42 @@ def test_independence_counts_openers_authors_and_committers_never_co_authors() -
     signed_by_coauthor = facts(INTEGRATE, "develop", opener=BOT, commits=commits[:1], reviews=[approve("rel")],
                                notes=[signed("integrate", "rel", CLOSEOUT)], contents=at_head(CLOSEOUT))
     assert verdicts(cfg_for(), signed_by_coauthor)["policy-gate"].ok
+
+
+def test_a_conflict_resolution_in_a_merge_commit_makes_its_author_an_author() -> None:
+    """A person who merges by hand (and resolves a conflict) wrote code: their verify and approval are refused,
+    and the description names who may still act, never an author (launchpad#170 LK-N1)."""
+    cfg = cfg_for()
+    commits = [{"author": BOT, "committer": BOT, "parents": ["x"]},
+               {"author": "quinn", "committer": "quinn", "parents": ["x", "y"]}]  # quinn resolved a conflict
+    f = facts(TASK, FEATURE, opener=BOT, commits=commits, reviews=[approve("quinn")], **_verified_by("quinn"))
+    assert pe.authors(cfg_for(), f) == {BOT, "quinn"}
+    v = verdicts(cfg, f)["policy-review"]
+    assert not v.ok and "set by an author (quinn)" in v.why and "authors: quinn, shop-bot" in v.why
+    lead = v.why.split(" — ")[0]
+    assert " by " in lead and "quinn" not in lead and BOT not in lead  # who may act: non-authors only
+    clicked = [commits[0], {"author": "quinn", "committer": "web-flow", "parents": ["x", "y"]}]
+    assert verdicts(cfg, facts(TASK, FEATURE, opener=BOT, commits=clicked, reviews=[approve("quinn")],
+                               **_verified_by("quinn")))["policy-review"].ok
+
+
+def test_the_merge_exemption_is_read_from_the_contract_not_a_constant() -> None:
+    cfg = cfg_for()
+    assert cfg["merge_commits"] == "count" and cfg["merge_exempt_committers"] == ["web-flow"]  # from the lock
+    merge = [{"author": "quinn", "committer": "merge-bot", "parents": ["x", "y"]}]
+    f = facts(TASK, FEATURE, opener=BOT, commits=merge)
+    assert pe.authors(cfg, f) == {BOT, "quinn", "merge-bot"}
+    assert pe.authors({**cfg, "merge_exempt_committers": ["merge-bot"]}, f) == {BOT}
+
+
+def test_policy_gate_never_names_an_author_as_able_to_sign() -> None:
+    """LK-N3: the agent may attest integrate (autonomy), but it opened the pull request, so it is not named."""
+    cfg = cfg_for({"autonomy": {"sign": {"integrate": {"*": "agent"}}}})
+    v = verdicts(cfg, facts(INTEGRATE, "develop", opener=BOT, commits=[{"author": BOT, "parents": ["x"]}]))
+    why = v["policy-gate"].why
+    assert not v["policy-gate"].ok and BOT not in why and "(who may act: rel)" in why
+    other = verdicts(cfg, facts(INTEGRATE, "develop"))["policy-gate"].why
+    assert f"a member of shop-rel or {BOT}" in other and f"who may act: rel or {BOT})" in other
 
 
 def test_commit_facts_read_the_api_users_not_the_message() -> None:
@@ -1303,7 +1341,7 @@ def test_when_every_verifier_is_an_author_the_description_names_the_fix() -> Non
     desc = pe.description(v.why)
     assert desc.startswith("reviewed: no independent verifier left (authors: nik, shop-bot) — add a verifier to "
                            "the verifiers team")
-    assert v.needs[0].endswith("or the agent redoes the change in a new PR")
+    assert v.needs[0].endswith("or the agent redoes the change in a new PR (close this one and delete its branch first)")
     team = _two_identities({"verifiers": "shop-qa"})
     v = verdicts(team, facts(TASK, FEATURE, opener=BOT, commits=hand_fixed))["policy-review"]
     assert "add a verifier to shop-qa, or the agent redoes the change in a new PR" in pe.description(v.why)

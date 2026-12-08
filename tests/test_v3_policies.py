@@ -495,16 +495,74 @@ def test_a_launchpad_id_is_counted_across_the_programmes_repos(tmp_path, monkeyp
                      "body": "<!-- prayog-board: HARNESS-SHOP-050 -->"}]}  # not a programme repo
             if path.endswith("/git/matching-refs/heads/harness/"):
                 return [{"ref": "refs/heads/harness/HARNESS-SHOP-004"}]
+            if path.endswith("/pulls"):
+                assert params["state"] == "all"  # closed, unmerged pull requests too
+                return [{"head": {"ref": "harness/HARNESS-SHOP-013-integrate"}}]  # an id with a suffix counts
             return [{"commit": {"message": "Merge pull request #9 from acme/harness/HARNESS-SHOP-007\n\nx"},
                      "parents": [{}, {}]},
                     {"commit": {"message": "HARNESS-SHOP-099 in a plain commit"}, "parents": [{}]}]
 
     forge = _Forge()
     assert LOCK["item_id"]["nnn_scope"] == "programme"
-    assert next_item_id(api, LOCK, _gov(), "shop-api", forge) == "HARNESS-SHOP-012"  # an intake marker took 011
+    assert LOCK["item_id"]["nnn_sources"] == ["intake-markers", "branches", "pr-heads", "merge-subjects"]
+    assert next_item_id(api, LOCK, _gov(), "shop-api", forge) == "HARNESS-SHOP-014"  # a closed PR head took 013
+    no_heads = {**LOCK, "item_id": {**LOCK["item_id"], "nnn_sources": ["intake-markers", "branches", "merge-subjects"]}}
+    assert next_item_id(api, no_heads, _gov(), "shop-api", _Forge()) == "HARNESS-SHOP-012"  # a marker took 011
     no_markers = {**LOCK, "item_id": {**LOCK["item_id"], "nnn_sources": ["branches", "merge-subjects"]}}
     assert next_item_id(api, no_markers, _gov(), "shop-api", _Forge()) == "HARNESS-SHOP-008"  # merge subjects only
     assert "/repos/acme/shop-api/commits" in forge.calls
+
+
+def test_apply_reserves_its_harness_id_before_anything_is_pushed(tmp_path, monkeypatch) -> None:
+    """launchpad#170: api's printed command is not run yet when web applies, so the id is taken at apply time
+    (a local, unpushed branch the clones beside it count), and a re-run in the same clone reuses it."""
+    import subprocess
+
+    from launchpad.v3.pr_hint import pr_command
+
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+
+    def clone(name: str) -> object:
+        path = tmp_path / name
+        path.mkdir()
+        for args in (["init", "-q", "-b", "develop"],
+                     ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "init"]):
+            subprocess.run(["git", *args], cwd=path, check=True, capture_output=True)
+        return path
+
+    api, meta = clone("shop-api"), clone("shop-meta")
+    kw = {"lock": LOCK, "gov": _gov(), "integration": "develop"}
+    first = pr_command(api, ["AGENTS.md"], repo="shop-api", reserve=True, **kw)
+    assert "git switch -C harness/HARNESS-SHOP-001 " in first  # reserved: the branch exists locally, unpushed
+    assert "git switch -C harness/HARNESS-SHOP-001 " in pr_command(api, ["AGENTS.md"], repo="shop-api",
+                                                                    reserve=True, **kw)  # a re-run reuses it
+    assert "git switch -c harness/HARNESS-SHOP-002 " in pr_command(meta, ["AGENTS.md"], repo="shop-meta", **kw)
+    subprocess.run(["git", "config", "branch.harness/HARNESS-SHOP-001.remote", "origin"], cwd=api, check=True)
+    assert "HARNESS-SHOP-002" in pr_command(api, ["AGENTS.md"], repo="shop-api", **kw)  # pushed: used, not reused
+
+
+def test_status_flags_a_feature_branch_that_runs_older_policy_files() -> None:
+    """LK-N2: pull_request_target runs the base branch's files, so a feature branch cut before a harness update
+    keeps the old evaluator; status names it and the fix."""
+    from launchpad.v3.policies import stale_feature_rows
+
+    paths = [".github/prayog/policy.json", ".github/prayog/policy_eval.py", ".github/workflows/policy.yml"]
+
+    class _Forge:
+        def rest(self, method, path, params=None, **kw):
+            if path.endswith("/git/matching-refs/heads/feature/"):
+                return [{"ref": "refs/heads/feature/INIT-SHOP-012"}, {"ref": "refs/heads/feature/INIT-SHOP-013"}]
+            ref, folder = params["ref"], path.split("/contents/", 1)[1]
+            new = {".github/prayog": {"policy.json": "j2", "policy_eval.py": "e2"}, ".github/workflows": {"policy.yml": "w"}}
+            old = {".github/prayog": {"policy.json": "j2", "policy_eval.py": "e1"}, ".github/workflows": {"policy.yml": "w"}}
+            got = old if ref == "feature/INIT-SHOP-012" else new
+            return [{"path": f"{folder}/{n}", "sha": sha} for n, sha in got[folder].items()]
+
+    rows = stale_feature_rows(_Forge(), "acme", "shop-api", "develop", "feature/{id}", paths)
+    assert len(rows) == 1 and rows[0].startswith("feature/INIT-SHOP-012 runs older policy files than develop "
+                                                 "(.github/prayog/policy_eval.py)")
+    assert "merge origin/develop into the next task branch" in rows[0]
 
 
 def test_status_lists_what_is_held_and_who_added_hold() -> None:

@@ -1808,6 +1808,10 @@
       "commit-authors",
       "commit-committers"
     ],
+    "merge_commits": "count",
+    "merge_exempt_committers": [
+      "web-flow"
+    ],
     "not_authors": [
       "co-authors"
     ],
@@ -2136,6 +2140,7 @@
     "nnn_sources": [
       "intake-markers",
       "branches",
+      "pr-heads",
       "merge-subjects"
     ],
     "formats": {

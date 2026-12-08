@@ -97,17 +97,22 @@ def dirty_paths(repo_path: Path) -> list[str]:
 
 def programme_names(lock: dict[str, Any], gov: Any, repo_path: Path, kind: str, client: Any = None) -> str:
     """What a `{nnn}` is counted over, one per line, from the contract's item_id.nnn_sources over the repos of
-    item_id.nnn_scope (programme: every governed repo; else this clone only, read by next_item_id itself):
+    item_id.nnn_scope (programme: every governed repo; else this clone only, read by next_item_id itself), in the
+    contract's order:
+      intake-markers  the item keys in the board markers of the programme's issues (board.marker, on GitHub)
       branches        each repo's branch names (a clone beside this one: local and remote; on GitHub: `{kind}/`)
+      pr-heads        each repo's pull request head branches in any state, closed and unmerged included (GitHub)
       merge-subjects  each repo's merge commit subjects (a clone beside this one; on GitHub: the integration
                       branch's)
-      intake-markers  the item keys in the board markers of the programme's issues (board.marker, on GitHub)
-    GitHub is read only with a token. A repo or search that cannot be read adds nothing."""
+    An id followed by a suffix counts too (`{kind}/{id}-TSK-W1-01`, `{kind}/{id}-integrate`). GitHub is read
+    only with a token. A repo or search that cannot be read adds nothing."""
     from launchpad.v3.policies import branch_names
     ids = lock.get("item_id") or {}
     if ids.get("nnn_scope", "programme") != "programme":
         return ""
-    sources = set(ids.get("nnn_sources") or ["branches", "merge-subjects"])
+    known_sources = ("intake-markers", "branches", "pr-heads", "merge-subjects")
+    order = [x for x in ids.get("nnn_sources") or ["branches", "merge-subjects"] if x in known_sources]
+    sources = set(order)
     integration = branch_names(lock, gov.policy).get("integration", "develop")
     here = Path(repo_path).resolve()
     out: list[str] = []
@@ -126,31 +131,41 @@ def programme_names(lock: dict[str, Any], gov: Any, repo_path: Path, kind: str, 
         with GitHubClient(dry_run=False) as own:
             return programme_names(lock, gov, repo_path, kind, own)
     from launchpad.github_client import GitHubError
-    for name in gov.repos:
-        try:
-            if "branches" in sources:
-                refs = client.rest("GET", f"/repos/{gov.org}/{name}/git/matching-refs/heads/{kind}/") or []
-                out += [str(r.get("ref") or "").removeprefix("refs/heads/") for r in refs]
-            if "merge-subjects" in sources:
-                commits = client.rest("GET", f"/repos/{gov.org}/{name}/commits",
-                                      params={"sha": integration, "per_page": 100}) or []
-                out += [str((c.get("commit") or {}).get("message") or "").split("\n", 1)[0] for c in commits
-                        if len(c.get("parents") or []) >= 2]
-        except GitHubError:
-            continue
-    marker = str((lock.get("board") or {}).get("marker") or "")
-    if "intake-markers" in sources and "{key}" in marker:
+
+    def intake_markers() -> list[str]:
+        marker = str((lock.get("board") or {}).get("marker") or "")
+        if "{key}" not in marker:
+            return []
         head, tail = marker.split("{key}", 1)
         phrase = head.removeprefix("<!--").strip()
         key = re.compile(re.escape(head) + r"(\S+?)" + re.escape(tail))
-        try:
-            got = client.rest("GET", "/search/issues",
-                              params={"q": f'"{phrase}" in:body org:{gov.org}', "per_page": 100}) or {}
-        except GitHubError:
-            got = {}
-        for hit in got.get("items") or []:
-            if str(hit.get("repository_url") or "").rsplit("/", 1)[-1] in gov.repos:
-                out += key.findall(str(hit.get("body") or ""))
+        got = client.rest("GET", "/search/issues",
+                          params={"q": f'"{phrase}" in:body org:{gov.org}', "per_page": 100}) or {}
+        return [k for hit in got.get("items") or []
+                if str(hit.get("repository_url") or "").rsplit("/", 1)[-1] in gov.repos
+                for k in key.findall(str(hit.get("body") or ""))]
+
+    def branches(name: str) -> list[str]:
+        refs = client.rest("GET", f"/repos/{gov.org}/{name}/git/matching-refs/heads/{kind}/") or []
+        return [str(r.get("ref") or "").removeprefix("refs/heads/") for r in refs]
+
+    def pr_heads(name: str) -> list[str]:  # every pull request's head branch, closed and unmerged included
+        prs = client.rest("GET", f"/repos/{gov.org}/{name}/pulls", params={"state": "all", "per_page": 100}) or []
+        return [str((p.get("head") or {}).get("ref") or "") for p in prs]
+
+    def merge_subjects(name: str) -> list[str]:
+        commits = client.rest("GET", f"/repos/{gov.org}/{name}/commits",
+                              params={"sha": integration, "per_page": 100}) or []
+        return [str((c.get("commit") or {}).get("message") or "").split("\n", 1)[0] for c in commits
+                if len(c.get("parents") or []) >= 2]
+
+    per_repo = {"branches": branches, "pr-heads": pr_heads, "merge-subjects": merge_subjects}
+    for source in order:  # the contract's order: intake-markers, branches, pr-heads, merge-subjects
+        for name in ([None] if source == "intake-markers" else list(gov.repos)):
+            try:
+                out += intake_markers() if name is None else per_repo[source](name)
+            except GitHubError:
+                continue
     return "\n".join(out)
 
 
@@ -178,11 +193,45 @@ def next_item_id(repo_path: Path, lock: dict[str, Any], gov: Any, repo: str, cli
                           number=number)
 
 
+def _ok(repo_path: Path, *args: str) -> bool:
+    return subprocess.run(["git", *args], cwd=repo_path, capture_output=True, text=True).returncode == 0
+
+
+RESERVED = "launchpad-reserved"  # git config branch.<name>.launchpad-reserved: a branch pr_command reserved
+
+
+def reserved_branch(repo_path: Path, lock: dict[str, Any]) -> str:
+    """A work branch pr_command reserved in this clone for the next change and nobody has used yet: marked
+    reserved, never pushed (no upstream, no origin/<branch>) and without commits of its own (an ancestor of
+    HEAD). '' when there is none."""
+    prefix = str(lock["branches"]["work"]).replace("{kind}", launchpad_kind(lock)).split("{id}", 1)[0]
+    for name in _git(repo_path, "for-each-ref", "--format=%(refname:short)", f"refs/heads/{prefix}").split():
+        if (_git(repo_path, "config", f"branch.{name}.{RESERVED}").strip() == "true"
+                and not _git(repo_path, "config", f"branch.{name}.remote").strip()
+                and not _ok(repo_path, "rev-parse", "--verify", "-q", f"refs/remotes/origin/{name}")
+                and _ok(repo_path, "merge-base", "--is-ancestor", name, "HEAD")):
+            return name
+    return ""
+
+
 def pr_command(repo_path: Path, paths: list[str], *, lock: dict[str, Any], gov: Any, repo: str, integration: str,
-               message: str = "harness: sync launchpad changes") -> str:
-    """A pasteable command: work branch → add the paths → commit → push → PR into the integration branch."""
-    branch = work_branch(lock, launchpad_kind(lock), next_item_id(repo_path, lock, gov, repo))
+               message: str = "harness: sync launchpad changes", reserve: bool = False) -> str:
+    """A pasteable command: work branch → add the paths → commit → push → PR into the integration branch.
+
+    With reserve (a command that wrote the changes: apply-harness, apply-forge-templates --apply), the work
+    branch is created locally at HEAD before the command is printed, so the id is taken at once: another
+    repo's apply-harness counts it (programme_names reads the clones beside this one) even before anyone runs
+    the printed command and pushes. A reserved branch that is still unpushed and has no commits of its own
+    is reused (`git switch -C` restarts it from HEAD), so a re-run never takes a second id."""
+    branch = reserved_branch(repo_path, lock)
+    if not branch:
+        branch = work_branch(lock, launchpad_kind(lock), next_item_id(repo_path, lock, gov, repo))
+        if reserve and _ok(repo_path, "branch", branch, "HEAD"):
+            _ok(repo_path, "config", f"branch.{branch}.{RESERVED}", "true")
+    # -C: the reserved branch has nothing of its own, so it starts again from HEAD with the changes
+    exists = _ok(repo_path, "rev-parse", "--verify", "-q", f"refs/heads/{branch}")
+    switch = "git switch -C" if exists else "git switch -c"
     shown = " ".join(paths)
     from launchpad.ui import shorten_path
-    return (f'cd {shorten_path(repo_path)} && git switch -c {branch} && git add {shown} && git commit -m "{message}" '
+    return (f'cd {shorten_path(repo_path)} && {switch} {branch} && git add {shown} && git commit -m "{message}" '
             f"&& git push -u origin {branch} && gh pr create --base {integration} --fill")

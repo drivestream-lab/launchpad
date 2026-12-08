@@ -124,6 +124,10 @@ While the pull request or its item ticket carries the `hold` label, `policy-revi
 
 Each status description leads with what is missing and who may still act (not an author, allowed by `autonomy`), then the detail, cut to GitHub's 140 characters at a word boundary; the run summary (the status's link) has the full text. When every identity who may verify, review or sign is an author of the change, the description names the way out instead: add a verifier to the team, or the agent redoes the change in a new PR. `status` warns when only one identity may verify task pull requests.
 
+To redo a task in a new PR: a task has one branch name (`{kind}/{id}-{task}`, no suffix), so close the old PR and delete its branch first; the agent then re-creates the branch from `feature/{id}` with only its own commits and opens the new PR.
+
+Independence counts a merge commit's author too (a hand-resolved conflict is code); only a merge GitHub commits (committer `web-flow`, e.g. the "Update branch" button) is not counted. pull_request_target runs the base branch's policy files, so `status` flags an open feature branch whose policy files are older than the integration branch's.
+
 Statuses and check runs belong to a commit, not a pull request: two pull requests with the same head show the same results, so `policy-branch-name` and `policy-merge-source` name the pull request and head branch they were computed for (`#24 feature/<id>: …`, the refusal as the check's annotation, cut to 140 characters; the job summary has it in full).
 
 `policy.yml` runs the evaluator from the default branch and reads `policy.json` from that same checkout, never from the pull request's base, so a feature branch cut before a harness bump still gets the new evaluator with its own configuration. `policy.json` carries a `schema_version`; if it is older or unknown, or the evaluator fails, `policy-gate` (and `policy-audit` on a push) fails with the fix: re-run `apply-harness --apply` and land its pull request.
