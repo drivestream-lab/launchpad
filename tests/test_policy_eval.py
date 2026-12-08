@@ -384,7 +384,7 @@ class FakeGitHub(pe.GitHub):
         super().__init__("t", "acme/shop-api")
         self.cfg, self.labels, self.calls = cfg, labels, []
 
-    def config(self, ref: str) -> dict:
+    def trusted_config(self) -> dict:
         return self.cfg
 
     def req(self, method, path, body=None, params=None):
@@ -553,18 +553,9 @@ def test_the_repair_hint_names_the_gate_and_item() -> None:
     assert pe.repair_hint(cfg, "develop", None) == "/sign-gate {gate} {id} --repair"
 
 
-class _NoConfig(FakeGitHub):
-    def config(self, ref: str) -> dict:
-        import urllib.error
-        if ref == "develop":
-            return self.cfg
-        raise urllib.error.HTTPError("u", 404, "Not Found", {}, None)
-
-
-def test_a_base_without_policy_files_reads_the_default_branch_or_passes_the_bootstrap_pr(capsys) -> None:
-    gh = _NoConfig(cfg_for(), [])
-    assert gh.config_for("main", "develop") == gh.cfg
-    assert gh.config_for("main", "") is None
+def test_without_policy_json_next_to_the_evaluator_the_bootstrap_pr_passes(tmp_path, capsys) -> None:
+    gh = pe.GitHub("t", "acme/shop-api", policy_path=str(tmp_path / "policy.json"))
+    assert gh.trusted_config() is None
     event = {"pull_request": {"head": {"ref": "harness/HARNESS-SHOP-001"}, "base": {"ref": "main"}}, "repository": {}}
     assert pe.run_branch_check("branch-name", gh, event) == 0
     assert pe.BOOTSTRAP in capsys.readouterr().out
@@ -583,6 +574,9 @@ class _AuditGitHub(pe.GitHub):
     def __init__(self, cfg: dict, reviews: list[dict]) -> None:
         super().__init__("t", "acme/shop-meta")
         self.cfg, self.reviews, self.calls = cfg, reviews, []
+
+    def trusted_config(self) -> dict:
+        return self.cfg
 
     def config(self, ref: str) -> dict:
         import urllib.error
@@ -864,7 +858,7 @@ class _BranchGitHub(pe.GitHub):
         super().__init__("t", "acme/shop-api")
         self.cfg, self.compare, self.calls = cfg, compare, []
 
-    def config(self, ref: str) -> dict:
+    def trusted_config(self) -> dict:
         return self.cfg
 
     def req(self, method, path, body=None, params=None):
@@ -1025,3 +1019,106 @@ def test_a_programmes_own_format_is_the_one_checked() -> None:
 def test_without_formats_in_policy_json_only_the_outer_rule_applies() -> None:
     cfg = {k: v for k, v in cfg_for().items() if k != "item_ids"}
     assert pe.branch_name_verdict("initiative/anything-goes", "develop", cfg)[0]
+
+
+# ── launchpad#164: version skew, failure statuses, branch-check descriptions ─
+
+
+def _write(tmp_path, cfg) -> str:
+    import json
+    path = tmp_path / "policy.json"
+    path.write_text(json.dumps(cfg), encoding="utf-8")
+    return str(path)
+
+
+class _LocalConfigGitHub(FakeGitHub):
+    """FakeGitHub that reads policy.json from a file, the way the runner does (no trusted_config override)."""
+
+    def __init__(self, path: str, labels: list[str] | None = None) -> None:
+        super().__init__({}, labels or [])
+        self.policy_path = path
+
+    trusted_config = pe.GitHub.trusted_config
+
+
+def test_policy_json_carries_the_schema_version_the_evaluator_reads() -> None:
+    cfg = cfg_for()
+    assert cfg["schema_version"] == pe.SCHEMA_VERSION
+    assert pe.check_config(cfg) is cfg
+
+
+def test_an_old_format_policy_json_posts_a_failure_naming_the_fix(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "s.md"))
+    old = {k: v for k, v in cfg_for().items() if k != "schema_version"}
+    del old["branches"]["match_order"]  # the shape before the harness bump (KeyError 'match_order' in the walk)
+    gh = _LocalConfigGitHub(_write(tmp_path, old))
+    assert pe.run_evaluate(gh, "pull_request_target", {"action": "opened", "pull_request": {"number": 7}}, "run") == 1
+    posted = [b for m, p, b in gh.calls if m == "POST" and p.endswith(f"/statuses/{HEAD}")]
+    assert [b["context"] for b in posted] == ["policy-gate"]
+    assert posted[0]["state"] == "failure" and len(posted[0]["description"]) <= pe.STATUS_MAX
+    assert "older schema" in posted[0]["description"] and "apply-harness" in posted[0]["description"]
+    assert "NEXT: " + pe.HARNESS_FIX in (tmp_path / "s.md").read_text(encoding="utf-8")
+
+
+def test_an_unknown_schema_version_is_refused_too(tmp_path) -> None:
+    with pytest.raises(pe.ConfigError, match="unknown schema .*apply-harness"):
+        pe.check_config({**cfg_for(), "schema_version": pe.SCHEMA_VERSION + 1})
+    bad = tmp_path / "policy.json"
+    bad.write_text("{not json", encoding="utf-8")
+    with pytest.raises(pe.ConfigError, match="unreadable"):
+        pe.load_config(str(bad))
+
+
+def test_an_evaluator_exception_still_posts_every_required_status(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "s.md"))
+
+    def boom(*_a, **_k):
+        raise RuntimeError("compare API down")
+
+    monkeypatch.setattr(pe, "evaluate", boom)
+    gh = FakeGitHub(cfg_for(), [])
+    assert pe.run_evaluate(gh, "pull_request_target", {"action": "opened", "pull_request": {"number": 7}}, "run") == 1
+    posted = {b["context"]: b for m, p, b in gh.calls if m == "POST" and "/statuses/" in p}
+    assert set(posted) == set(cfg_for()["role_checks"]["feature"]) & {"policy-review", "policy-gate"}
+    why = posted["policy-gate"]["description"]
+    assert posted["policy-gate"]["state"] == "failure"
+    assert why.startswith("policy evaluator failed — re-run launchpad apply-harness") and len(why) <= pe.STATUS_MAX
+
+
+def test_the_audit_posts_a_failure_on_an_old_policy_json(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "s.md"))
+    gh = _LocalConfigGitHub(_write(tmp_path, {"generated_by": "launchpad"}))
+    assert pe.run_audit(gh, {"ref": "refs/heads/develop", "after": HEAD}, "ops", "run") == 1
+    posted = [b for m, p, b in gh.calls if m == "POST" and "/statuses/" in p]
+    assert [(b["context"], b["state"]) for b in posted] == [("policy-audit", "failure")]
+    assert "apply-harness" in posted[0]["description"]
+
+
+def test_a_branch_check_on_an_old_policy_json_refuses_with_the_fix(tmp_path, capsys) -> None:
+    gh = _LocalConfigGitHub(_write(tmp_path, {"generated_by": "launchpad"}))
+    event = {"pull_request": {"number": 7, "head": {"ref": INTEGRATE, "sha": HEAD}, "base": {"ref": "develop"}}}
+    assert pe.run_branch_check("merge-source", gh, event) == 1
+    out = capsys.readouterr().out
+    assert "::error title=policy-merge-source::" in out and "apply-harness" in out
+
+
+def test_a_branch_check_refusal_is_the_checks_description_and_names_the_pr(monkeypatch, tmp_path, capsys) -> None:
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(tmp_path / "s.md"))
+    event = {"pull_request": {"number": 24, "head": {"ref": FEATURE, "sha": HEAD}, "base": {"ref": "develop"}}}
+    gh = _BranchGitHub(cfg_for(), "ahead")
+    assert pe.run_branch_check("merge-source", gh, event) == 1
+    out = capsys.readouterr().out
+    line = next(ln for ln in out.splitlines() if ln.startswith("::error title=policy-merge-source::"))
+    desc = line.split("::", 2)[2]
+    assert desc.startswith(f"#24 {FEATURE}: ") and "open the pull request from an accepted branch"[:20] in desc
+    assert len(desc) <= pe.STATUS_MAX
+    assert f"REFUSED: #24 {FEATURE}: " in out
+    assert "policy-merge-source: failure" in (tmp_path / "s.md").read_text(encoding="utf-8")
+    assert pe.run_branch_check("branch-name", gh, event) == 1
+    assert f"::error title=policy-branch-name::#24 {FEATURE} is not a branch develop accepts" in capsys.readouterr().out
+
+
+def test_a_branch_check_pass_names_the_pr_too(capsys) -> None:
+    event = {"pull_request": {"number": 25, "head": {"ref": INTEGRATE, "sha": HEAD}, "base": {"ref": "develop"}}}
+    assert pe.run_branch_check("merge-source", _BranchGitHub(cfg_for(), "ahead"), event) == 0
+    assert f"::notice title=policy-merge-source::#25 {INTEGRATE} → develop" in capsys.readouterr().out

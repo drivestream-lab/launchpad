@@ -1,0 +1,9 @@
+# launchpad harness — build output (apply-harness)
+# Build output and local environments never belong in a pull request; status does not flag them.
+node_modules/
+.next/
+next-env.d.ts
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/

@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 from launchpad.commands.apply_harness import (
+    _BUILD_GITIGNORE_MARKER,
     _HARNESS_GITIGNORE_MARKER,
-    _harness_gitignore_block,
+    _resolve_kit_template,
     _seed_gitignore_harness,
 )
+
+
+def _harness_gitignore_block() -> str:
+    return _resolve_kit_template("gitignore.harness").read_text(encoding="utf-8").rstrip() + "\n"
 
 
 def test_harness_gitignore_block_has_marker() -> None:
@@ -34,8 +39,17 @@ def test_seed_gitignore_appends_to_existing(tmp_path) -> None:
 
 
 def test_seed_gitignore_idempotent_with_marker(tmp_path) -> None:
+    _seed_gitignore_harness(tmp_path, apply=True)
+    seeded = (tmp_path / ".gitignore").read_text(encoding="utf-8")
+    _seed_gitignore_harness(tmp_path, apply=True)
+    assert (tmp_path / ".gitignore").read_text(encoding="utf-8") == seeded
+
+
+def test_a_clone_with_the_skill_block_gets_the_build_output_block(tmp_path) -> None:
+    """launchpad#164 LC3: a clone seeded before the build-output block gets it on the next apply-harness."""
     block = _harness_gitignore_block()
-    assert block is not None
     (tmp_path / ".gitignore").write_text(block, encoding="utf-8")
     _seed_gitignore_harness(tmp_path, apply=True)
-    assert (tmp_path / ".gitignore").read_text(encoding="utf-8") == block
+    text = (tmp_path / ".gitignore").read_text(encoding="utf-8")
+    assert text.startswith(block) and text.count(_HARNESS_GITIGNORE_MARKER) == 1
+    assert _BUILD_GITIGNORE_MARKER in text and "node_modules/" in text and ".next/" in text

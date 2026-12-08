@@ -417,11 +417,8 @@ def _seed_claude_md(repo_path: Path, *, apply: bool) -> None:
 
 
 _HARNESS_GITIGNORE_MARKER = "# launchpad harness — skill symlinks (apply-harness)"
-def _harness_gitignore_block() -> str | None:
-    tpl_path = _resolve_kit_template("gitignore.harness")
-    if tpl_path is None:
-        return None
-    return tpl_path.read_text(encoding="utf-8").rstrip() + "\n"
+_BUILD_GITIGNORE_MARKER = "# launchpad harness — build output (apply-harness)"
+_GITIGNORE_BLOCKS = (("gitignore.harness", _HARNESS_GITIGNORE_MARKER), ("gitignore.build", _BUILD_GITIGNORE_MARKER))
 
 
 _DELIVERY_WORKFLOW_TEMPLATES: tuple[str, ...] = (
@@ -510,10 +507,13 @@ def _seed_delivery_workflows(
     *,
     delivery_contract: str,
     profile_name: str,
+    repo_role: str = "",
     apply: bool,
 ) -> None:
-    """Seed SDD delivery GitHub workflows into app repos (skip meta-pm)."""
-    if profile_name == PM_HARNESS_PROFILE or not delivery_contract:
+    """Seed SDD delivery GitHub workflows into code repos (never meta: governance required_checks requires the
+    seeded `ci` only where it is seeded, seeds_ci)."""
+    from launchpad.schema.governance import seeds_ci
+    if profile_name == PM_HARNESS_PROFILE or not delivery_contract or not seeds_ci(repo_role):
         return
 
     for kit_rel in _DELIVERY_WORKFLOW_TEMPLATES:
@@ -648,30 +648,26 @@ def _github_team_checker(org: str, repo: str, delivery_roles: dict | None = None
 
 
 def _seed_gitignore_harness(repo_path: Path, *, apply: bool) -> None:
-    block = _harness_gitignore_block()
-    if block is None:
-        print("  WARN: gitignore.harness template not found in kit templates/ — skipping")
-        return
-
+    """Append each managed .gitignore block (skill links, build output) once, by its marker line."""
     dest = repo_path / ".gitignore"
-
-    if not apply:
-        if dest.is_file() and _HARNESS_GITIGNORE_MARKER in dest.read_text(encoding="utf-8"):
-            print("    [dry-run] .gitignore  (harness block present)")
+    for template, marker in _GITIGNORE_BLOCKS:
+        tpl_path = _resolve_kit_template(template)
+        if tpl_path is None:
+            print(f"  WARN: {template} template not found in kit templates/ — skipping")
+            continue
+        block = tpl_path.read_text(encoding="utf-8").rstrip() + "\n"
+        text = dest.read_text(encoding="utf-8") if dest.is_file() else ""
+        if not apply:
+            print(f"    [dry-run] .gitignore  {'(' + template + ' block present)' if marker in text else '← ' + template}")
+            continue
+        if marker in text:
+            continue
+        if text:
+            dest.write_text(text + ("" if text.endswith("\n") else "\n") + "\n" + block, encoding="utf-8")
+            print(f"  ✔  .gitignore  ← appended {template} block")
         else:
-            print("    [dry-run] .gitignore  ← gitignore.harness")
-        return
-
-    if dest.is_file():
-        text = dest.read_text(encoding="utf-8")
-        if _HARNESS_GITIGNORE_MARKER in text:
-            return
-        prefix = "" if text.endswith("\n") else "\n"
-        dest.write_text(text + prefix + "\n" + block, encoding="utf-8")
-        print("  ✔  .gitignore  ← appended harness block")
-    else:
-        dest.write_text(block, encoding="utf-8")
-        print("  ✔  .gitignore  ← gitignore.harness")
+            dest.write_text(block, encoding="utf-8")
+            print(f"  ✔  .gitignore  ← {template}")
 
 
 def _preview_or_resolve_skills(
@@ -870,6 +866,7 @@ def _apply_harness_to_repo(
             repo_path,
             delivery_contract=delivery_contract,
             profile_name=profile_name,
+            repo_role=repo_role,
             apply=False,
         )
         v3_labels: list[dict[str, str]] = []
@@ -1019,6 +1016,7 @@ def _apply_harness_to_repo(
         repo_path,
         delivery_contract=delivery_contract,
         profile_name=profile_name,
+        repo_role=repo_role,
         apply=True,
     )
     v3_labels: list[dict[str, str]] = []

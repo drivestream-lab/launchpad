@@ -96,6 +96,13 @@ def contract_default(lock: dict[str, Any], key: str) -> Any:
 SEEDED_CI = Path(__file__).resolve().parent.parent / "templates" / "github" / "workflows" / "ci.yml"
 
 
+def seeds_ci(repo_role: str) -> bool:
+    """Whether apply-harness seeds the CI workflow into a repo of this role: every code repo, never meta (the
+    meta-pm profile), the same split as a gate whose repo_role is `service`."""
+    from launchpad.v3.governance_check import gate_applies
+    return gate_applies("service", repo_role)
+
+
 def seeded_ci_checks(lock: dict[str, Any], workflow: Path = SEEDED_CI) -> dict[str, list[str]]:
     """The checks the seeded CI workflow posts, per branch role it runs on: each job's name (the check
     context), on every role whose contract default branch its `pull_request.branches` filter covers
@@ -793,12 +800,16 @@ class GovernanceSchema:
 
     def required_checks(self, repo: str) -> dict[str, list[str]]:
         """The programme's own required check names per branch role, for one repo: the repo's
-        required_checks when it sets them (`{}` requires none), else the contract default plus the jobs of
-        the CI workflow launchpad seeds (its `ci` job) on every branch role whose pull requests it runs on."""
+        required_checks when it sets them (`{}` requires none), else the contract default plus, in a repo that
+        gets the seeded CI workflow, its jobs (the `ci` job) on every branch role whose pull requests it runs
+        on. A meta repo gets no seeded CI workflow (apply-harness seeds it into code repos only), so nothing
+        there posts `ci` and it is not required."""
         entry = self.repos.get(repo)
         if entry is not None and "required_checks" in entry.settings:
             return dict(entry.settings["required_checks"] or {})
         out = {r: list(c) for r, c in (contract_default(self._lock, "required_checks") or {}).items()}
+        if not seeds_ci(entry.role if entry else ""):
+            return out
         for role, checks in seeded_ci_checks(self._lock).items():
             out[role] = list(dict.fromkeys([*out.get(role, []), *checks]))
         return out
