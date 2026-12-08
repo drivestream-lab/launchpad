@@ -828,8 +828,8 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
     from launchpad.v3.contract import load_lock
     from launchpad.v3.policies import (actions_event_policies, audit_finding_rows, branch_names, decider_drift, default_branch_problems,
                                        drift, event_policy_problems, generated_files, list_event_policies,
-                                       open_audit_findings, open_pr_policy_rows, policy_config, pr_needs,
-                                       team_members, unlisted_bots)
+                                       held_rows, independence_warning, open_audit_findings, open_pr_policy_rows,
+                                       policy_config, pr_needs, team_members, unlisted_bots)
     from launchpad.v3.reviewers import ReviewersError, render_reviewers
     from launchpad.v3.ruleset import RULESET_NAME, BypassError, github_rulesets, resolve_bypass, ruleset_drift
 
@@ -857,6 +857,9 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
     harness = f"{lp}apply-harness {flag} --apply"
     config = policy_config(lock, gov, repo, repo_role=role, delivery_roles=roles, reviewers_text=reviewers_text,
                            members=team_members(gov, client))
+    lonely = independence_warning(config, flag)
+    if lonely:
+        print(f"  [!] {lonely}")
     files = generated_files(lock, gov, config)
     stale = drift(repo_path, files)
     if stale:
@@ -921,6 +924,8 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
         try:
             for row in open_pr_policy_rows(client, org, repo, list(lock["generated_workflows"]["policy"]["posts"])):
                 print(f"  [→] {row}")
+            for row in held_rows(client, org, repo, config["hold_label"]):
+                print(f"  [‖] {row}")
             gov_file = f"governance-{org}.yaml"
             for login, acts in unlisted_bots(client, org, repo, list(gov.agent_logins),
                                              lock["policy_json"]["shape"]["verified_label"]).items():

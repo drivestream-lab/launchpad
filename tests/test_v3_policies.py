@@ -451,3 +451,72 @@ def test_a_launchpad_change_takes_the_next_free_id_of_its_kind(tmp_path) -> None
     assert next_item_id(tmp_path, LOCK, _gov(), "shop-api") == "HARNESS-SHOP-006"
     own = _gov({"item_ids": {"harness": "HAR-{repo}-{issue}"}})
     assert next_item_id(tmp_path, LOCK, own, "shop-api") == "HAR-API-1"  # no intake issue: numbered like {nnn}
+
+
+def test_a_launchpad_id_is_counted_across_the_programmes_repos(tmp_path, monkeypatch) -> None:
+    """launchpad#167: {nnn} is programme-wide, so meta and api never both take HARNESS-SHOP-001."""
+    import subprocess
+
+    from launchpad.github_client import GitHubError
+    from launchpad.v3.pr_hint import next_item_id
+
+    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+
+    def clone(name: str, *branches: str) -> object:
+        path = tmp_path / name
+        path.mkdir()
+        for args in (["init", "-q", "-b", "develop"],
+                     ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "init"],
+                     *[["branch", b] for b in branches]):
+            subprocess.run(["git", *args], cwd=path, check=True, capture_output=True)
+        return path
+
+    api = clone("shop-api")
+    clone("shop-meta", "harness/HARNESS-SHOP-002")  # the meta clone beside it took 002
+    assert next_item_id(api, LOCK, _gov(), "shop-api") == "HARNESS-SHOP-003"
+
+    class _Forge:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def rest(self, method, path, params=None, **kw):
+            self.calls.append(path)
+            if path.startswith("/repos/acme/shop-meta/"):
+                raise GitHubError("GET failed", 404, "")  # unreadable: adds nothing
+            if path.endswith("/git/matching-refs/heads/harness/"):
+                return [{"ref": "refs/heads/harness/HARNESS-SHOP-004"}]
+            return [{"commit": {"message": "Merge pull request #9 from acme/harness/HARNESS-SHOP-007\n\nx"},
+                     "parents": [{}, {}]},
+                    {"commit": {"message": "HARNESS-SHOP-099 in a plain commit"}, "parents": [{}]}]
+
+    forge = _Forge()
+    assert next_item_id(api, LOCK, _gov(), "shop-api", forge) == "HARNESS-SHOP-008"  # merge subjects only
+    assert "/repos/acme/shop-api/commits" in forge.calls
+
+
+def test_status_lists_what_is_held_and_who_added_hold() -> None:
+    from launchpad.v3.policies import held_rows
+
+    class _Client:
+        def rest(self, method, path, params=None, **kw):
+            if path.endswith("/issues"):
+                assert params["labels"] == "hold" and params["state"] == "open"
+                return [{"number": 11, "title": "INIT-SHOP-012: Search suggestions"},
+                        {"number": 45, "title": "TSK-W1-02", "pull_request": {}}]
+            return [{"event": "labeled", "label": {"name": "hold"}, "actor": {"login": "pat"}}]
+
+    rows = held_rows(_Client(), "acme", "shop-meta", _config(_gov())["hold_label"])
+    assert rows[0].startswith("held: #11 INIT-SHOP-012: Search suggestions (item; hold added by pat) — ")
+    assert "removes the hold label" in rows[0] and "(pull request;" in rows[1]
+    assert held_rows(_Client(), "acme", "shop-meta", "") == []
+
+
+def test_status_warns_when_one_identity_is_the_only_verifier() -> None:
+    from launchpad.v3.policies import independence_warning
+    cfg = _config(_gov({"verifiers": "shop-qa"}, repo={"task_gate": "verified"}))
+    got = independence_warning(cfg, "--repo shop-api")
+    assert got.startswith("only quinn may verify task pull requests") and "add a verifier to shop-qa" in got
+    assert "launchpad apply-harness --repo shop-api --apply" in got and "new PR" in got
+    assert independence_warning(_config(_gov(repo={"task_gate": "verified"})), "--repo shop-api") == ""  # many people
+    assert independence_warning(_config(_gov({"verifiers": "shop-qa"}, repo={"task_gate": "open"})), "--repo x") == ""

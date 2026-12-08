@@ -612,11 +612,11 @@ def test_the_audit_accepts_the_bootstrap_merge_a_decider_approved(tmp_path, monk
     signed = [{"user": {"login": u}, "state": "APPROVED", "commit_id": OLD} for u in ("ops", "rel")]
     gh = _AuditGitHub(cfg, signed)
     pe.run_audit(gh, {"ref": "refs/heads/develop", "after": HEAD}, "ops", "run")
-    assert not [c for c in gh.calls if c[1].endswith("/issues")]
+    assert not [c for c in gh.calls if c[0] == "POST" and c[1].endswith("/issues")]
     assert [b for m, p, b in gh.calls if "/statuses/" in p][0]["state"] == "success"
     gh = _AuditGitHub(cfg, [])
     pe.run_audit(gh, {"ref": "refs/heads/develop", "after": HEAD}, "ops", "run")
-    issue = [b for m, p, b in gh.calls if p.endswith("/issues")][0]
+    issue = [b for m, p, b in gh.calls if m == "POST" and p.endswith("/issues")][0]
     assert "/sign-gate harness HARNESS-SHOP-001 --repair" in issue["body"] and "{gate}" not in issue["body"]
 
 
@@ -1006,8 +1006,10 @@ def test_branch_name_checks_the_id_against_its_kinds_format(head, base, ok) -> N
 
 def test_the_refusal_names_the_format_and_a_renamed_branch() -> None:
     ok, why = pe.branch_name_verdict("bug/BUG-API-031-TSK-W1-01", "develop", cfg_for())
-    assert not ok and why == ("BUG-API-031 is not a bug id: the format is BUG-{repo}-{issue} — rename the branch "
-                              "(git branch -m bug/BUG-API-1-TSK-W1-01) and open the pull request again")
+    assert not ok and why == ("rename the branch: git branch -m bug/BUG-API-1-TSK-W1-01, then open the pull request "
+                              "again — BUG-API-031 is not a bug id: the format is BUG-{repo}-{issue}")
+    shown = pe.description(f"#36 bug/BUG-API-031-TSK-W1-01: {why}")
+    assert "git branch -m bug/BUG-API-1-TSK-W1-01" in shown  # the cut keeps the command
 
 
 def test_a_programmes_own_format_is_the_one_checked() -> None:
@@ -1122,3 +1124,196 @@ def test_a_branch_check_pass_names_the_pr_too(capsys) -> None:
     event = {"pull_request": {"number": 25, "head": {"ref": INTEGRATE, "sha": HEAD}, "base": {"ref": "develop"}}}
     assert pe.run_branch_check("merge-source", _BranchGitHub(cfg_for(), "ahead"), event) == 0
     assert f"::notice title=policy-merge-source::#25 {INTEGRATE} → develop" in capsys.readouterr().out
+
+
+# ── a shortcut task PR carries the task gate too (launchpad#167 LK1) ───────────
+
+SHORTCUT = "incident-fix/INC-API-13-TSK-W1-01"
+SHORTCUT_CLOSEOUT = "docs/spec/INC-API-13/closeout/W1.md"
+
+
+def _shortcut(**kw) -> Facts:
+    return facts(SHORTCUT, "develop", contents=at_head(SHORTCUT_CLOSEOUT),
+                 notes=[signed("integrate", "rel", SHORTCUT_CLOSEOUT, item="INC-API-13")], **kw)
+
+
+def test_a_shortcut_task_pr_needs_the_task_gate_and_the_integrate_gate() -> None:
+    cfg = cfg_for()
+    v = verdicts(cfg, _shortcut())
+    assert v["policy-gate"].ok  # the integrate attestation alone ...
+    assert not v["policy-review"].ok and "n/a" not in v["policy-review"].why  # ... no longer merges it
+    assert v["policy-review"].why.startswith("reviewed: needs task/verified")
+    v = verdicts(cfg, _shortcut(**_verified_by("quinn"), reviews=[approve("ana")]))
+    assert v["policy-review"].ok and v["policy-gate"].ok and v["policy-audit"].ok
+    unsigned = verdicts(cfg, facts(SHORTCUT, "develop", **_verified_by("quinn"), reviews=[approve("ana")]))
+    assert unsigned["policy-review"].ok and not unsigned["policy-gate"].ok
+
+
+def test_a_single_task_bug_shortcut_needs_the_task_gate_too() -> None:
+    cfg = cfg_for()
+    head, closeout = "bug/BUG-API-31-TSK-W1-01", "docs/spec/BUG-API-31/closeout/W1.md"
+    assert cfg["kind_flows"]["bug"]["flow"] == "shortcut-if-single-task"
+    note = signed("integrate", "rel", closeout, item="BUG-API-31")
+    v = verdicts(cfg, facts(head, "develop", contents=at_head(closeout), notes=[note]))
+    assert v["policy-gate"].ok and not v["policy-review"].ok
+    v = verdicts(cfg, facts(head, "develop", contents=at_head(closeout), notes=[note], **_verified_by("quinn"),
+                            reviews=[approve("ana")]))
+    assert v["policy-review"].ok and v["policy-gate"].ok
+
+
+def test_a_task_branch_of_a_feature_kind_into_develop_still_has_no_gate() -> None:
+    v = verdicts(cfg_for(), facts(TASK, "develop", **_verified_by("quinn"), reviews=[approve("ana")]))
+    assert not v["policy-gate"].ok and "n/a" in v["policy-review"].why
+
+
+# ── hold, enforced by the forge (launchpad#167) ───────────────────────────────
+
+
+def _held_pr() -> dict:
+    return {"labels": ["hold"], "label_events": [{"event": "labeled", "label": "hold", "actor": "pat"}]}
+
+
+def test_the_hold_label_on_the_pull_request_fails_review_and_gate() -> None:
+    cfg = cfg_for()
+    assert cfg["hold_label"] == LOCK_FOR_FILES["hold"]["label"]
+    f = _shortcut(**_verified_by("quinn"), reviews=[approve("ana")])
+    f.labels += ["hold"]
+    f.label_events.append({"event": "labeled", "label": "hold", "actor": "pat"})
+    v = verdicts(cfg, f)
+    for c in ("policy-review", "policy-gate"):
+        assert not v[c].ok
+        assert v[c].why == "held: pat added hold to this pull request — remove the hold label to resume"
+    assert v["policy-audit"].ok
+    f.labels.remove("hold")
+    assert all(x.ok for x in verdicts(cfg, f).values())
+
+
+def test_a_hold_on_the_item_ticket_fails_review_and_gate() -> None:
+    cfg = cfg_for()
+    f = facts(TASK, FEATURE, held={"where": "acme/shop-meta#11", "by": "pat"})
+    v = verdicts(cfg, f)
+    assert pe.description(v["policy-review"].why).startswith(
+        "held: pat added hold to acme/shop-meta#11 — remove the hold label to resume")
+    assert v["policy-review"].needs[0].endswith("then comment on this pull request to run the checks again")
+    assert "reviewed: needs" in v["policy-review"].why  # what it would need after the hold, for the run summary
+    assert not v["policy-gate"].ok and v["policy-gate"].why.startswith("held: pat")
+
+
+class _TicketGitHub(FakeGitHub):
+    """The item ticket reads: the intake issue named by a bug id, the board marker search for any other id."""
+
+    def __init__(self, cfg: dict, issue: dict, search: list[dict]) -> None:
+        super().__init__(cfg, [])
+        self.issue, self.search = issue, search
+
+    def req(self, method, path, body=None, params=None):
+        self.calls.append((method, path, params))
+        if path == "/search/issues":
+            return {"items": self.search}
+        if "/issues/" in path:
+            return self.issue
+        return {}
+
+    def paginate(self, path, params=None):
+        self.calls.append(("GET", path, params))
+        return [{"event": "labeled", "label": {"name": "hold"}, "actor": {"login": "ana"}},
+                {"event": "labeled", "label": {"name": "hold"}, "actor": {"login": "pat"}}]
+
+
+def test_the_item_ticket_is_found_by_the_id_or_the_board_marker() -> None:
+    cfg = cfg_for()
+    assert pe.item_id_fields(cfg, "bug", "BUG-API-32") == {"repo": "API", "issue": "32"}
+    assert pe.item_id_fields(cfg, "initiative", "INIT-SHOP-012") == {}
+    held = {"number": 32, "labels": [{"name": "hold"}]}
+    gh = _TicketGitHub(cfg, held, [])
+    got = gh.ticket_hold(cfg, pe.classify("bug/BUG-API-32-TSK-W1-01", cfg), "bug")
+    assert got == {"where": "acme/shop-api#32", "by": "pat"}  # the last one who added it
+    assert ("GET", "/repos/acme/shop-api/issues/32", None) in gh.calls
+    assert not any(p == "/search/issues" for _, p, _ in gh.calls)
+    marker = "<!-- prayog-board: INIT-SHOP-012 -->"
+    hits = [{"repository_url": "https://api.github.com/repos/acme/other", "number": 3, "body": marker,
+             "labels": [{"name": "hold"}]},                                  # not a programme repo
+            {"repository_url": "https://api.github.com/repos/acme/shop-meta", "number": 4,
+             "body": "<!-- prayog-board: INIT-SHOP-012/shop-api/W1 -->", "labels": [{"name": "hold"}]},  # a wave
+            {"repository_url": "https://api.github.com/repos/acme/shop-meta", "number": 11, "body": f"x\n{marker}",
+             "labels": [{"name": "hold"}]}]
+    gh = _TicketGitHub(cfg, {}, hits)
+    assert gh.ticket_hold(cfg, pe.classify(TASK, cfg), "initiative") == {"where": "acme/shop-meta#11", "by": "pat"}
+    q = next(p for m, path, p in gh.calls if path == "/search/issues")["q"]
+    assert q == '"prayog-board: INIT-SHOP-012 -->" in:body org:acme is:issue'
+    hits[-1]["labels"] = []
+    assert _TicketGitHub(cfg, {}, hits).ticket_hold(cfg, pe.classify(TASK, cfg), "initiative") is None
+
+
+def test_an_unreadable_item_ticket_does_not_crash_the_evaluator(capsys) -> None:
+    import urllib.error
+
+    class _Down(_TicketGitHub):
+        def req(self, method, path, body=None, params=None):
+            raise urllib.error.HTTPError(path, 403, "forbidden", {}, None)
+
+    cfg = cfg_for()
+    assert _Down(cfg, {}, []).ticket_hold(cfg, pe.classify(TASK, cfg), "initiative") is None
+    assert "its hold is not checked" in capsys.readouterr().out
+
+
+def test_policy_yml_reruns_when_a_label_is_added_or_removed() -> None:
+    text = pe_files()[".github/workflows/policy.yml"]
+    prt = text.split("pull_request_target:", 1)[1].split("\n", 2)[1]
+    assert "labeled" in prt and "unlabeled" in prt
+
+
+def pe_files() -> dict[str, str]:
+    from launchpad.v3.policies import generated_files
+    gov = _gov(AGENTS)
+    return generated_files(LOCK_FOR_FILES, gov, cfg_for())
+
+
+# ── who may act, and the way out when nobody independent is left (launchpad#167 LK2, LK3) ───
+
+
+def test_the_description_leads_with_what_is_missing_and_who_may_act() -> None:
+    v = verdicts(cfg_for(), facts(TASK, FEATURE, opener=BOT, commits=[{"author": "ana", "parents": ["x"]}]))
+    desc = pe.description(v["policy-review"].why)
+    assert desc.startswith(f"reviewed: needs task/verified and an approval on {HEAD[:7]} by ops, raj or rel — ")
+    assert "ana" not in desc.split(" — ")[0]  # an author never shows up as who may act
+    assert len(desc) <= pe.STATUS_MAX and not desc[:-1].endswith(" ")
+    assert "someone who verified the change (not an author)" in v["policy-review"].why  # the detail, in full
+
+
+def _two_identities(extra: dict | None = None) -> dict:
+    """A programme of one person (nik: every decider) and one agent identity."""
+    cfg = cfg_for(extra)
+    for rule in cfg["gates"].values():
+        for r in [rule, *(rule.get("kinds") or {}).values()]:
+            if "deciders" in r:
+                r["deciders"] = ["nik"]
+    for entry in [*cfg["guarded_paths"], *cfg["owners"]]:
+        entry["deciders"] = ["nik"]
+    if "verifiers" in cfg:
+        cfg["verifiers"] = ["nik"]
+    return cfg
+
+
+def test_when_every_verifier_is_an_author_the_description_names_the_fix() -> None:
+    hand_fixed = [{"author": BOT, "parents": ["x"]}, {"author": "nik", "parents": ["y"]}]  # nik resolved a conflict
+    cfg = _two_identities()
+    v = verdicts(cfg, facts(TASK, FEATURE, opener=BOT, commits=hand_fixed, **_verified_by("nik"),
+                            reviews=[approve("nik")]))["policy-review"]
+    desc = pe.description(v.why)
+    assert desc.startswith("reviewed: no independent verifier left (authors: nik, shop-bot) — add a verifier to "
+                           "the verifiers team")
+    assert v.needs[0].endswith("or the agent redoes the change in a new PR")
+    team = _two_identities({"verifiers": "shop-qa"})
+    v = verdicts(team, facts(TASK, FEATURE, opener=BOT, commits=hand_fixed))["policy-review"]
+    assert "add a verifier to shop-qa, or the agent redoes the change in a new PR" in pe.description(v.why)
+    fine = verdicts(cfg, facts(TASK, FEATURE, opener=BOT, commits=hand_fixed[:1]))["policy-review"]
+    assert not fine.ok and "no independent" not in fine.why and "by nik" in fine.why
+
+
+def test_when_every_signer_is_an_author_policy_gate_names_the_fix() -> None:
+    cfg = _two_identities()
+    v = verdicts(cfg, facts(INTEGRATE, "develop", opener=BOT, commits=[{"author": "nik", "parents": ["x"]}]))
+    assert pe.description(v["policy-gate"].why).startswith(
+        "integrate: no independent signer left (authors: nik, shop-bot) — add a signer to shop-rel, or the agent "
+        "redoes the change in a new PR")
