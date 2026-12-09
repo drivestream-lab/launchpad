@@ -38,11 +38,11 @@ def test_hex_like_logins_stay_strings() -> None:
 
 def test_render_harness_is_v3_and_pinned() -> None:
     raw = yaml.safe_load(_render_harness("acme", contract="sdd-delivery/v3", delivery_roles=ROLES,
-                                         ref="v3.0.0-rc.7", meta_repo="acme-meta", channel="pre-release"))
+                                         ref="v3.0.0-rc.8", meta_repo="acme-meta", channel="pre-release"))
     assert raw["delivery_contract"] == "sdd-delivery/v3"
     assert raw["channel"] == "pre-release"
     assert raw["delivery_roles"] == ROLES
-    assert raw["profiles"]["meta-pm"]["skills"][0]["ref"] == "v3.0.0-rc.7"
+    assert raw["profiles"]["meta-pm"]["skills"][0]["ref"] == "v3.0.0-rc.8"
     assert raw["repos"] == {"acme-meta": "meta-pm"}
 
 
