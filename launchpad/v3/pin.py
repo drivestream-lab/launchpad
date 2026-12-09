@@ -9,7 +9,7 @@ from typing import Any
 import yaml
 
 PIN_CONTRACT = "sdd-delivery/v3"
-PIN_REF = "v3.0.0-rc.7"
+PIN_REF = "v3.0.0-rc.8"
 _PACKAGE_DECISION = (
     Path(__file__).resolve().parent.parent / "decisions" / "pin-prayog-skills-v3.yaml"
 )
