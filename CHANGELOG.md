@@ -13,6 +13,80 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+## [0.5.40-rc.8] — 2026-12-09
+
+Pre-release on `contract-v3` (not `main`) for v3 programmes only
+(sdd-delivery/v3). Pins prayog-skills **`v3.0.0-rc.8`**; the shipped contract
+lock is synced from that tag. Programmes on v2 stay on launchpad v0.5.38 with
+prayog-skills v0.5.x. `main` and the Latest release are unchanged.
+
+### Added — generated policy checks
+
+- **`policy-review`, `policy-gate` and `policy-audit`** in every governed repo
+  (#148), generated from the pinned contract into `policy.yml` and
+  `policy.json`:
+  - `policy-review`: the task gate level, `task/verified`, independence and
+    autonomy;
+  - `policy-gate`: the gate's signer, with **attestations verified by digest**
+    through the API, and drops committed first (#155, #173);
+  - `policy-audit`: the provenance of every push.
+
+  The evaluator never runs pull-request code and reads `policy.json` from its
+  own commit. Each status says what is missing and who may act, human or agent
+  (#150). `hold` is enforced (#168).
+- **Rulesets per branch role** (develop, `feature/*`, main). Every required
+  check is pinned to GitHub Actions, and the bypass is empty unless declared
+  (#148). **The default branch is develop**, because GitHub loads
+  `pull_request_target` from the default branch. Two **Actions event
+  policies** let the checks run on public repos.
+- **Integrate branch, shortcut flow and item ids** are understood by the
+  branch-name, merge-source and gate checks (#161, #163, #168).
+- **Merge-commit authorship** (#171, #173): a merge counts as authorship
+  unless GitHub made and signed it.
+
+### Added — governance and status
+
+- **Governance validated against the contract lock** (#145): task gate, wave
+  sign-off, required checks, extra reviewers, agents, autonomy per gate,
+  verifiers, bypass, decider source, item ids and codes. The interview asks
+  every key with a recommendation.
+- **`status`** gains a policy-checks section; drift in the generated files,
+  rulesets and event policies; audit issues; held items; unlisted bots; and
+  the item's next step (#150, #165, #176).
+- **Board** created with the contract's states. **Channel option** with a
+  stable guard (#142). Community skill pins are checked against the registry
+  (#147).
+- **`scripts/release.py`** with production guards (#143).
+
+### Fixed
+
+- Re-apply defects: worktrees, silent REVIEWERS removals, staleness (#141).
+- Bootstrap, PM, spec, integrate and failure-case walk findings (#153, #155,
+  #158, #161, #165, #168, #171), and the forge gate findings LP-1 to LP-12
+  (#173, #176).
+
+### Changed
+
+- **Docs consolidated** into README, bootstrap, join, SCHEMA and contributing
+  (#146, #149).
+- **Retired:** enforcement profiles and `mandate/gate-decision`.
+  `policy.default_branch` is now `policy.release_branch`.
+
+### Re-applying an existing v3 programme
+
+Edit governance (`policy.release_branch`, `programme_code`, repo `code`;
+optionally autonomy and agents), land it through a harness PR, then run
+`apply-harness` (land its PR), `apply-rulesets` and `status` on each repo.
+
+### Known issues (planned for rc.9)
+
+- `policy-review` / `policy-gate` skip a commit whose git email is linked to
+  no GitHub account. Set `git config user.email` to an address linked to the
+  committing account (#178).
+- Setup minors from a fresh programme: Cursor skill paths in `AGENTS.md`, the
+  interview's scaffold example keys, `[?]` template versions in `status`,
+  `origin/HEAD` after `init-client` (#177).
+
 ## [0.5.40-rc.7] — 2026-12-07
 
 Pre-release on `contract-v3` (not `main`) for v3 programmes only
