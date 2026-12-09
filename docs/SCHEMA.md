@@ -249,7 +249,7 @@ profiles:
     skills:
       - repo: prayog-skills
         # illustrative — tenant chooses the tag
-        ref: v3.0.0-rc.7
+        ref: v3.0.0-rc.8
     skill_runtimes:
       - .agents/skills
       - .claude/skills
@@ -261,7 +261,7 @@ profiles:
       ref: v2.1.0
     skills:
       - repo: prayog-skills
-        ref: v3.0.0-rc.7
+        ref: v3.0.0-rc.8
     skill_runtimes:
       - .agents/skills
       - .claude/skills
@@ -272,7 +272,7 @@ profiles:
       ref: v0.1.5
     skills:
       - repo: prayog-skills
-        ref: v3.0.0-rc.7
+        ref: v3.0.0-rc.8
 
   flink:
     constitution:
@@ -280,7 +280,7 @@ profiles:
       ref: v0.3.1
     skills:
       - repo: prayog-skills
-        ref: v3.0.0-rc.7
+        ref: v3.0.0-rc.8
 
   edge-agent:
     constitution:
@@ -288,7 +288,7 @@ profiles:
       ref: v0.1.0
     skills:
       - repo: prayog-skills
-        ref: v3.0.0-rc.7
+        ref: v3.0.0-rc.8
 
 repos:
   special-repo: python-backend
