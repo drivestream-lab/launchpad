@@ -8,8 +8,8 @@ the prayog-skills delivery contract and skills into every repo, for Cursor and
 Claude Code. The pinned contract owns the delivery rules; launchpad applies
 them and checks that GitHub matches.
 
-**v3 (this branch):** pin prayog-skills **`v3.0.0-rc.8`**. Kit tag
-**`v0.5.40-rc.8`**. An rc pin needs `channel: pre-release` in `harness-<org>.yaml`.
+**v3 (this branch):** pin prayog-skills **`v3.0.0-rc.7`**. Kit tag
+**`v0.5.40-rc.7`**. An rc pin needs `channel: pre-release` in `harness-<org>.yaml`.
 
 ---
 
