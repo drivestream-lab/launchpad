@@ -233,7 +233,7 @@ def test_a_pin_is_a_tag_or_a_branch(monkeypatch) -> None:
         for bad in ("latest", "f6e912657b56c2e7da8d8581f0710ab5a52ebdc9", "f6e9126"):
             msg = pin_ref_problem("o", "prayog-skills", bad, channel=channel)
             assert msg and "v9.9.9" in msg and _has_fix(msg), bad
-    for ok in ("v3.0.0-rc.7", "some-branch", "v3.0.0"):
+    for ok in ("v3.0.0-rc.8", "some-branch", "v3.0.0"):
         assert pin_ref_problem("o", "prayog-skills", ok, channel="pre-release") == ""
 
 

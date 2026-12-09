@@ -148,7 +148,7 @@ class TestHarnessSchema:
         assert h.delivery_contract == "sdd-delivery/v3"
         assert h.delivery_roles["intent-decider"] == "pe-team"
         assert h.profiles["meta-pm"].skills[0].repo == "prayog-skills"
-        assert h.profiles["meta-pm"].skills[0].ref == "v3.0.0-rc.7"
+        assert h.profiles["meta-pm"].skills[0].ref == "v3.0.0-rc.8"
 
     def test_template_fields_explicit(self):
         h = load_harness(FIXTURES / "harness-day1.yaml")
