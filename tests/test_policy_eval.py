@@ -335,7 +335,7 @@ def test_a_spec_repair_pr_needs_the_spec_attestation_not_a_plain_approval() -> N
     v = verdicts(cfg, facts(WORK, "develop", notes=[note], contents=contents, **repair))["policy-gate"]
     assert v.ok and v.why.startswith("spec: signed by ana (human, attestation)")
     untitled = verdicts(cfg, facts(WORK, "develop", reviews=[approve("ops")], ancestors={HEAD}))["policy-gate"]
-    assert not untitled.ok and "cannot tell which gate (spec or closure or contract)" in untitled.why  # rc.9: the contract gate lives in the provider repo
+    assert not untitled.ok and "cannot tell which gate (spec or closure)" in untitled.why  # the contract gate has its own branch
     assert "repair: <gate> INIT-SHOP-012" in untitled.needs[0]
 
 
@@ -1517,12 +1517,23 @@ def test_a_contract_gate_needs_the_provider_and_every_consumer(monkeypatch) -> N
     rule = cfg["gates"]["contract"]
     rule["consumer_signers"] = {"shop-web": ["web-lead"], "shop-mobile": ["mob-lead"]}
     provider = rule["deciders"][0]
-    repair = {"title": "repair: contract INIT-SHOP-012", "ancestors": {HEAD, "c" * 40}}
+    repair = {"title": "contract: INIT-SHOP-012", "ancestors": {HEAD, "c" * 40}}
+    CTR = "initiative/INIT-SHOP-012-contract-CTR-01"
     for signed, want in (([provider], ["shop-web", "shop-mobile"]), ([provider, "web-lead"], ["shop-mobile"]),
                          (["web-lead", "mob-lead"], ["provider's"])):
         monkeypatch.setattr(pe, "accepted_attestations", lambda c, f, g, k, s=signed: (list(s), []))
-        v = verdicts(cfg, facts(WORK, "develop", **repair))["policy-gate"]
+        v = verdicts(cfg, facts(CTR, "develop", **repair))["policy-gate"]
         assert not v.ok and all(w in v.why for w in want), (signed, v.why)
     monkeypatch.setattr(pe, "accepted_attestations", lambda c, f, g, k: ([provider, "web-lead", "mob-lead"], []))
-    v = verdicts(cfg, facts(WORK, "develop", **repair))["policy-gate"]
+    v = verdicts(cfg, facts(CTR, "develop", **repair))["policy-gate"]
     assert "consumer" not in v.why and "provider's" not in v.why
+
+
+def test_a_lane_pull_request_routes_to_its_gate() -> None:
+    """rc.9: the solution papers' branch leads to the solution gate, a contract's branch to the contract gate."""
+    meta, service = cfg_for(name="shop-meta", role="meta"), cfg_for()
+    for cfg, head, gate in ((meta, "initiative/INIT-SHOP-012-solution", "solution"),
+                            (meta, "initiative/INIT-SHOP-012-plan", "plan"),
+                            (service, "initiative/INIT-SHOP-012-contract-CTR-01", "contract")):
+        f = facts(head, "develop")
+        assert pe.route(cfg, f, "integration", pe.classify(head, cfg))[0] == [gate], head

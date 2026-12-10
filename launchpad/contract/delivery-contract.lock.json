@@ -1885,8 +1885,9 @@
       },
       "decider": "design-decider",
       "merge": {
-        "from": "work",
-        "into": "integration"
+        "from": "lane",
+        "into": "integration",
+        "lane": "solution"
       },
       "blocking": true,
       "skill": "sign-gate",
@@ -1961,7 +1962,7 @@
       },
       "decider": "design-decider",
       "merge": {
-        "from": "work",
+        "from": "contract_lane",
         "into": "integration"
       },
       "blocking": true,
@@ -2014,8 +2015,9 @@
       },
       "decider": "release-decider",
       "merge": {
-        "from": "work",
-        "into": "integration"
+        "from": "lane",
+        "into": "integration",
+        "lane": "plan"
       },
       "blocking": true,
       "skill": "sign-gate",
@@ -2067,8 +2069,9 @@
       },
       "decider": "design-decider",
       "merge": {
-        "from": "work",
-        "into": "integration"
+        "from": "lane",
+        "into": "integration",
+        "lane": "ux"
       },
       "blocking": true,
       "skill": "sign-gate",
@@ -2295,8 +2298,9 @@
       "blocking": true,
       "repo_role": "meta",
       "merge": {
-        "from": "work",
-        "into": "integration"
+        "from": "lane",
+        "into": "integration",
+        "lane": "solution"
       },
       "signs": [
         "impact",
@@ -2318,7 +2322,7 @@
       "blocking": true,
       "repo_role": "service",
       "merge": {
-        "from": "work",
+        "from": "contract_lane",
         "into": "integration"
       },
       "signs": [
@@ -2338,8 +2342,9 @@
       "blocking": true,
       "repo_role": "meta",
       "merge": {
-        "from": "work",
-        "into": "integration"
+        "from": "lane",
+        "into": "integration",
+        "lane": "plan"
       },
       "signs": [
         "plan"
@@ -2359,8 +2364,9 @@
       "blocking": true,
       "repo_role": "meta",
       "merge": {
-        "from": "work",
-        "into": "integration"
+        "from": "lane",
+        "into": "integration",
+        "lane": "ux"
       },
       "signs": [
         "ux"

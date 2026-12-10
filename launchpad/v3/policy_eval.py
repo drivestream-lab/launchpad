@@ -796,6 +796,8 @@ def route(cfg: dict[str, Any], f: Facts, role: str, head: dict[str, str]) -> tup
                 and g in (cfg.get("kind_gates") or {}).get(kind, [])], ""
     found = [g for g, r in cfg["routes"].items() if r["into"] == role and r["from"] == head["type"]
              and (head["type"] != "work" or g in (cfg.get("kind_gates") or {}).get(kind, []))]
+    if head.get("lane"):  # a lane branch leads to its own lane's gate
+        found = [g for g in found if cfg["routes"][g].get("lane") == head["lane"]]
     if head["type"] != "work" or len(found) < 2:
         return found, ""
     item = head.get("id", "")

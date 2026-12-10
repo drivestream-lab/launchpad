@@ -242,7 +242,8 @@ def policy_config(
             base["contains"] = {k: contains[k] for k in ("branch", "applies_to", "refuses") if k in contains}
         gates[gate] = {**base, **({"kinds": by_kind} if by_kind else {})}
         if isinstance(spec.get("merge"), dict):
-            routes[gate] = {"from": spec["merge"]["from"], "into": spec["merge"]["into"]}
+            routes[gate] = {"from": spec["merge"]["from"], "into": spec["merge"]["into"],
+                            **({"lane": spec["merge"]["lane"]} if spec["merge"].get("lane") else {})}
 
     owners = []
     for path, owner in owner_entries(reviewers_text):
