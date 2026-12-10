@@ -307,13 +307,14 @@ def run_init_client(
             board_id = forge.ensure_project_board(org, board_name)
             if dr and (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")):
                 from launchpad.github_client import GitHubClient
-                from launchpad.github_ops import _project_number_by_title, ensure_board_columns
+                from launchpad.github_ops import _project_number_by_title, ensure_board_columns, ensure_board_fields
                 from launchpad.v3.contract import load_lock
                 states = load_lock()["board"]["states"]
                 with GitHubClient(dry_run=False) as client:
                     number = _project_number_by_title(client, org, board_name)
                     if number is not None:  # the plan names the Status options the apply sets
                         ensure_board_columns(client, org, number, states, apply=False)
+                        ensure_board_fields(client, org, number, load_lock(), apply=False)
                     else:
                         print(f"  [dry-run] Board columns ← {', '.join(states)} (contract board.states)")
             elif dr:
@@ -331,9 +332,10 @@ def run_init_client(
                 with GitHubClient(dry_run=False) as client:
                     number = _project_number_by_title(client, org, board_name)
                     if number is not None:  # the contract's ticket states are the board's Status options
-                        from launchpad.github_ops import ensure_board_columns
+                        from launchpad.github_ops import ensure_board_columns, ensure_board_fields
                         from launchpad.v3.contract import load_lock
                         ensure_board_columns(client, org, number, load_lock()["board"]["states"])
+                        ensure_board_fields(client, org, number, load_lock())
                 if gov_path is not None and number is not None:
                     url = project_board_url(org, number)
                     if persist_project_board_fields(gov_path, number=number, url=url):

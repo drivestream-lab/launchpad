@@ -5076,6 +5076,15 @@
   ],
   "board": {
     "marker": "<!-- prayog-board: {key} -->",
+    "fields": {
+      "Lane": {
+        "type": "single_select",
+        "options_from": "lanes"
+      },
+      "Contract": {
+        "type": "text"
+      }
+    },
     "tickets": {
       "item": {
         "repo_role": "any",

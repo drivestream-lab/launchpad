@@ -55,6 +55,42 @@ def ensure_board_columns(client: GitHubClient, org: str, number: int, states: li
     return True
 
 
+_FIELDS = """query($org:String!,$n:Int!){organization(login:$org){projectV2(number:$n){id
+  fields(first:50){nodes{... on ProjectV2FieldCommon{id name}}}}}}"""
+_CREATE_FIELD = """mutation($p:ID!,$name:String!,$type:ProjectV2CustomFieldType!,$o:[ProjectV2SingleSelectFieldOptionInput!]){
+  createProjectV2Field(input:{projectId:$p,dataType:$type,name:$name,singleSelectOptions:$o}){projectV2Field{
+  ... on ProjectV2FieldCommon{id}}}}"""
+
+
+def board_field_plan(lock: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The board fields the contract declares (board.fields), with single-select options resolved:
+    {name: {type: TEXT | SINGLE_SELECT, options: [...]}} — never a lane name written into launchpad."""
+    out: dict[str, dict[str, Any]] = {}
+    for name, spec in ((lock.get("board") or {}).get("fields") or {}).items():
+        kind = str(spec.get("type") or "text").lower()
+        opts = list((lock.get(spec["options_from"]) or {}).keys()) if spec.get("options_from") else []
+        out[name] = {"type": "SINGLE_SELECT" if kind == "single_select" else "TEXT", "options": opts}
+    return out
+
+
+def ensure_board_fields(client: GitHubClient, org: str, number: int, lock: dict[str, Any], *,
+                        apply: bool = True) -> list[str]:
+    """Create the board fields the contract declares that the Project lacks. Returns the names created (or, in a
+    dry run, that would be). Existing fields are left alone; /sync-board fills them."""
+    data = client.graphql(_FIELDS, {"org": org, "n": number}) or {}
+    project = ((data.get("organization") or {}).get("projectV2") or {})
+    have = {f.get("name") for f in (project.get("fields") or {}).get("nodes") or [] if f}
+    todo = {n: s for n, s in board_field_plan(lock).items() if n not in have}
+    for name, spec in todo.items():
+        print(f"  {'[dry-run] ' if not apply else ''}Board field {name} ({spec['type'].lower()}) "
+              f"{'would be ' if not apply else ''}created (contract board.fields)")
+        if apply:
+            client.graphql(_CREATE_FIELD, {"p": project.get("id"), "name": name, "type": spec["type"],
+                                           "o": [{"name": o, "color": "GRAY", "description": ""}
+                                                 for o in spec["options"]] or None})
+    return list(todo)
+
+
 # ── Existence probes ──────────────────────────────────────────────────────────
 
 
