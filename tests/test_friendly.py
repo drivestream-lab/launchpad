@@ -611,13 +611,6 @@ def test_an_audit_finding_row_names_its_repair_or_a_second_human() -> None:
     assert fix == "/sign-gate harness HARNESS-SHOP-002 --repair (signed by ops), then close issue #2" and fix in row
 
 
-def test_a_clean_status_names_the_next_delivery_step() -> None:
-    from launchpad.v3.contract import load_lock
-    from launchpad.v3.policies import delivery_next
-
-    meta = delivery_next(load_lock(), "meta")
-    assert meta.startswith("file an item with the intake form") and "/triage-item <id> (initiative" in meta
-    assert "/ground-prd <id> (initiative" in delivery_next(load_lock(), "service")
 
 
 def test_board_bind_apply_ends_with_a_next_box(tmp_path, monkeypatch, capsys) -> None:

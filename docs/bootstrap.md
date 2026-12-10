@@ -123,13 +123,13 @@ approval counts:
 | `policy-gate` | the gate's papers are dropped (no path in its `drops`, from the contract's `artifacts.drop-at`, is left at the head: else `papers not dropped: <paths> — commit the drop (the PR's opener or agent), then sign`); a gate that signs artifacts (prd, spec, wave, integrate) has a valid attestation (`/sign-gate`): right gate and item, the current head, a decider `autonomy` allows, not an author, unedited, and digests that match the files at the head (read through the API); a gate that signs nothing (harness, closure, release) also passes on a decider-team approval; and no audit finding is open (for an integrate pull request: on the `feature/{id}` it contains). A work branch that could lead to two gates (prd or closure on meta, spec or closure on a service repo, and a `/sign-gate --repair` pull request from that branch) is judged as the gate whose signed files it changes, else the gate its title (`<gate>: <id>`, `repair: <gate> <id>`) or attestation names, else the gate whose papers it drops; otherwise it fails and says how to title it, never falling back to a gate that signs nothing |
 | `policy-audit` | pushes to governed branches carry provenance; a finding opens an issue with its NEXT |
 
-While the pull request or its item ticket carries the `hold` label, `policy-review` and `policy-gate` fail with `held: <who added hold> … — remove the hold label to resume`. The evaluator finds the item ticket from the head branch's item id: the intake issue an id like `BUG-API-32` names, else the programme issue whose body carries the board marker `<!-- prayog-board: <id> -->`. Labelling the pull request re-runs the checks; after removing `hold` from the ticket, comment on the pull request. `status` lists what is held.
+While the pull request or its item ticket carries the `hold` label, `policy-review` and `policy-gate` fail with `held: <who added hold> … — remove the hold label to resume`. The evaluator finds the item ticket from the head branch's item id: the intake issue an id like `BUG-API-32` names, else the programme issue whose body carries the board marker `<!-- prayog-board: <id> -->`. Labelling the pull request re-runs the checks; after removing `hold` from the ticket, comment on the pull request. The board shows what is held.
 
 Each status description leads with what is missing and who may still act (not an author, allowed by `autonomy`), then the detail, cut to GitHub's 140 characters at a word boundary; the run summary (the status's link) has the full text. When every identity who may verify, review or sign is an author of the change, the description names the way out instead: add a verifier to the team, or the agent redoes the change in a new PR. `status` warns when only one identity may verify task pull requests.
 
 To redo a task in a new PR: a task has one branch name (`{kind}/{id}-{task}`, no suffix), so close the old PR and delete its branch first; the agent then re-creates the branch from `feature/{id}` with only its own commits and opens the new PR.
 
-Independence counts a merge commit's author too (a hand-resolved conflict is code); only a merge GitHub commits (the contract's `merge_exempt_committers`: login `web-flow` or GitHub's noreply committer email, any case, with a signature GitHub verified; an unsigned merge naming them counts; e.g. the "Update branch" button or a pull request merged on GitHub) is not counted. `policy-branch-name` and `policy-merge-source` run the pull request's base branch's policy files, so `status` flags an open feature branch whose policy files are older than the integration branch's (its task pull requests keep the old branch checks; `policy-review` and `policy-gate` already run the integration branch's).
+Independence counts a merge commit's author too (a hand-resolved conflict is code); only a merge GitHub commits (the contract's `merge_exempt_committers`: login `web-flow` or GitHub's noreply committer email, any case, with a signature GitHub verified; an unsigned merge naming them counts; e.g. the "Update branch" button or a pull request merged on GitHub) is not counted. `policy-branch-name` and `policy-merge-source` run the pull request's base branch's policy files, so an open feature branch whose policy files are older than the integration branch's keeps the old branch checks for its task pull requests (`policy-review` and `policy-gate` already run the integration branch's).
 
 Statuses and check runs belong to a commit, not a pull request: two pull requests with the same head show the same results, so `policy-branch-name` and `policy-merge-source` name the pull request and head branch they were computed for (`#24 feature/<id>: …`, the refusal as the check's annotation, cut to 140 characters; the job summary has it in full).
 
@@ -158,14 +158,16 @@ the clone has checked out) and in `policy.json`'s decider lists,
 missing or unpinned checks, bypass actors (declared or not) and bypassed
 pushes, missing event policies, a default branch other than the integration
 branch or without `policy.yml`, and open `policy-audit` findings. The board
-row checks its Status options against the contract's states. With a token it also lists each open pull
-request's policy statuses. Each status names who satisfied it and whether that
-identity is human or agent, for example `integrate: signed by rel (human,
-attestation)` or `harness: signed by ops (human, approval)`; an approval on a
-signing gate reads `prd: approval without attestation; sign with /sign-gate prd
-<id>`. It warns about any bot account that reviewed, attested, set
-`task/verified` or merged in a recent pull request without being listed under
-`agents:`.
+row checks its Status options against the contract's states. It warns about
+any bot account that reviewed, attested, set `task/verified` or merged in a
+recent pull request without being listed under `agents:`.
+
+`status` reports **setup health only**. Where an item stands — its open pull
+requests, what each still needs, held items, feature branches — is delivery:
+every skill ends with the item's NEXT box, and the board shows it for everyone.
+On a pull request itself, each policy status names who satisfied it and
+whether that identity is human or agent (`integrate: signed by rel (human,
+attestation)`).
 
 ## 5. Day N — an app repo
 

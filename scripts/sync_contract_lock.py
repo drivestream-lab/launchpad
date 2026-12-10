@@ -5,6 +5,8 @@ Usage: sync_contract_lock.py REF            write launchpad/contract/delivery-co
                                             and record lock_ref / lock_commit / lock_sha256
        sync_contract_lock.py --check        the shipped lock still matches the recorded sha256
        sync_contract_lock.py --check REF    ... and equals the lock at REF on GitHub
+       sync_contract_lock.py REF --local DIR    read the lock from a local prayog-skills checkout at REF
+                                                (unpushed work; nothing is fetched from GitHub)
 
 Launchpad reads the delivery model from this lock before any repo carries
 the prayog-skills submodule (the onboarding interview, init-client). Run it at
@@ -24,6 +26,14 @@ LOCK = ROOT / "launchpad" / "contract" / "delivery-contract.lock.json"
 DECISION = ROOT / "decisions" / "pin-prayog-skills-v3.yaml"
 PACKAGED_DECISION = ROOT / "launchpad" / "decisions" / "pin-prayog-skills-v3.yaml"
 REPO = "drivestream-lab/prayog-skills"
+
+
+def fetch_local(ref: str, checkout: str) -> tuple[bytes, str]:
+    raw = subprocess.run(["git", "-C", checkout, "show", f"{ref}:delivery-contract.lock.json"],
+                         capture_output=True, check=True).stdout
+    sha = subprocess.run(["git", "-C", checkout, "rev-parse", ref], capture_output=True, text=True,
+                         check=True).stdout.strip()
+    return raw, sha
 
 
 def fetch(ref: str) -> tuple[bytes, str]:
@@ -59,10 +69,15 @@ def main(argv: list[str]) -> int:
                 return 1
         print(f"PASS  shipped lock = recorded ({recorded('lock_ref')} @ {recorded('lock_commit')[:7]})")
         return 0
+    local = None
+    if "--local" in argv:
+        i = argv.index("--local")
+        local = argv[i + 1] if i + 1 < len(argv) else None
+        argv = argv[:i] + argv[i + 2:]
     if len(argv) != 2:
         print(__doc__)
         return 2
-    raw, sha = fetch(argv[1])
+    raw, sha = fetch_local(argv[1], local) if local else fetch(argv[1])
     json.loads(raw)
     LOCK.parent.mkdir(parents=True, exist_ok=True)
     LOCK.write_bytes(raw)

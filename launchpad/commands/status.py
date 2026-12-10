@@ -598,24 +598,6 @@ def _print_work_branch_note(repo_path: Path, gov: Any) -> None:
           f"git switch {integration} && git pull --ff-only && git branch -d {branch}")
 
 
-def _item_trees(repo_path: Path, lock: dict, gov: Any) -> tuple[dict[str, str], dict[str, list[str]]]:
-    """(the programme's branch names, branch → file paths at its remote tip) for the integration branch and
-    every feature branch on the remote: what item_steps reads to tell which gates each item has passed."""
-    from launchpad.v3.policies import branch_names
-    names = branch_names(lock, gov.policy if gov else {})
-    try:
-        subprocess.run(["git", "-C", str(repo_path), "fetch", "--quiet", "--prune", "origin"], capture_output=True,
-                       timeout=60)
-    except subprocess.TimeoutExpired:
-        pass  # offline: read the remote-tracking refs as they are
-    feature = re.compile(re.escape(names.get("feature", "")).replace(re.escape("{id}"), ".+"))
-    refs = _git_out(repo_path, "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/").splitlines()
-    branches = [names.get("integration", "")] + [r.removeprefix("origin/") for r in refs
-                                                 if feature.fullmatch(r.removeprefix("origin/"))]
-    trees = {b: _git_out(repo_path, "ls-tree", "-r", "--name-only", f"origin/{b}").splitlines() for b in branches if b}
-    return names, trees
-
-
 def _git_out(cwd: Path, *args: str) -> str:
     return subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True).stdout.strip()
 
@@ -782,9 +764,9 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
     from launchpad.v3.contract import load_lock
     from launchpad.v3.policies import (actions_event_policies, audit_finding_rows, branch_names, decider_drift, default_branch_problems,
                                        drift, event_policy_problems, generated_files, list_event_policies,
-                                       has_task_prs, held_rows, independence_warning, integration_ref, open_audit_findings,
-                                       open_pr_policy_rows, read_file,
-                                       policy_config, pr_needs, stale_feature_rows, team_members,
+                                       has_task_prs, independence_warning, integration_ref, open_audit_findings,
+                                       read_file,
+                                       policy_config, pr_needs, team_members,
                                        unlisted_bots)
     from launchpad.v3.reviewers import ReviewersError, render_reviewers
     from launchpad.v3.ruleset import (RULESET_NAME, BypassError, github_rulesets, resolve_bypass, resolve_check_apps,
@@ -893,13 +875,8 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
         except GitHubError as exc:
             print(f"  [?] Actions event policies not checked ({exc.status})")
         try:
-            for row in open_pr_policy_rows(client, org, repo, list(lock["generated_workflows"]["policy"]["posts"])):
-                print(f"  [→] {row}")
-            for row in held_rows(client, org, repo, config["hold_label"]):
-                print(f"  [‖] {row}")
-            names = branch_names(lock, gov.policy)
-            for row in stale_feature_rows(client, org, repo, names["integration"], names["feature"], paths):
-                print(f"  [!] {row}")
+            # launchpad is the factory (rc.9, #189): item progress — open pull requests, held items, feature
+            # branches — is delivery; the skills' NEXT box and the board show it, never status
             gov_file = f"governance-{org}.yaml"
             for login, acts in unlisted_bots(client, org, repo, list(gov.agent_logins),
                                              lock["policy_json"]["shape"]["verified_label"]).items():
@@ -907,7 +884,7 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
                       f"{gov_file}, so the policy checks count it as a person — list it under agents: (login, "
                       f"type, model) in {gov_file} and run {harness}, or remove its access to {repo}")
         except GitHubError as exc:
-            print(f"  [?] open pull requests not checked ({exc.status})")
+            print(f"  [?] bots not checked ({exc.status})")
         client.close()
     else:
         print("  [?] rulesets, bypass and Actions event policies not checked on GitHub (GITHUB_TOKEN not set)")
@@ -1278,12 +1255,9 @@ def _run_status(
     elif pin_warn:  # a warning, not a failure: exit 0
         next_cmd = f"{pin_warn}   (the pinned branch moved on; then land the pin through a pull request)"
     else:
-        from launchpad.v3.contract import load_lock
-        from launchpad.v3.policies import delivery_next, item_steps
-        role = gov.repos[target].role if gov and target in gov.repos else ("meta" if meta else "service")
-        lock = load_lock()
-        items = item_steps(lock, role, *_item_trees(repo_path, lock, gov)) if clone_ok else []
-        next_cmd = ("all checks pass; next delivery step: " + ("; ".join(items) if items else delivery_next(lock, role)))
+        # setup is complete; where an item stands is the skills' business (the NEXT box, the board) — #189
+        next_cmd = ("setup is complete — delivery starts with /triage-item in "
+                    + ("this meta repo" if meta else "the meta repo (or this repo for a bug or chore)"))
 
     print_next_box([next_cmd.strip()])
 

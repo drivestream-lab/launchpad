@@ -335,7 +335,7 @@ def test_a_spec_repair_pr_needs_the_spec_attestation_not_a_plain_approval() -> N
     v = verdicts(cfg, facts(WORK, "develop", notes=[note], contents=contents, **repair))["policy-gate"]
     assert v.ok and v.why.startswith("spec: signed by ana (human, attestation)")
     untitled = verdicts(cfg, facts(WORK, "develop", reviews=[approve("ops")], ancestors={HEAD}))["policy-gate"]
-    assert not untitled.ok and "cannot tell which gate (spec or closure)" in untitled.why
+    assert not untitled.ok and "cannot tell which gate (spec or closure or contract)" in untitled.why  # rc.9: the contract gate lives in the provider repo
     assert "repair: <gate> INIT-SHOP-012" in untitled.needs[0]
 
 

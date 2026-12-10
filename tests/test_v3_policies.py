@@ -405,12 +405,6 @@ def test_unlisted_bots_are_found_by_what_they_did() -> None:
                          "task/verified") == {}
 
 
-def test_open_pull_requests_show_who_satisfied_each_check() -> None:
-    from launchpad.v3.policies import open_pr_policy_rows
-    rows = open_pr_policy_rows(_Forge(FORGE), "acme", "shop-api", ["policy-review", "policy-gate", "policy-audit"])
-    assert rows[0] == ("#12 feature/INIT-SHOP-012 → develop: policy-review ✔ n/a: not a task pull request; "
-                       "policy-gate ✔ integrate: signed by rel (human, approval)")
-    assert rows[1].startswith("#9 ") and "no policy status" in rows[1] and " — comment on the pull request" in rows[1]
 
 
 def test_status_policy_section_with_a_token_shows_pull_requests_and_unlisted_bots(tmp_path, capsys,
@@ -428,7 +422,7 @@ def test_status_policy_section_with_a_token_shows_pull_requests_and_unlisted_bot
     repo.mkdir()
     _print_policy_checks(repo, "acme", "shop-api", gov, SimpleNamespace(delivery_roles=ROLES), "--repo shop-api")
     out = capsys.readouterr().out
-    assert "[→] #12 feature/INIT-SHOP-012 → develop:" in out and "signed by rel (human, approval)" in out
+    assert "#12 feature/INIT-SHOP-012" not in out  # rc.9 (#189): no item progress (open pull requests) in status
     warn = next(ln for ln in out.splitlines() if "octo-agent[bot]" in ln)
     assert warn.strip().startswith("[!]") and "not listed under agents: in governance-acme.yaml" in warn
     assert "list it under agents:" in warn and "remove its access" in warn and "shop-bot is a bot" not in out
@@ -449,45 +443,8 @@ def test_policy_json_carries_every_branch_kind_and_the_containment_rule_from_the
 NAMES = {"integration": "develop", "feature": "feature/{id}", "release": "main"}
 
 
-@pytest.mark.parametrize("role, trees, want", [
-    ("service", {"develop": ["README.md"]}, []),
-    ("service", {"develop": ["docs/spec/INIT-SHOP-012/spec.md"]}, ["INIT-SHOP-012 (spec passed): /build-task INIT-SHOP-012"]),
-    ("service", {"develop": ["docs/spec/INIT-SHOP-012/spec.md"],
-                 "feature/INIT-SHOP-012": ["docs/spec/INIT-SHOP-012/closeout/W1.md"]},
-     ["INIT-SHOP-012 (spec, wave passed): /build-task INIT-SHOP-012 (next wave), or /sign-gate integrate INIT-SHOP-012 "
-      "(after the last wave)"]),
-    ("service", {"develop": [], "feature/INIT-SHOP-012": ["docs/spec/INIT-SHOP-099/closeout/W1.md"]}, []),  # not its own
-    ("meta", {"develop": ["docs/prd/INIT-SHOP-012.md"]},
-     ["INIT-SHOP-012 (prd passed): /ground-prd INIT-SHOP-012 (in each service repo)"]),
-])
-def test_status_names_each_items_next_step_from_the_gates_it_passed(role, trees, want) -> None:
-    from launchpad.v3.policies import item_steps
-    got = item_steps(LOCK, role, NAMES, trees)
-    assert got == want
-    assert not any("/ground-prd" in line for line in got if role == "service")
 
 
-def test_status_reads_the_items_from_the_remote_branches(tmp_path) -> None:
-    import subprocess
-    from launchpad.commands.status import _item_trees
-    from launchpad.v3.policies import item_steps
-
-    def git(cwd, *args):
-        subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True)
-
-    origin, clone = tmp_path / "origin.git", tmp_path / "shop-api"
-    git(tmp_path, "init", "--bare", "-b", "develop", str(origin))
-    git(tmp_path, "clone", str(origin), str(clone))
-    git(clone, "config", "user.email", "t@example.com")
-    git(clone, "config", "user.name", "t")
-    (clone / "docs/spec/INIT-SHOP-012").mkdir(parents=True)
-    (clone / "docs/spec/INIT-SHOP-012/spec.md").write_text("spec\n", encoding="utf-8")
-    git(clone, "add", ".")
-    git(clone, "commit", "-m", "spec")
-    git(clone, "push", "origin", "HEAD:develop", "HEAD:feature/INIT-SHOP-012")
-    names, trees = _item_trees(clone, LOCK, _gov())
-    assert set(trees) == {"develop", "feature/INIT-SHOP-012"}
-    assert item_steps(LOCK, "service", names, trees) == ["INIT-SHOP-012 (spec passed): /build-task INIT-SHOP-012"]
 
 
 def test_policy_json_carries_the_item_id_formats_and_codes() -> None:
@@ -611,47 +568,8 @@ def test_apply_reserves_its_harness_id_before_anything_is_pushed(tmp_path, monke
     assert "HARNESS-SHOP-002" in pr_command(api, ["AGENTS.md"], repo="shop-api", **kw)  # pushed: used, not reused
 
 
-def test_status_flags_a_feature_branch_that_runs_older_policy_files() -> None:
-    """LK-N2 / LP-6: the branch checks run the base branch's files, so a feature branch cut before a harness update
-    keeps the old branch checks (policy-review and policy-gate run the integration branch's); status names it and
-    the fix."""
-    from launchpad.v3.policies import stale_feature_rows
-
-    paths = [".github/prayog/policy.json", ".github/prayog/policy_eval.py", ".github/workflows/policy.yml"]
-
-    class _Forge:
-        def rest(self, method, path, params=None, **kw):
-            if path.endswith("/git/matching-refs/heads/feature/"):
-                return [{"ref": "refs/heads/feature/INIT-SHOP-012"}, {"ref": "refs/heads/feature/INIT-SHOP-013"}]
-            ref, folder = params["ref"], path.split("/contents/", 1)[1]
-            new = {".github/prayog": {"policy.json": "j2", "policy_eval.py": "e2"}, ".github/workflows": {"policy.yml": "w"}}
-            old = {".github/prayog": {"policy.json": "j2", "policy_eval.py": "e1"}, ".github/workflows": {"policy.yml": "w"}}
-            got = old if ref == "feature/INIT-SHOP-012" else new
-            return [{"path": f"{folder}/{n}", "sha": sha} for n, sha in got[folder].items()]
-
-    rows = stale_feature_rows(_Forge(), "acme", "shop-api", "develop", "feature/{id}", paths)
-    assert len(rows) == 1 and rows[0].startswith("feature/INIT-SHOP-012 runs older policy files than develop "
-                                                 "(.github/prayog/policy_eval.py)")
-    assert "merge origin/develop into the next task branch" in rows[0]
-    assert "keep the old policy-branch-name and policy-merge-source (policy-review and policy-gate run develop's)" \
-        in rows[0]
 
 
-def test_status_lists_what_is_held_and_who_added_hold() -> None:
-    from launchpad.v3.policies import held_rows
-
-    class _Client:
-        def rest(self, method, path, params=None, **kw):
-            if path.endswith("/issues"):
-                assert params["labels"] == "hold" and params["state"] == "open"
-                return [{"number": 11, "title": "INIT-SHOP-012: Search suggestions"},
-                        {"number": 45, "title": "TSK-W1-02", "pull_request": {}}]
-            return [{"event": "labeled", "label": {"name": "hold"}, "actor": {"login": "pat"}}]
-
-    rows = held_rows(_Client(), "acme", "shop-meta", _config(_gov())["hold_label"])
-    assert rows[0].startswith("held: #11 INIT-SHOP-012: Search suggestions (item; hold added by pat) — ")
-    assert "removes the hold label" in rows[0] and "(pull request;" in rows[1]
-    assert held_rows(_Client(), "acme", "shop-meta", "") == []
 
 
 def test_status_warns_when_one_identity_is_the_only_verifier() -> None:
