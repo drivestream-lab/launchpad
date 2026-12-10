@@ -410,6 +410,25 @@ services:
   #   teams: [platform-core]
 ```
 
+**rc.9 — the Backstage entity model.** Each service also names `owner` (its
+team; required for a live repo, defaulting to its first team), `type` (`service`,
+`meta`, `library` or `infra`), `kind` (`backend`, `frontend`, …), `domain`, and
+the contracts it `providesApis` and `consumesApis` (ids like `ctr-01`) and what it
+`dependsOn` — Backstage's names, so a programme with Backstage reuses its
+catalog. This is setup: the solution lane (`/map-impact`, the solution gate)
+reads it to find the repos a change touches; launchpad validates it and does
+nothing with an item.
+
+```yaml
+  kola-orders:
+    stack: python-backend
+    status: live
+    owner: orders-design
+    kind: backend
+    providesApis: [ctr-01]
+    consumesApis: [ctr-05]
+```
+
 ---
 
 ## Forge providers
