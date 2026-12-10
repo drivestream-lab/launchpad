@@ -1486,3 +1486,14 @@ def test_a_merge_github_made_is_exempt_by_its_noreply_email_too() -> None:
     assert got["committer_email"] == "noreply@github.com" and got["github_signed"] is True
     api["commit"]["verification"] = {"verified": False, "reason": "unsigned"}
     assert pe.commit_facts(api)["github_signed"] is False
+
+
+def test_a_commit_with_no_github_author_fails_closed() -> None:
+    """#178: an unlinked git author could be anyone, the signer included — the checks refuse, naming the fix."""
+    cfg = cfg_for()
+    lost = [{"sha": "d" * 40, "author": None, "parents": ["x"]}]
+    repair = {"title": "repair: spec INIT-SHOP-012", "ancestors": {HEAD, "c" * 40}}
+    v = verdicts(cfg, facts(WORK, "develop", reviews=[approve("ana")], commits=lost, **repair))["policy-gate"]
+    assert not v.ok and "unattributed commits ddddddd:" in v.why and "user.email" in v.why
+    ok = verdicts(cfg, facts(WORK, "develop", reviews=[approve("ana")], **repair))["policy-gate"]
+    assert "unattributed" not in ok.why

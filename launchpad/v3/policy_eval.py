@@ -433,6 +433,24 @@ def named(cfg: dict[str, Any], logins: list[str], how: str = "") -> str:
     return ", ".join(out)
 
 
+def unattributed(cfg: dict[str, Any], f: Facts) -> list[str]:
+    """Non-exempt commits whose git author has no GitHub login (#178, fail closed): independence cannot tell who
+    wrote them — the signer or verifier included — so the policy checks refuse instead of skipping them."""
+    exempt = {str(e).lower() for e in cfg.get("merge_exempt_committers") or []}
+    signed = str(cfg.get("merge_exempt_requires") or "github-signature") == "github-signature"
+    return [short(str(c.get("sha") or "")) for c in f.commits
+            if not (len(c.get("parents") or []) >= 2 and exempt_merge(c, exempt, signed)) and not c.get("author")]
+
+
+def unattributed_verdict(cfg: dict[str, Any], f: Facts, ctx: str) -> "Verdict | None":
+    lost = unattributed(cfg, f) if cfg.get("independent", True) else []
+    if not lost:
+        return None
+    why = (f"unattributed commits {', '.join(lost)}: no GitHub author — set git user.email to an address linked "
+           f"to the committing account, re-make the commits and push")
+    return Verdict(ctx, False, why, [why])
+
+
 def independent(cfg: dict[str, Any], f: Facts, login: str) -> bool:
     return not cfg.get("independent", True) or login not in authors(cfg, f)
 
@@ -871,6 +889,9 @@ def review_verdict(cfg: dict[str, Any], f: Facts) -> Verdict:
     then the detail; when nobody independent remains it names the fix instead (add a verifier to the team,
     or the agent redoes the change in a new PR)."""
     ctx = "policy-review"
+    lost = unattributed_verdict(cfg, f, ctx)
+    if lost:
+        return lost
     head = classify(f.head_ref, cfg) or {}
     kind = head.get("kind", "")
     needs = list(cfg.get("task_gate_needs") or [])
@@ -974,6 +995,9 @@ def gate_verdict(cfg: dict[str, Any], f: Facts, gates: list[str], kind: str) -> 
     Signed means a valid attestation (accepted_attestations) by a decider or an allowed agent. For a gate
     that signs nothing (signs: [], e.g. harness) a fresh, independent approval by its decider also signs."""
     ctx = "policy-gate"
+    lost = unattributed_verdict(cfg, f, ctx)
+    if lost:
+        return lost
     rules = {g: gate_rule(cfg, g, kind) for g in gates}
     plain = [g for g in gates if not signs(cfg, g)]
     approvers = [a for a in fresh_approvers(f) if independent(cfg, f, a)]
