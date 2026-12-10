@@ -431,8 +431,8 @@ def test_status_policy_section_with_a_token_shows_pull_requests_and_unlisted_bot
 def test_policy_json_carries_every_branch_kind_and_the_containment_rule_from_the_lock() -> None:
     cfg = _config(_gov())
     b = cfg["branches"]
-    assert b["integrate"] == LOCK["branches"]["integrate"] and b["accepts"]["integration"] == ["work", "integrate"]
-    assert b["match_order"][-1] == "work" and set(b["match_order"]) == {"work", "task", "closeout", "integrate", "feature"}
+    assert b["integrate"] == LOCK["branches"]["integrate"] and b["accepts"]["integration"] == ["work", "integrate", "lane", "contract_lane"]
+    assert b["match_order"][-1] == "work" and set(b["match_order"]) == {"work", "task", "closeout", "integrate", "feature", "lane", "contract_lane"}
     assert cfg["routes"]["integrate"] == {"from": "integrate", "into": "integration"}
     rule = LOCK["gates"]["integrate"]["contains"]
     assert cfg["gates"]["integrate"]["contains"] == {k: rule[k] for k in ("branch", "applies_to", "refuses")}

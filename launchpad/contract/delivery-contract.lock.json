@@ -3047,7 +3047,9 @@
         "default": "develop",
         "accepts": [
           "work",
-          "integrate"
+          "integrate",
+          "lane",
+          "contract_lane"
         ],
         "accepts_shortcut": [
           "task"
@@ -3072,10 +3074,19 @@
     "task": "{kind}/{id}-{task}",
     "closeout": "{kind}/{id}-W{wave}",
     "integrate": "{kind}/{id}-integrate",
+    "lane": "{kind}/{id}-{lane}",
+    "contract_lane": "{kind}/{id}-contract-{contract}",
+    "lanes": [
+      "solution",
+      "plan",
+      "ux"
+    ],
     "delete_on_merge": [
       "task",
       "closeout",
-      "integrate"
+      "integrate",
+      "lane",
+      "contract_lane"
     ]
   },
   "repo_layout": {

@@ -30,3 +30,13 @@ def test_contract_ids_and_types_are_checked():
         cat(**{"shop-api": {"stack": "python-backend", "owner": "x", "providesApis": ["CTR 01"]}})
     with pytest.raises(SchemaError, match="type="):
         cat(**{"shop-api": {"stack": "python-backend", "owner": "x", "type": "widget"}})
+
+
+def test_consumer_signers_come_from_the_catalog():
+    from launchpad.v3.policies import consumer_signers
+    c = cat(**{"shop-api": {"stack": "python-backend", "owner": "api-design", "providesApis": ["ctr-01"]},
+               "shop-web": {"stack": "nextjs-frontend", "owner": "web-design", "consumesApis": ["ctr-01"]},
+               "shop-billing": {"stack": "python-backend", "owner": "bill", "consumesApis": ["ctr-09"]}})
+    got = consumer_signers(c, "shop-api", lambda team: {"web-design": ["web-lead"]}.get(team, []))
+    assert got == {"shop-web": ["web-lead"]}
+    assert consumer_signers(c, "shop-web", lambda t: []) == {}

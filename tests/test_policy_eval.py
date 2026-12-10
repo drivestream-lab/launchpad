@@ -1455,7 +1455,8 @@ def test_both_branch_checks_name_the_same_accepted_heads() -> None:
     """LP-12: policy-branch-name and policy-merge-source list one set of heads for a base."""
     cfg = cfg_for()
     heads = pe.accepted_heads(cfg, "integration")
-    assert heads == ("{kind}/{id}, {kind}/{id}-integrate; {kind}/{id}-{task} for a shortcut kind: bug, incident-fix, "
+    assert heads == ("{kind}/{id}, {kind}/{id}-integrate, {kind}/{id}-{lane}, {kind}/{id}-contract-{contract}; "
+                     "{kind}/{id}-{task} for a shortcut kind: bug, incident-fix, "
                      "chore")
     _, name = pe.branch_name_verdict("hotfix", "develop", cfg)
     _, source = pe.merge_source_verdict("hotfix", "develop", cfg)
@@ -1497,3 +1498,31 @@ def test_a_commit_with_no_github_author_fails_closed() -> None:
     assert not v.ok and "unattributed commits ddddddd:" in v.why and "user.email" in v.why
     ok = verdicts(cfg, facts(WORK, "develop", reviews=[approve("ana")], **repair))["policy-gate"]
     assert "unattributed" not in ok.why
+
+
+def test_lane_and_contract_branches_are_classified() -> None:
+    """rc.9: the solution / plan papers and each contract have branches of their own."""
+    cfg = cfg_for()
+    assert pe.classify("initiative/INIT-SHOP-012-solution", cfg) == {"type": "lane", "kind": "initiative",
+                                                                    "id": "INIT-SHOP-012", "lane": "solution"}
+    got = pe.classify("initiative/INIT-SHOP-012-contract-CTR-01", cfg)
+    assert got["type"] == "contract_lane" and got["contract"] == "CTR-01"
+    assert pe.classify("initiative/INIT-SHOP-012-billing", cfg) is None or \
+        pe.classify("initiative/INIT-SHOP-012-billing", cfg)["type"] != "lane"
+
+
+def test_a_contract_gate_needs_the_provider_and_every_consumer(monkeypatch) -> None:
+    """#184: one attestation per consumer repo's owner, plus the provider's design decider."""
+    cfg = cfg_for()
+    rule = cfg["gates"]["contract"]
+    rule["consumer_signers"] = {"shop-web": ["web-lead"], "shop-mobile": ["mob-lead"]}
+    provider = rule["deciders"][0]
+    repair = {"title": "repair: contract INIT-SHOP-012", "ancestors": {HEAD, "c" * 40}}
+    for signed, want in (([provider], ["shop-web", "shop-mobile"]), ([provider, "web-lead"], ["shop-mobile"]),
+                         (["web-lead", "mob-lead"], ["provider's"])):
+        monkeypatch.setattr(pe, "accepted_attestations", lambda c, f, g, k, s=signed: (list(s), []))
+        v = verdicts(cfg, facts(WORK, "develop", **repair))["policy-gate"]
+        assert not v.ok and all(w in v.why for w in want), (signed, v.why)
+    monkeypatch.setattr(pe, "accepted_attestations", lambda c, f, g, k: ([provider, "web-lead", "mob-lead"], []))
+    v = verdicts(cfg, facts(WORK, "develop", **repair))["policy-gate"]
+    assert "consumer" not in v.why and "provider's" not in v.why

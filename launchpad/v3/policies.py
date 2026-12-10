@@ -161,6 +161,32 @@ def autonomy_table(lock: dict[str, Any], gov: Any) -> dict[str, Any]:
     return out
 
 
+def catalog_beside(gov: Any) -> Any:
+    """The service catalog beside the governance file (config/service-catalog-*.yaml), or None."""
+    path = getattr(gov, "_path", "") or ""
+    if not path:
+        return None
+    from launchpad.schema.catalog import load_catalog
+    files = sorted(Path(path).parent.glob("service-catalog-*.yaml"))
+    try:
+        return load_catalog(files[0]) if files else None
+    except Exception:  # noqa: BLE001 — an unreadable catalog is reported by status, not here
+        return None
+
+
+def consumer_signers(catalog: Any, repo: str, members: Callable[[str], list[str]]) -> dict[str, list[str]]:
+    """rc.9 (#184): who signs a contract gate for each consumer of what this repo provides — the members of each
+    consumer repo's owner team (catalog consumesApis ∩ this repo's providesApis). Setup data, never PR content."""
+    if catalog is None or repo not in catalog.services:
+        return {}
+    out: dict[str, list[str]] = {}
+    for api in catalog.services[repo].providesApis:
+        for c in catalog.consumers_of(api):
+            if c != repo and catalog.services[c].owner:
+                out[c] = sorted(members(catalog.services[c].owner))
+    return dict(sorted(out.items()))
+
+
 def policy_config(
     lock: dict[str, Any],
     gov: Any,
@@ -206,6 +232,11 @@ def policy_config(
             diff = {k: v for k, v in own.items() if v != base[k]}
             if diff:
                 by_kind[kind] = diff
+        if spec.get("consumers_sign"):
+            signers = consumer_signers(catalog_beside(gov), repo, members)
+            if signers:
+                base["consumer_signers"] = signers
+                base["attesters"] = sorted(set(base["attesters"]) | {x for v in signers.values() for x in v})
         contains = spec.get("contains")
         if isinstance(contains, dict):
             base["contains"] = {k: contains[k] for k in ("branch", "applies_to", "refuses") if k in contains}
@@ -264,6 +295,8 @@ def policy_config(
         "branches": {
             **patterns,
             "match_order": match_order(patterns, names),
+            # rc.9: lanes whose papers go on {kind}/{id}-{lane} (meta lanes beside pm; the contract has its own)
+            "lanes": list(b.get("lanes") or []),
             "accepts": {r: list(s.get("accepts") or []) for r, s in b["roles"].items()},
             "accepts_shortcut": {r: list(s.get("accepts_shortcut") or []) for r, s in b["roles"].items()},
         },
