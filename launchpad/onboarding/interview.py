@@ -243,9 +243,11 @@ meta:
   # template: gh:drivestream-lab/tenant-meta-foundation
   # ref: v0.1.0
   # context:
-  #   project_name: {org}
-  #   programme_slug: <slug>
-  #   github_org: {org}
+  #   meta_repo: <meta-repo>
+  #   client_id: <slug>
+  #   display_name: <Programme name>
+  #   org: {org}
+  #   forge_type: github
 
 # App repos — add a block for each repo when you are ready to scaffold.
 repos: {{}}
@@ -255,11 +257,11 @@ repos: {{}}
   #   enabled: true
   #   engine: cookiecutter
   #   template: gh:drivestream-lab/python-fastapi-foundation
-  #   ref: v0.3.0
+  #   ref: v0.3.5
   #   context:
-  #     project_name: <repo-name>
-  #     has_kafka: false
-  #     has_postgres: true
+  #     service_name: <repo-name>
+  #     service_description: <one line>
+  #     default_port: "8000"
 
   # ── Next.js BFF / frontend ───────────────────────────────────────────────
   # <repo-name>:
@@ -268,8 +270,11 @@ repos: {{}}
   #   template: gh:drivestream-lab/nextjs-bff-foundation
   #   ref: v0.1.0
   #   context:
-  #     project_name: <repo-name>
-  #     has_graphql: false
+  #     portal_name: <repo-name>
+  #     portal_description: <one line>
+  #     default_port: "3000"
+  #     upstream_service_name: <api-repo-name>
+  #     auth_mode: dev-stub
 """
 
 

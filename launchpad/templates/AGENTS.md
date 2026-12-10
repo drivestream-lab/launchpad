@@ -7,7 +7,7 @@ Shared rules: **`.cursor/rules/*.mdc`** (git submodule, pinned at **{{RULES_PIN}
 
 Agent skills: **`prayog-skills/`** (git submodule at root, pinned at **{{AGENT_SKILLS_REF}}**) — {{AGENT_SKILLS_SLASH_LIST}}.
 
-Runtimes: `.agents/skills/` (Cursor / PI / OpenCode) and `.claude/skills/` (Claude Code).
+Runtimes: {{SKILL_RUNTIMES}}.
 Open the **repo root**. Re-run `launchpad apply-harness --repo {{SERVICE_NAME}} --apply` after clone.
 
 **Do not edit** `.cursor/rules/`. Skill changes go upstream in prayog-skills.

@@ -5,7 +5,7 @@ PM workspace for **{{ORG}}** (`{{META_REPO}}`).
 <!-- launchpad:harness-start -->
 ## Harness (managed by launchpad — do not edit)
 
-Installed under **`.harness/skills/<skill>/`** (hub) mirrored to **`.agents/skills/`** and **`.claude/skills/`**:
+Installed under **`.harness/skills/<skill>/`** (hub) mirrored to {{SKILL_RUNTIMES}}:
 
 - Prayog PM bundle @ **{{AGENT_SKILLS_REF}}**: {{AGENT_SKILLS_SLASH_LIST}}
 - Walk: `/write-outline` → `/write-prd` → `/run-readiness` (PM, in a fresh chat; it asks the promote question) → `/write-prd` promote → `/sign-gate`. `/ground-prd` is on the service repo.

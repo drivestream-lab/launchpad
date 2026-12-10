@@ -208,7 +208,12 @@ def _checkout(repo_path: Path, branch: str) -> None:
     def git(*args: str) -> subprocess.CompletedProcess:
         return subprocess.run(["git", *args], cwd=repo_path, capture_output=True, text=True)
 
-    if not (repo_path / ".git").is_dir() or git("branch", "--show-current").stdout.strip() == branch:
+    if not (repo_path / ".git").is_dir():
+        return
+    # origin/HEAD follows the default branch init-client just set (a clone taken before still points at main)
+    if git("fetch", "origin", branch).returncode == 0:
+        git("remote", "set-head", "origin", branch)
+    if git("branch", "--show-current").stdout.strip() == branch:
         return
     if git("status", "--porcelain").stdout.strip():
         print(f"  [–] the clone has uncommitted changes; switch to {branch} yourself: git -C {repo_path} switch {branch}")

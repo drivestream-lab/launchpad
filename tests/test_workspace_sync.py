@@ -42,3 +42,19 @@ def test_unreadable_repos_are_a_setup_gap(tmp_path, monkeypatch, capsys):
     rc = ws.run_workspace_sync(config_dir=cfg, workspace=tmp_path, meta=tmp_path / "acme-meta", apply=False)
     out = capsys.readouterr().out
     assert rc == 1 and "NOT readable" in out and "grant read access" in out.replace("\n", " ")
+
+
+def test_checkout_points_origin_head_at_the_integration_branch(tmp_path):
+    """#177: after init-client a clone's origin/HEAD follows the develop default, not main."""
+    import subprocess
+    from launchpad.commands.init_client import _checkout
+    g = lambda *a, cwd: subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True, text=True).stdout
+    origin = tmp_path / "o.git"
+    g("init", "-q", "--bare", "-b", "main", str(origin), cwd=tmp_path)
+    w = tmp_path / "w"
+    g("clone", "-q", str(origin), str(w), cwd=tmp_path)
+    g("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "x", cwd=w)
+    g("push", "-q", "origin", "HEAD:main", "HEAD:develop", cwd=w)
+    g("remote", "set-head", "origin", "main", cwd=w)
+    _checkout(w, "develop")
+    assert g("symbolic-ref", "refs/remotes/origin/HEAD", cwd=w).strip() == "refs/remotes/origin/develop"

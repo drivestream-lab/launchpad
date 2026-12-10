@@ -152,8 +152,10 @@ def _latest_tag(org: str, repo: str) -> str | None:
         r = httpx.get(
             f"https://api.github.com/repos/{org}/{repo}/tags",
             timeout=_API_TIMEOUT,
-            headers={"Accept": "application/vnd.github+json"},
-        )
+            headers={"Accept": "application/vnd.github+json",
+                     **({"Authorization": f"Bearer {tok}"} if (tok := os.environ.get("GITHUB_TOKEN")
+                                                              or os.environ.get("GH_TOKEN")) else {})},
+        )  # the token: foundation templates are often private (unauthenticated: 404 → "check unavailable")
         if r.status_code == 200:
             tags = r.json()
             if tags:

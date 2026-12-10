@@ -92,7 +92,7 @@ Open the **repo root** in your runtime:
 
 | Runtime | Skills at | Invoke |
 |---|---|---|
-| Cursor, PI, OpenCode | `.agents/skills/<name>/` | `/<name>` |
+| Cursor, PI, OpenCode | `.agents/skills/<name>/` (or `.cursor/skills/` when the harness profile lists it in `skill_runtimes`) | `/<name>` |
 | Claude Code | `.claude/skills/<name>/` | `/<name>` |
 
 What to run, who signs and where artifacts go: prayog

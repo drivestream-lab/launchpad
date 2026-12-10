@@ -110,6 +110,15 @@ def _seed_harness_pin(
     print(f"  ✔  harness-pin generated  (profile: {profile_name})")
 
 
+_RUNTIME_NAMES = {".agents/skills": "Cursor / PI / OpenCode", ".claude/skills": "Claude Code",
+                  ".cursor/skills": "Cursor"}
+
+
+def runtime_text(roots: list[str]) -> str:
+    """The skill roots this profile materializes (harness skill_runtimes), each with the runtimes that read it."""
+    return " and ".join(f"`{r}/`" + (f" ({_RUNTIME_NAMES[r]})" if r in _RUNTIME_NAMES else "") for r in roots)
+
+
 def _fill_agents_placeholders(
     content: str,
     *,
@@ -141,6 +150,7 @@ def _fill_agents_placeholders(
         "{{BOARD_URL}}", board_url or f"https://github.com/orgs/{org}/projects"
     )
     filled = filled.replace("{{AGENT_SKILLS_SLASH_LIST}}", slash_list(skill_names))
+    filled = filled.replace("{{SKILL_RUNTIMES}}", runtime_text(profile.skill_runtimes))
     filled = filled.replace("{{CHECK_COMMAND}}", "")
     filled = filled.replace("{{TEST_COMMAND}}", "")
     filled = filled.replace("{{VERIFY_SMOKE}}", "")
