@@ -625,7 +625,8 @@
     "on-behalf-of": "3.0.0-rc.9",
     "agent-model": "3.0.0-rc.9",
     "answered-by-policy": "3.0.0-rc.9",
-    "question-heading": "3.0.0-rc.9"
+    "question-heading": "3.0.0-rc.9",
+    "sources": "3.0.0-rc.9"
   },
   "stamp_agent_fields": [
     "on-behalf-of",
@@ -1476,6 +1477,12 @@
         "prd-candidate",
         "prd"
       ],
+      "consumes": [
+        {
+          "artifact": "outline",
+          "mandatory": false
+        }
+      ],
       "forge": {
         "commit_workspace": "required"
       }
@@ -1501,6 +1508,16 @@
       "produces": [
         "readiness-report",
         "question-log"
+      ],
+      "consumes": [
+        {
+          "artifact": "prd-candidate",
+          "mandatory": true
+        },
+        {
+          "artifact": "outline",
+          "mandatory": false
+        }
       ],
       "forge": {
         "commit_workspace": "required"
@@ -1559,6 +1576,20 @@
         "grounding-prd",
         "grounding-intake"
       ],
+      "consumes": [
+        {
+          "artifact": "prd",
+          "mandatory": true
+        },
+        {
+          "artifact": "solution",
+          "mandatory": false
+        },
+        {
+          "artifact": "contract",
+          "mandatory": false
+        }
+      ],
       "forge": {
         "commit_workspace": "required"
       }
@@ -1579,6 +1610,20 @@
         "spec-questions",
         "adr"
       ],
+      "consumes": [
+        {
+          "artifact": "grounding-report",
+          "mandatory": true
+        },
+        {
+          "artifact": "solution",
+          "mandatory": false
+        },
+        {
+          "artifact": "contract",
+          "mandatory": false
+        }
+      ],
       "forge": {
         "commit_workspace": "required"
       }
@@ -1595,6 +1640,12 @@
       "validator": "tests_lint.py",
       "produces": [
         "test-cases"
+      ],
+      "consumes": [
+        {
+          "artifact": "spec",
+          "mandatory": true
+        }
       ],
       "forge": {
         "commit_workspace": "required"
@@ -1619,6 +1670,16 @@
       "validator": "review_lint.py",
       "produces": [
         "spec-review"
+      ],
+      "consumes": [
+        {
+          "artifact": "spec",
+          "mandatory": true
+        },
+        {
+          "artifact": "test-cases",
+          "mandatory": true
+        }
       ],
       "forge": {
         "commit_workspace": "optional"
@@ -1675,6 +1736,16 @@
         "tests",
         "task-record"
       ],
+      "consumes": [
+        {
+          "artifact": "work-manifest",
+          "mandatory": true
+        },
+        {
+          "artifact": "test-cases",
+          "mandatory": true
+        }
+      ],
       "forge": {
         "commit_workspace": "required"
       }
@@ -1708,6 +1779,12 @@
       "validator": "change_review_lint.py",
       "produces": [
         "change-review"
+      ],
+      "consumes": [
+        {
+          "artifact": "task-record",
+          "mandatory": true
+        }
       ],
       "forge": {
         "commit_workspace": "optional"
@@ -1746,6 +1823,12 @@
       "validator": "closeout_lint.py",
       "produces": [
         "closeout"
+      ],
+      "consumes": [
+        {
+          "artifact": "work-manifest",
+          "mandatory": true
+        }
       ],
       "forge": {
         "commit_workspace": "required"
