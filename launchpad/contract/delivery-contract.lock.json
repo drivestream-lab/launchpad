@@ -3580,93 +3580,29 @@
       ]
     }
   },
-  "reviewers": {
+  "code_owners": {
     "meta": [
       {
-        "path": "docs/outline/",
-        "decider": "intent-decider",
-        "mode": "blocking"
-      },
-      {
-        "path": "docs/prd/",
-        "decider": "intent-decider",
-        "mode": "blocking"
-      },
-      {
-        "path": ".github/workflows/",
-        "decider": "release-decider",
-        "mode": "blocking"
-      },
-      {
         "path": "*",
-        "decider": "intent-decider",
-        "mode": "advisory"
+        "decider": "intent-decider"
       }
     ],
     "service": [
       {
-        "path": "docs/spec/",
-        "decider": "design-decider",
-        "mode": "blocking"
-      },
-      {
-        "path": "docs/incident/",
-        "decider": "housekeeping-decider",
-        "mode": "advisory"
-      },
-      {
-        "path": ".github/workflows/",
-        "decider": "release-decider",
-        "mode": "blocking"
-      },
-      {
         "path": "*",
-        "decider": "design-decider",
-        "mode": "advisory"
+        "decider": "design-decider"
       }
     ],
     "frontend": [
       {
-        "path": "docs/spec/",
-        "decider": "design-decider",
-        "mode": "blocking"
-      },
-      {
-        "path": "docs/incident/",
-        "decider": "housekeeping-decider",
-        "mode": "advisory"
-      },
-      {
-        "path": ".github/workflows/",
-        "decider": "release-decider",
-        "mode": "blocking"
-      },
-      {
         "path": "*",
-        "decider": "design-decider",
-        "mode": "advisory"
+        "decider": "design-decider"
       }
     ],
     "infra": [
       {
-        "path": "docs/spec/",
-        "decider": "design-decider",
-        "mode": "blocking"
-      },
-      {
-        "path": "docs/incident/",
-        "decider": "housekeeping-decider",
-        "mode": "advisory"
-      },
-      {
-        "path": ".github/workflows/",
-        "decider": "release-decider",
-        "mode": "blocking"
-      },
-      {
         "path": "*",
-        "decider": "design-decider",
-        "mode": "advisory"
+        "decider": "design-decider"
       }
     ]
   },
@@ -3887,7 +3823,7 @@
       "wave_signoff": "a wave_signoff option",
       "verified_label": "task/verified",
       "guarded_paths": "[{path, deciders: [login]}]",
-      "owners": "[{path, deciders: [login]}] \u2014 the code-owner map, from github.reviewers",
+      "owners": "[{path, deciders: [login]}] \u2014 the code-owner map, from github.code_owners and governance code_owners_extra",
       "gates": "{<gate>: {decider_team: slug, deciders: [login], attesters: [login], signs: [artifact path template], drops: [artifact path template], sign: \"/sign-gate <gate> {id}\"}} \u2014 drops: the artifacts whose drop-at is the gate \u2014 signs empty: a decider approval is the sign; signs set: an accepted attestation (records.attestation.accept)",
       "attestation_digest": "the lock attestation_digest (records.attestation.digest without the example): the rule the evaluator verifies digests with",
       "agents": "[login] \u2014 governance agents (any other identity is a person)",

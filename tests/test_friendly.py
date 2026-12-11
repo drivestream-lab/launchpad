@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from launchpad.v3 import team_check
-from launchpad.v3.reviewers import ReviewersError, render_reviewers
+from launchpad.v3.codeowners import CodeOwnersError, render_codeowners
 
 ROOT = Path(__file__).resolve().parent.parent
 FIX_WORDS = ("launchpad ", "gh api", "add ", "set ", "run ", "reinstall", "declare", "list them")
@@ -25,7 +25,7 @@ def test_every_command_ends_with_a_next_box() -> None:
     assert not missing, f"commands without a NEXT box: {missing}"
 
 
-LOCK = {"reviewers": {"meta": [{"path": "docs/prd/", "decider": "intent-decider", "mode": "blocking"}]}}
+LOCK = {"code_owners": {"meta": [{"path": "*", "decider": "intent-decider"}]}}
 
 
 @pytest.mark.parametrize("kwargs", [
@@ -36,8 +36,8 @@ LOCK = {"reviewers": {"meta": [{"path": "docs/prd/", "decider": "intent-decider"
 ])
 def test_reviewer_refusals_name_the_fix(kwargs) -> None:
     role = kwargs.pop("role")
-    with pytest.raises(ReviewersError) as exc:
-        render_reviewers(LOCK, role, **kwargs)
+    with pytest.raises(CodeOwnersError) as exc:
+        render_codeowners(LOCK, role, **kwargs)
     assert _has_fix(str(exc.value)), str(exc.value)
 
 
@@ -68,7 +68,7 @@ def test_team_problems_name_the_fix() -> None:
     assert len(msgs) == 3 and all(_has_fix(m) for m in msgs), msgs
 
 
-def test_every_decider_team_is_checked_not_only_blocking_reviewers() -> None:
+def test_every_decider_team_is_checked_not_only_code_owners() -> None:
     """FG-02: an empty closure team must not wait for closure to surface."""
     gh = _GH({"intent": ([{"login": "a"}], WRITE), "housekeeping": ([], WRITE)})
     roles = {"intent-decider": "intent", "housekeeping-decider": "housekeeping"}
@@ -262,14 +262,14 @@ def test_launchpad_code_names_no_prayog_branch() -> None:
 
 
 def test_a_reviewers_removal_is_never_silent() -> None:
-    """a regeneration that drops REVIEWERS lines names each one and how to keep it."""
-    from launchpad.v3.reviewers import removal_row, removed_lines
+    """a regeneration that drops CODEOWNERS lines names each one and how to keep it."""
+    from launchpad.v3.codeowners import removal_row, removed_lines
 
-    old = "docs/prd/ @o/pm blocking\ndocs/prd/ @o-bot blocking\n"
-    new = "docs/prd/ @o/pm blocking\n"
+    old = "docs/prd/ @o/pm\ndocs/prd/ @o-bot\n"
+    new = "docs/prd/ @o/pm\n"
     for apply in (False, True):
         row = removal_row(removed_lines(old, new), apply=apply)
-        assert "docs/prd/ @o-bot blocking" in row and _has_fix(row), row
+        assert "docs/prd/ @o-bot" in row and _has_fix(row), row
 
 
 def test_a_worktree_never_reaches_a_next(tmp_path) -> None:
@@ -342,7 +342,7 @@ def test_the_interview_asks_autonomy_and_explains_verify(tmp_path, monkeypatch) 
         assert f"  {act}" in asked, f"autonomy act {act} not asked"
     text = out.getvalue()
     asked_keys = [k for k, spec in lock["governance"].items() if spec.get("preflight") != "launchpad"]
-    for key in [*asked_keys, "decider_source", "reviewers_extra"]:  # preflight keys are checks, not answers
+    for key in [*asked_keys, "decider_source", "code_owners_extra"]:  # preflight keys are checks, not answers
         assert f"({key})" in text, f"governance key {key} not asked"
     assert "EVERY task pull request waits for" in text and "verify: agent" in text
     assert "Recommended:" in text

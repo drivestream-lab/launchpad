@@ -4,7 +4,7 @@ Public commands:
   onboard interview   Day-0 interview → writes 5 config YAMLs locally
   init-client         Day-1 / Day-N GitHub setup (teams, repos, gitflow, board)
   apply-scaffold      Cookiecutter scaffold from scaffold-<org>.yaml
-  apply-harness       Pin contract, constitution + skills; REVIEWERS, generated policy checks
+  apply-harness       Pin contract, constitution + skills; CODEOWNERS, generated policy checks
   reset-harness       Clear local harness materialization before remount
   apply-gates         Create the contract labels + check each gate decider team
   apply-rulesets      Rulesets per branch role, declared bypass, Actions event policies

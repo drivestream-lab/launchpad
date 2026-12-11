@@ -15,7 +15,7 @@ from launchpad.v3.policies import (
     decider_drift, drift, ensure_event_policies, event_policy_problems, generated_files, list_event_policies, harness_pr_approval,
     policy_config, pr_needs, standing_branches,
 )
-from launchpad.v3.reviewers import render_reviewers
+from launchpad.v3.codeowners import render_codeowners
 from launchpad.v3.ruleset import BypassError, github_rulesets, resolve_bypass, ruleset_drift, ruleset_payload
 
 LOCK = load_lock()
@@ -42,8 +42,8 @@ def _gov(extra: dict | None = None, repo: dict | None = None) -> GovernanceSchem
 
 
 def _config(gov: GovernanceSchema, repo: str = "shop-api", role: str = "service") -> dict:
-    text = render_reviewers(LOCK, role, org="acme", delivery_roles=ROLES)
-    return policy_config(LOCK, gov, repo, repo_role=role, delivery_roles=ROLES, reviewers_text=text,
+    text = render_codeowners(LOCK, role, org="acme", delivery_roles=ROLES)
+    return policy_config(LOCK, gov, repo, repo_role=role, delivery_roles=ROLES, codeowners_text=text,
                          members=lambda t: MEMBERS.get(t, []))
 
 
@@ -68,7 +68,7 @@ def test_policy_json_has_the_contract_shape() -> None:
     assert cfg["gates"]["spec"]["attesters"] == []  # autonomy default: people sign
     assert "prd" not in cfg["gates"] and "harness" in cfg["gates"]  # meta gate not on a service repo
     assert cfg["guarded_paths"] == [{"path": ".github/", "decider_team": "shop-rel", "deciders": ["rel"]}]
-    assert {"path": "docs/spec/", "decider_team": "shop-arch", "deciders": ["ana", "raj"]} in cfg["owners"]
+    assert {"path": "*", "decider_team": "shop-arch", "deciders": ["ana", "raj"]} in cfg["owners"]
     assert cfg["verifiers"] == ["quinn"] and cfg["agents"] == ["shop-bot"]
     assert cfg["role_checks"]["feature"] == ["policy-gate", "policy-review"]
     assert "policy-audit" in cfg["role_checks"]["integration"]
@@ -651,8 +651,8 @@ def test_status_builds_the_expected_policy_files_from_the_integration_branch_pin
     repo.mkdir()
     git(repo, "init", "-q", "-b", "develop")
     git(repo, "submodule", "-q", "add", str(up), "prayog-skills")  # develop pins the new contract
-    text = render_reviewers(new, "service", org="acme", delivery_roles=ROLES)
-    cfg = policy_config(new, gov, "shop-api", repo_role="service", delivery_roles=ROLES, reviewers_text=text,
+    text = render_codeowners(new, "service", org="acme", delivery_roles=ROLES)
+    cfg = policy_config(new, gov, "shop-api", repo_role="service", delivery_roles=ROLES, codeowners_text=text,
                         members=lambda t: MEMBERS.get(t, []))
     for rel, body in generated_files(new, gov, cfg).items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)

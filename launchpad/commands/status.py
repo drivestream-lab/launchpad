@@ -519,25 +519,25 @@ def run_status(
 
 
 def _print_reviewer_teams_check(repo_path: Path, org: str, repo: str, policy: dict) -> bool:
-    """Blocking reviewer teams exist, have members and write access; CODEOWNERS has no errors on GitHub."""
-    from launchpad.v3.reviewers import ReviewersError, parse_reviewers
+    """Code-owner teams exist, have members and write access; CODEOWNERS has no errors on GitHub."""
+    from launchpad.v3.codeowners import CodeOwnersError, parse_codeowners
     from launchpad.v3.team_check import check_reviewer_teams, codeowners_errors
 
-    _section("Reviewer teams")
+    _section("Code-owner teams")
     if not (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")):
         print("  [!] not checked  (GITHUB_TOKEN not set)")
         return True
     try:
-        entries = parse_reviewers((repo_path / "REVIEWERS").read_text(encoding="utf-8"))
-    except ReviewersError as exc:
-        print(f"  [✗] REVIEWERS  ({exc})")
+        entries = parse_codeowners((repo_path / ".github" / "CODEOWNERS").read_text(encoding="utf-8"))
+    except CodeOwnersError as exc:
+        print(f"  [✗] CODEOWNERS  ({exc})")
         return True
     from launchpad.github_client import GitHubClient
     with GitHubClient(dry_run=False) as client:
         problems = check_reviewer_teams(client, org, repo, entries)
         problems += codeowners_errors(client, org, repo, str(policy.get("integration_branch") or "develop"))
     if not problems:
-        print("  [✔] every blocking team exists, has members and can write; CODEOWNERS has no errors")
+        print("  [✔] every code-owner team exists, has members and can write; CODEOWNERS has no errors")
         return False
     for p in problems:
         print(f"  [✗] {p}")
@@ -761,7 +761,7 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
                                        read_file,
                                        policy_config, pr_needs, team_members,
                                        unlisted_bots)
-    from launchpad.v3.reviewers import ReviewersError, render_reviewers
+    from launchpad.v3.codeowners import CodeOwnersError, render_codeowners
     from launchpad.v3.ruleset import (RULESET_NAME, BypassError, github_rulesets, resolve_bypass, resolve_check_apps,
                                       ruleset_drift)
 
@@ -791,13 +791,13 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
         written, paths = None, []
     else:
         try:
-            reviewers_text = render_reviewers(landed, role, org=org, delivery_roles=roles,
-                                              known_teams=set(gov.team_names), extra=gov.reviewers_extra(repo))
-        except ReviewersError as exc:
+            codeowners_text = render_codeowners(landed, role, org=org, delivery_roles=roles,
+                                              known_teams=set(gov.team_names), extra=gov.code_owners_extra(repo))
+        except CodeOwnersError as exc:
             print(f"  [✗] policy.json not checked: {exc}")
             return harness
         config = policy_config(landed, gov, repo, repo_role=role, delivery_roles=roles,
-                               reviewers_text=reviewers_text, members=team_members(gov, client))
+                               codeowners_text=codeowners_text, members=team_members(gov, client))
         lonely = independence_warning(config, flag, has_task_prs(landed, role))
         if lonely:
             print(f"  [!] {lonely}")
@@ -1178,7 +1178,7 @@ def _run_status(
                 drift_detected = True
                 gate_drift = True
     reviewer_drift = False
-    if clone_ok and (repo_path / "REVIEWERS").is_file():
+    if clone_ok and (repo_path / ".github" / "CODEOWNERS").is_file():
         if _print_reviewer_teams_check(repo_path, org, target, (gov.policy if gov else {}) or {}):
             drift_detected = True
             reviewer_drift = True

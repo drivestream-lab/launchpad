@@ -10,7 +10,7 @@ Flow:
      required checks, agent identities, autonomy (always asked — never
      applied silently), verifiers, independence, kind flows, item id formats
      and the programme and repo codes they name, bypass actors, decider
-     source, extra REVIEWERS lines
+     source, extra CODEOWNERS lines
   4. Creates <workspace>/<slug>-meta/config/ with all 5 YAML files
   5. Patches ~/.config/launchpad/clients.yaml with path + workspace
   6. Writes env.d/<slug>.env stub; prints NEXT
@@ -581,18 +581,18 @@ def ask_governance(lock: dict[str, Any], *, teams: list[str], org: str, slug: st
             out.write("    An Actions secret name: A-Z, 0-9, _\n")
         programme["decider_source"]["secret"] = secret
 
-    out.write("\n  Extra REVIEWERS lines (reviewers_extra) for the meta repo — owners the contract does not name, written after the\n"
-              "  contract's lines (the contract wins on the same path): 'path @owner blocking|advisory',\n"
+    out.write("\n  Extra CODEOWNERS lines (code_owners_extra) for the meta repo — owners the contract does not name, written after the\n"
+              "  contract's lines (the contract wins on the same path): 'path @owner',\n"
               "  comma-separated (owner: a team above or a login). Recommended: none.\n")
-    from launchpad.v3.reviewers import ENTRY_RE
+    from launchpad.v3.codeowners import ENTRY_RE
     while True:
-        extra = _ask_list("Extra REVIEWERS lines", input_fn=input_fn, out=out)
+        extra = _ask_list("Extra CODEOWNERS lines", input_fn=input_fn, out=out)
         bad = [e for e in extra if not ENTRY_RE.fullmatch(" ".join(e.split()))]
         if not bad:
             break
-        out.write(f"    Not REVIEWERS lines: {bad} (write 'path @owner blocking|advisory')\n")
+        out.write(f"    Not CODEOWNERS lines: {bad} (write 'path @owner')\n")
     if extra:
-        meta["reviewers_extra"] = [" ".join(e.split()) for e in extra]
+        meta["code_owners_extra"] = [" ".join(e.split()) for e in extra]
     return programme, meta, app
 
 

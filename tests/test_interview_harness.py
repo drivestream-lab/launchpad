@@ -85,7 +85,7 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
             "",  # the meta repo's code: the recommendation
             "team:nosuch", "org-admin",  # bypass (an undeclared team first)
             "",  # decider source: generated
-            "docs/runbooks/ @demo-prog-release advisory",  # extra REVIEWERS line
+            "docs/runbooks/ @demo-prog-release",  # an extra CODEOWNERS line
         ]
     )
     out = StringIO()
@@ -117,7 +117,7 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
     assert gov["bypass"] == [{"type": "org-admin"}]
     meta = gov["repos"]["demo-prog-meta"]
     assert meta["required_checks"] == {"feature": ["pytest", "bandit"]}
-    assert meta["reviewers_extra"] == ["docs/runbooks/ @demo-prog-release advisory"]
+    assert meta["code_owners_extra"] == ["docs/runbooks/ @demo-prog-release"]
     assert "task_gate" not in meta  # a meta repo has no task PRs; the answer goes into the app repo example
     raw = (cfg / "governance-demo-org.yaml").read_text()
     assert "#   task_gate: code-owner" in raw and "#   wave_signoff: label" in raw
@@ -129,7 +129,7 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
     assert "require_pr_reviews" not in gov["policy"]
     loaded = load_governance(cfg / "governance-demo-org.yaml")
     assert loaded.autonomy_for("verify", "bug") == "agent" and loaded.autonomy_for("sign", "bug", "prd") == "human"
-    assert loaded.reviewers_extra("demo-prog-meta") == ["docs/runbooks/ @demo-org/demo-prog-release advisory"]
+    assert loaded.code_owners_extra("demo-prog-meta") == ["docs/runbooks/ @demo-org/demo-prog-release"]
     load_harness(cfg / "harness-demo-org.yaml")
 
 

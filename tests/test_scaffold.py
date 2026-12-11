@@ -1,4 +1,4 @@
-"""Walking-skeleton v3 factory: REVIEWERS, folders, pin, readiness."""
+"""The governed-repo factory: CODEOWNERS, folders, pin, readiness."""
 
 from __future__ import annotations
 
@@ -13,11 +13,10 @@ from launchpad.v3.contract import load_lock
 from launchpad.v3.folders import artifact_layout, seed_artifact_folders
 from launchpad.v3.pin import PIN_CONTRACT, PIN_REF, load_pin_decision
 from launchpad.v3.readiness import check_governed_readiness
-from launchpad.v3.reviewers import (
-    ReviewersError,
-    generate_codeowners,
-    parse_reviewers,
-    render_reviewers,
+from launchpad.v3.codeowners import (
+    CodeOwnersError,
+    parse_codeowners,
+    render_codeowners,
 )
 from launchpad.v3.ruleset import github_ruleset_body, github_rulesets, ruleset_payload
 from launchpad.v3.scaffold import seed_governed_repo
@@ -62,8 +61,8 @@ def _write_policy_files(repo: Path, role: str) -> None:
     lock = load_lock()
     gov = GovernanceSchema({"org": "drivestream-lab", "programme_code": "DL", "stack_profiles": {"python-backend": "p"},
                             "teams": [{"name": "v3live-owners", "members": ["owner"]}]}, lock=lock)
-    text = render_reviewers(lock, role, org="drivestream-lab", delivery_roles=SEED_ROLES)
-    cfg = policy_config(lock, gov, repo.name, repo_role=role, delivery_roles=SEED_ROLES, reviewers_text=text,
+    text = render_codeowners(lock, role, org="drivestream-lab", delivery_roles=SEED_ROLES)
+    cfg = policy_config(lock, gov, repo.name, repo_role=role, delivery_roles=SEED_ROLES, codeowners_text=text,
                         members=lambda t: ["owner"])
     for rel, body in generated_files(lock, gov, cfg).items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -88,32 +87,18 @@ def test_packaged_pin_decision_matches_repo_root_copy():
     )
 
 
-def test_catch_all_blocking_rejected():
-    with pytest.raises(ReviewersError, match="catch-all blocking"):
-        parse_reviewers("* @x blocking\n")
+def test_a_line_is_path_and_owner_only():
+    with pytest.raises(CodeOwnersError, match="invalid CODEOWNERS line"):
+        parse_codeowners("* @x blocking\n")
+    assert [(e.path, e.owner) for e in parse_codeowners("# c\nsrc/ @org/team\n")] == [("src/", "@org/team")]
 
 
-def test_codeowners_from_blocking_only():
-    entries = parse_reviewers(
-        "docs/spec/ @tech-lead blocking\n"
-        "* @product-manager advisory\n"
-        ".github/workflows/ @platform-engineer blocking\n"
-    )
-    text = generate_codeowners(entries)
-    assert "docs/spec/ @tech-lead" in text
-    assert ".github/workflows/ @platform-engineer" in text
-    assert "* @product-manager" not in text
-    assert "advisory entries stay in the code-owner map" in text
-
-
-def test_deleting_blocking_entry_removes_codeowners_line():
-    before = parse_reviewers(
-        "src/payments/** @security-engineer blocking\n"
-        ".github/workflows/ @platform-engineer blocking\n"
-    )
-    after = parse_reviewers(".github/workflows/ @platform-engineer blocking\n")
-    assert "src/payments/** @security-engineer" in generate_codeowners(before)
-    assert "src/payments/** @security-engineer" not in generate_codeowners(after)
+def test_programme_lines_follow_the_contracts_and_never_replace_them():
+    lock = load_lock()
+    text = render_codeowners(lock, "service", org="o", delivery_roles=ROLES, known_teams={"v3live-owners"},
+                             extra=["src/payments/ @o/pay", "* @o/other"])
+    lines = [ln for ln in text.splitlines() if ln and not ln.startswith("#")]
+    assert lines == ["* @o/v3live-owners", "src/payments/ @o/pay"]  # the contract's catch-all wins on '*'
 
 
 def test_ruleset_per_branch_role_from_the_contract():
@@ -253,7 +238,6 @@ def test_seed_does_not_restore_deleted_item_papers(tmp_path: Path):
 @pytest.mark.parametrize(
     "gone,named",
     [
-        ("REVIEWERS", "REVIEWERS"),
         (".github/CODEOWNERS", "CODEOWNERS"),
         ("docs/spec", "docs/spec"),
         (".github/workflows/policy.yml", "generated policy check .github/workflows/policy.yml"),
@@ -373,23 +357,19 @@ ROLES = {d: "v3live-owners" for d in ("intent-decider", "design-decider", "relea
 
 def test_reviewers_come_from_the_contract_for_each_repo_role():
     lock = load_lock()
-    meta = render_reviewers(lock, "meta", org="drivestream-lab", delivery_roles=ROLES, known_teams={"v3live-owners"})
-    svc = render_reviewers(lock, "service", org="drivestream-lab", delivery_roles=ROLES, known_teams={"v3live-owners"})
-    assert "docs/prd/ @drivestream-lab/v3live-owners blocking" in meta
-    assert "docs/spec/" not in meta  # a meta repo never holds a spec
-    assert "docs/spec/ @drivestream-lab/v3live-owners blocking" in svc
-    assert "docs/prd/" not in svc
-    for text in (meta, svc):
-        assert "* @drivestream-lab/v3live-owners advisory" in text
-        parse_reviewers(text)  # never a blocking catch-all
+    meta = render_codeowners(lock, "meta", org="drivestream-lab", delivery_roles=ROLES, known_teams={"v3live-owners"})
+    svc = render_codeowners(lock, "service", org="drivestream-lab", delivery_roles=ROLES, known_teams={"v3live-owners"})
+    for text in (meta, svc):  # gates sign their papers; a code owner owns the rest of the repo
+        assert [ln for ln in text.splitlines() if ln and not ln.startswith("#")] == ["* @drivestream-lab/v3live-owners"]
+        parse_codeowners(text)
 
 
 def test_reviewers_need_a_team_for_every_decider_and_a_declared_team():
     lock = load_lock()
-    with pytest.raises(ReviewersError, match="delivery_roles has no team for intent-decider"):
-        render_reviewers(lock, "meta", org="drivestream-lab", delivery_roles={})
-    with pytest.raises(ReviewersError, match="not declared"):
-        render_reviewers(lock, "meta", org="drivestream-lab", delivery_roles=ROLES, known_teams={"other"})
+    with pytest.raises(CodeOwnersError, match="delivery_roles has no team for intent-decider"):
+        render_codeowners(lock, "meta", org="drivestream-lab", delivery_roles={})
+    with pytest.raises(CodeOwnersError, match="not declared"):
+        render_codeowners(lock, "meta", org="drivestream-lab", delivery_roles=ROLES, known_teams={"other"})
 
 
 def test_folders_come_from_the_contract():

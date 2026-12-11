@@ -22,7 +22,7 @@ from typing import Any
 
 SHIPPED_LOCK = Path(__file__).resolve().parent.parent / "contract" / "delivery-contract.lock.json"
 LOCK_NAME = "delivery-contract.lock.json"
-REQUIRED_KEYS = ("contract", "deciders", "repo_roles", "branches", "repo_layout", "reviewers", "rulesets",
+REQUIRED_KEYS = ("contract", "deciders", "repo_roles", "branches", "repo_layout", "code_owners", "rulesets",
                  "forge_actions", "board", "kinds", "labels", "gates", "kind_flows", "task_gates",
                  "wave_signoff", "agents", "autonomy", "teams", "governance")
 

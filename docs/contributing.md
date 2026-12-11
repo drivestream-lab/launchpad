@@ -22,7 +22,7 @@ a clone made from `examples/tenant-meta` ([join.md](join.md#2-register-the-progr
 | `launchpad/cli.py` | Entry point; its docstring is `launchpad --help` |
 | `launchpad/commands/` | One module per command |
 | `launchpad/schema/` | The five YAML kinds; governance keys are read from the contract lock |
-| `launchpad/v3/` | Contract-driven pieces: pin, rulesets, policy checks and evaluator, REVIEWERS, issue forms |
+| `launchpad/v3/` | Contract-driven pieces: pin, rulesets, policy checks and evaluator, CODEOWNERS, issue forms |
 | `launchpad/contract/delivery-contract.lock.json` | The shipped lock, synced from the pinned prayog tag |
 | `launchpad/templates/` | Files seeded into repos ([README](../launchpad/templates/README.md)) |
 | `launchpad/onboarding/` | `onboard interview` |

@@ -156,13 +156,12 @@ def test_decider_source() -> None:
     _refused("decider_source must be", extra={"decider_source": "generated"})
 
 
-def test_reviewers_extra() -> None:
-    gov = _gov(repo={"reviewers_extra": ["src/payments/  @acme-qa blocking", "docs/runbooks/ @someone advisory"]})
-    assert gov.reviewers_extra("shop-api") == ["src/payments/ @acme/acme-qa blocking",
-                                               "docs/runbooks/ @someone advisory"]
-    _refused("not a REVIEWERS line", repo={"reviewers_extra": ["src/ acme-qa blocking"]})
-    _refused("catch-all blocking", repo={"reviewers_extra": ["* @acme-qa blocking"]})
-    _refused("already has a contract reviewer line", repo={"reviewers_extra": ["docs/spec/ @acme-qa blocking"]})
+def test_code_owners_extra() -> None:
+    gov = _gov(repo={"code_owners_extra": ["src/payments/  @acme-qa", "docs/runbooks/ @someone"]})
+    assert gov.code_owners_extra("shop-api") == ["src/payments/ @acme/acme-qa", "docs/runbooks/ @someone"]
+    _refused("not a CODEOWNERS line", repo={"code_owners_extra": ["src/ acme-qa"]})
+    _refused("not a CODEOWNERS line", repo={"code_owners_extra": ["src/ @acme-qa blocking"]})
+    _refused("already has a contract code-owner line", repo={"code_owners_extra": ["* @acme-qa"]})
 
 
 def test_teams_are_visible() -> None:

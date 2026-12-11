@@ -847,7 +847,7 @@ def test_the_branch_kinds_order_and_containment_come_from_the_lock() -> None:
     gov = _gov(AGENTS)
     from test_policies import ROLES, MEMBERS
     from launchpad.v3.policies import policy_config
-    cfg = policy_config(lock, gov, "shop-api", repo_role="service", delivery_roles=ROLES, reviewers_text="",
+    cfg = policy_config(lock, gov, "shop-api", repo_role="service", delivery_roles=ROLES, codeowners_text="",
                         members=lambda t: MEMBERS.get(t, []))
     assert cfg["branches"]["integrate"] == "land/{kind}/{id}" and cfg["branches"]["match_order"][-1] == "work"
     head = "land/initiative/INIT-SHOP-012"
@@ -857,7 +857,7 @@ def test_the_branch_kinds_order_and_containment_come_from_the_lock() -> None:
     assert not ok and why == f"{head} lacks {OLD[:7]} — merge {FEATURE}"
     assert pe.route(cfg, facts(head, "develop"), "integration", pe.classify(head, cfg))[0] == ["integrate"]
     del lock["gates"]["integrate"]["contains"]
-    cfg = policy_config(lock, gov, "shop-api", repo_role="service", delivery_roles=ROLES, reviewers_text="",
+    cfg = policy_config(lock, gov, "shop-api", repo_role="service", delivery_roles=ROLES, codeowners_text="",
                         members=lambda t: MEMBERS.get(t, []))
     assert pe.merge_source_verdict(head, "develop", cfg, {FEATURE: (OLD, False)})[0]
 

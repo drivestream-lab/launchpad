@@ -32,7 +32,6 @@ def test_v2_workflow_seed_does_not_write_v3_files(tmp_path) -> None:
     )
     workflows = tmp_path / ".github" / "workflows"
     assert (workflows / "ci.yml").is_file()
-    assert not (tmp_path / "REVIEWERS").is_file()
 
 
 def test_v3_seed_keeps_applied_pin_ref(tmp_path) -> None:
@@ -67,7 +66,7 @@ def test_v3_seed_keeps_applied_pin_ref(tmp_path) -> None:
     assert PIN_REF not in text
 
 
-def test_v3_seed_binds_reviewers_to_org_teams(tmp_path) -> None:
+def test_seed_binds_code_owners_to_org_teams(tmp_path) -> None:
     _seed_v3_governed(
         tmp_path,
         delivery_contract="sdd-delivery/v3",
@@ -84,12 +83,9 @@ def test_v3_seed_binds_reviewers_to_org_teams(tmp_path) -> None:
         },
         known_teams={"v3live-owners"},
     )
-    reviewers = (tmp_path / "REVIEWERS").read_text(encoding="utf-8")
     codeowners = (tmp_path / ".github" / "CODEOWNERS").read_text(encoding="utf-8")
-    assert "@drivestream-lab/v3live-owners" in reviewers
-    assert "# programme" not in reviewers
-    assert "@product-manager" not in reviewers
-    assert "@drivestream-lab/v3live-owners" in codeowners
+    assert "* @drivestream-lab/v3live-owners" in codeowners
+    assert "# programme" not in codeowners
 
 
 def test_v3_seed_writes_governed_files(tmp_path) -> None:
@@ -109,7 +105,6 @@ def test_v3_seed_writes_governed_files(tmp_path) -> None:
         },
         known_teams={"v3live-owners"},
     )
-    assert (tmp_path / "REVIEWERS").is_file()
     assert (tmp_path / ".github" / "CODEOWNERS").is_file()
     assert not (tmp_path / ".github" / "workflows" / "deploy-stub.yml").exists()
     assert (tmp_path / ".harness-pin.yaml").is_file()
@@ -175,18 +170,17 @@ def test_v3_labels_are_profile_scoped():
     assert len(names) != 32
 
 
-def test_v3_seed_renders_programme_reviewers_after_the_contract(tmp_path) -> None:
+def test_seed_renders_programme_code_owners_after_the_contract(tmp_path) -> None:
     roles = {d: "v3live-owners" for d in ("intent-decider", "design-decider", "release-decider",
                                           "housekeeping-decider")}
     _seed_v3_governed(
         tmp_path, delivery_contract="sdd-delivery/v3", profile_name="python-backend", role="service",
         labels=_profile_labels("python-backend"), apply=True, org="drivestream-lab", delivery_roles=roles,
         known_teams={"v3live-owners"},
-        reviewers_extra=["src/payments/ @drivestream-lab/payments blocking", "docs/spec/ @someone blocking"],
+        code_owners_extra=["src/payments/ @drivestream-lab/payments", "* @someone"],
     )
-    reviewers = (tmp_path / "REVIEWERS").read_text(encoding="utf-8")
-    contract, programme = reviewers.split("# programme", 1)
-    assert "src/payments/ @drivestream-lab/payments blocking" in programme
-    assert "docs/spec/ @someone" not in reviewers  # the contract's line wins on the same path
-    assert "docs/spec/ @drivestream-lab/v3live-owners blocking" in contract
-    assert "src/payments/ @drivestream-lab/payments" in (tmp_path / ".github" / "CODEOWNERS").read_text()
+    codeowners = (tmp_path / ".github" / "CODEOWNERS").read_text(encoding="utf-8")
+    contract, programme = codeowners.split("# programme", 1)
+    assert "src/payments/ @drivestream-lab/payments" in programme
+    assert "@someone" not in codeowners  # the contract's line wins on the same path
+    assert "* @drivestream-lab/v3live-owners" in contract

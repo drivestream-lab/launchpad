@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Slice 4: v3 factory fixture, pin, REVIEWERS/CODEOWNERS, folders, readiness."""
+"""The governed-repo factory: fixture, pin, CODEOWNERS, folders, readiness."""
 
 from __future__ import annotations
 
@@ -88,7 +88,7 @@ def main() -> int:
         from launchpad.harness.skills_resolve import resolve_gate_resources
         from launchpad.v3.readiness import check_governed_readiness
         from launchpad.v3.contract import load_lock
-        from launchpad.v3.reviewers import ReviewersError, parse_reviewers, render_reviewers
+        from launchpad.v3.codeowners import CodeOwnersError, parse_codeowners, render_codeowners
         from launchpad.v3.ruleset import github_ruleset_body
         from launchpad.v3.scaffold import seed_governed_repo
         from launchpad.schema.governance import GovernanceSchema
@@ -101,9 +101,9 @@ def main() -> int:
         return 1
 
     try:
-        parse_reviewers("* @x blocking\n")
+        parse_codeowners("* @x blocking\n")
         fail("catch-all blocking was accepted", errors)
-    except ReviewersError:
+    except CodeOwnersError:
         pass
 
     gh_body = github_ruleset_body("integration", refs=["develop"])
@@ -121,17 +121,15 @@ def main() -> int:
     if methods != ["merge"]:
         fail(f"integration ruleset allowed_merge_methods {methods!r}, want ['merge']", errors)
 
-    bound = render_reviewers(
+    bound = render_codeowners(
         load_lock(),
         "meta",
         org="drivestream-lab",
         delivery_roles={d: "v3live-owners" for d in load_lock()["deciders"]},
         known_teams={"v3live-owners"},
     )
-    if "@drivestream-lab/v3live-owners" not in bound or "docs/prd/" not in bound:
-        fail("REVIEWERS were not generated from the contract with deciders bound to teams", errors)
-    if "docs/spec/" in bound:
-        fail("a meta repo's REVIEWERS must not name docs/spec/", errors)
+    if "* @drivestream-lab/v3live-owners" not in bound:
+        fail("CODEOWNERS was not generated from the contract's code owners with deciders bound to teams", errors)
 
     role_profiles = (("service", "python-backend"), ("meta", "meta-pm"))
     for role, profile in role_profiles:
@@ -163,7 +161,7 @@ def main() -> int:
                                     "teams": [{"name": "v3live-owners", "members": ["owner"]}]})
             roles = {d: "v3live-owners" for d in load_lock()["deciders"]}
             cfg = policy_config(load_lock(), gov, repo.name, repo_role=role, delivery_roles=roles,
-                                reviewers_text=(repo / "REVIEWERS").read_text(encoding="utf-8"),
+                                codeowners_text=(repo / ".github" / "CODEOWNERS").read_text(encoding="utf-8"),
                                 members=lambda t: ["owner"])
             for rel, text in generated_files(load_lock(), gov, cfg).items():
                 (repo / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -179,7 +177,7 @@ def main() -> int:
             if gaps:
                 fail(f"seeded {role} repo is not ready: {gaps}", errors)
             if role == "service":
-                (repo / "REVIEWERS").unlink()
+                (repo / ".github" / "CODEOWNERS").unlink()
                 gaps = check_governed_readiness(
                     repo,
                     role=role,
@@ -188,8 +186,8 @@ def main() -> int:
                     declared_role=role,
                     stack_profile=profile,
                 )
-                if not any("REVIEWERS" in item for item in gaps):
-                    fail("readiness did not name missing REVIEWERS", errors)
+                if not any("CODEOWNERS" in item for item in gaps):
+                    fail("readiness did not name missing CODEOWNERS", errors)
 
     if errors:
         print("FAIL  v3 factory fixture")
@@ -201,7 +199,7 @@ def main() -> int:
     print("PASS  ruleset per branch role: merge-commit-only, empty bypass, policy checks pinned")
     from launchpad.v3.pin import PIN_REF
     print(f"PASS  pin decision records {PIN_REF} as sdd-delivery/v3")
-    print("PASS  REVIEWERS, CODEOWNERS, folders, generated policy checks, readiness")
+    print("PASS  CODEOWNERS, folders, generated policy checks, readiness")
     return 0
 
 

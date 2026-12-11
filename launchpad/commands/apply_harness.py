@@ -52,7 +52,7 @@ from launchpad.schema.harness import HarnessProfile, load_harness
 from launchpad.schema.governance import load_governance
 from launchpad.ui import print_next_box
 from launchpad.v3.contract import load_lock
-from launchpad.v3.reviewers import ReviewersError, parse_reviewers, removal_row, removed_lines, render_reviewers
+from launchpad.v3.codeowners import CodeOwnersError, parse_codeowners, removal_row, removed_lines, render_codeowners
 from launchpad.v3.scaffold import seed_governed_repo
 from launchpad.v3.team_check import check_decider_teams, check_reviewer_teams
 
@@ -404,21 +404,21 @@ def _resolve_v3_labels(
 
 
 def _seed_policy_files(repo_path: Path, *, governance, role: str, org: str, delivery_roles: dict[str, str] | None,
-                       reviewers_extra: list[str] | None, known_teams: set[str] | None, apply: bool) -> None:
+                       code_owners_extra: list[str] | None, known_teams: set[str] | None, apply: bool) -> None:
     """Write the generated policy checks (policy.json, the evaluator, the policy workflows) from the pinned
     contract and governance (every v3 repo). Deciders: the bound teams' members on GitHub (the declared
     members without a token)."""
     from launchpad.v3.policies import generated_files, policy_config, team_members
     lock = load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL)
-    reviewers_text = render_reviewers(lock, role, org=org, delivery_roles=delivery_roles or {},
-                                      known_teams=known_teams, extra=reviewers_extra)
+    codeowners_text = render_codeowners(lock, role, org=org, delivery_roles=delivery_roles or {},
+                                      known_teams=known_teams, extra=code_owners_extra)
     client = None
     if os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"):
         from launchpad.github_client import GitHubClient
         client = GitHubClient(dry_run=False)
     try:
         config = policy_config(lock, governance, repo_path.name, repo_role=role, delivery_roles=delivery_roles or {},
-                               reviewers_text=reviewers_text, members=team_members(governance, client))
+                               codeowners_text=codeowners_text, members=team_members(governance, client))
     finally:
         if client is not None:
             client.close()
@@ -509,7 +509,7 @@ def _seed_v3_governed(
     role: str,
     labels: list[dict[str, str]],
     apply: bool,
-    reviewers_extra: list[str] | None = None,
+    code_owners_extra: list[str] | None = None,
     org: str = "",
     delivery_roles: dict[str, str] | None = None,
     known_teams: set[str] | None = None,
@@ -519,32 +519,32 @@ def _seed_v3_governed(
 ) -> None:
     if team_checker is not None:
         lock = load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL)
-        if known_teams is not None:  # every decider, on every repo role, before REVIEWERS is rendered
+        if known_teams is not None:  # every decider, on every repo role, before CODEOWNERS is rendered
             undeclared = [f"{d} → {t}: team {org}/{t} is not declared under teams: in governance-{org}.yaml"
                           for d in lock.get("deciders") or []
                           for t in [str((delivery_roles or {}).get(d) or "")] if t and t not in known_teams]
             if undeclared:
-                raise ReviewersError("decider teams are not declared — REVIEWERS / CODEOWNERS "
+                raise CodeOwnersError("decider teams are not declared — CODEOWNERS "
                                      + ("not written" if apply else "would not be written") + ":\n"
                                      + "\n".join(f"    {u}" for u in undeclared))
-        entries = parse_reviewers(render_reviewers(
+        entries = parse_codeowners(render_codeowners(
             lock, role, org=org, delivery_roles=delivery_roles or {}, known_teams=known_teams,
-            extra=reviewers_extra))
+            extra=code_owners_extra))
         problems = team_checker(entries)
         if problems:  # the dry run refuses exactly as apply would
             lines = "\n".join(f"    {p}" for p in problems)
-            raise ReviewersError(
-                "decider / reviewer teams are not ready on GitHub — REVIEWERS / CODEOWNERS "
+            raise CodeOwnersError(
+                "decider / code-owner teams are not ready on GitHub — CODEOWNERS "
                 + ("not written" if apply else "would not be written") + ":\n" + lines)
-    reviewers_file = repo_path / "REVIEWERS"
-    removed = removed_lines(reviewers_file.read_text(encoding="utf-8"), render_reviewers(
+    codeowners_file = repo_path / ".github" / "CODEOWNERS"
+    removed = removed_lines(codeowners_file.read_text(encoding="utf-8"), render_codeowners(
         load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL), role, org=org, delivery_roles=delivery_roles or {},
-        known_teams=known_teams, extra=reviewers_extra)) if reviewers_file.is_file() else []
+        known_teams=known_teams, extra=code_owners_extra)) if codeowners_file.is_file() else []
     planned = seed_governed_repo(
         repo_path,
         role=role,
         labels=labels,
-        reviewers_extra=reviewers_extra,
+        code_owners_extra=code_owners_extra,
         stack_profile=profile_name,
         apply=apply,
         org=org,
@@ -557,7 +557,7 @@ def _seed_v3_governed(
         print(f"{prefix}v3 {key}  →  {rel}")
     if governance is not None:
         _seed_policy_files(repo_path, governance=governance, role=role, org=org, delivery_roles=delivery_roles,
-                           reviewers_extra=reviewers_extra, known_teams=known_teams, apply=apply)
+                           code_owners_extra=code_owners_extra, known_teams=known_teams, apply=apply)
     if removed:
         print(f"{'    [dry-run] ' if not apply else '  !  '}{removal_row(removed, apply=apply, org=org, repo=repo_path.name)}")
 
@@ -570,7 +570,7 @@ def _refusal_next(message: str, meta: bool, target: str, org: str = "<org>") -> 
     import re
     missing = (re.search(r"team [\w.-]+/([\w.-]+) does not exist", message)
                or re.search(r"team [\w.-]+/([\w.-]+) is not declared", message)
-               or re.search(r"REVIEWERS team '([\w.-]+)' is not declared", message))
+               or re.search(r"code owner team '([\w.-]+)' is not declared", message))
     if missing:
         return (f"declare {missing.group(1)} under teams: in governance-{org}.yaml (or map the decider to an "
                 f"existing team in harness-{org}.yaml), then: {lp}init-client --meta --apply, "
@@ -662,7 +662,7 @@ def _apply_harness_to_repo(
     apply: bool = False,
     meta_templates: Path | None = None,
     repo_role: str = "",
-    reviewers_extra: list[str] | None = None,
+    code_owners_extra: list[str] | None = None,
     delivery_roles: dict[str, str] | None = None,
     known_teams: set[str] | None = None,
     governance=None,
@@ -856,7 +856,7 @@ def _apply_harness_to_repo(
                 profile_name=profile_name,
                 role=repo_role,
                 labels=v3_labels,
-                reviewers_extra=reviewers_extra,
+                code_owners_extra=code_owners_extra,
                 apply=False,
                 org=org,
                 delivery_roles=delivery_roles,
@@ -865,7 +865,7 @@ def _apply_harness_to_repo(
                 team_checker=_github_team_checker(org, target, delivery_roles),
                 governance=governance,
             )
-        except ReviewersError as exc:
+        except CodeOwnersError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
             print_next_box([_refusal_next(str(exc), target == meta_repo, target, org)])
             return 1
@@ -996,7 +996,7 @@ def _apply_harness_to_repo(
             profile_name=profile_name,
             role=repo_role,
             labels=v3_labels,
-            reviewers_extra=reviewers_extra,
+            code_owners_extra=code_owners_extra,
             apply=True,
             org=org,
             delivery_roles=delivery_roles,
@@ -1005,7 +1005,7 @@ def _apply_harness_to_repo(
             team_checker=_github_team_checker(org, target, delivery_roles),
             governance=governance,
         )
-    except (ReviewersError, ValueError) as exc:
+    except (CodeOwnersError, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         print_next_box([_refusal_next(str(exc), target == meta_repo, target, org)])
         return 1
@@ -1175,7 +1175,7 @@ def _run_apply_harness(
             apply=apply,
             meta_templates=cdir / "templates",
             repo_role=repo_role,
-            reviewers_extra=gov.reviewers_extra(target),
+            code_owners_extra=gov.code_owners_extra(target),
             delivery_roles=h.delivery_roles,
             known_teams=set(gov.team_names),
             governance=gov,
@@ -1217,13 +1217,13 @@ def _run_apply_harness(
             approval = harness_pr_approval(lock, gov, h.delivery_roles, changed)
             if approval:
                 next_steps.insert(1, approval)
-            if "REVIEWERS" in changed:
-                head = subprocess.run(["git", "show", "HEAD:REVIEWERS"], cwd=repo_path,
+            if ".github/CODEOWNERS" in changed:
+                head = subprocess.run(["git", "show", "HEAD:.github/CODEOWNERS"], cwd=repo_path,
                                       capture_output=True, text=True).stdout
-                dropped = removed_lines(head, (repo_path / "REVIEWERS").read_text(encoding="utf-8"))
+                dropped = removed_lines(head, (repo_path / ".github" / "CODEOWNERS").read_text(encoding="utf-8"))
                 if dropped:
-                    next_steps.insert(0, f"git -C {repo_path} diff REVIEWERS .github/CODEOWNERS   (check the "
-                                         f"{len(dropped)} removed reviewer line(s) before you land the pull request)")
+                    next_steps.insert(0, f"git -C {repo_path} diff .github/CODEOWNERS   (check the "
+                                         f"{len(dropped)} removed code-owner line(s) before you land the pull request)")
             policy_json = load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL)["policy_json"]["path"]
             first = subprocess.run(["git", "cat-file", "-e", f"HEAD:{policy_json}"], cwd=repo_path,
                                    capture_output=True).returncode != 0

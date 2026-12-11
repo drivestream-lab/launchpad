@@ -94,8 +94,8 @@ repos:
     required_checks:                # your CI's check names, per branch role
       feature: [pytest, bandit]
       integration: [pytest]
-    reviewers_extra:                # programme REVIEWERS lines after the contract's
-      - "src/payments/ @shop-qa blocking"
+    code_owners_extra:              # programme CODEOWNERS lines after the contract's
+      - "src/payments/ @shop-qa"
 
 # Programme-wide governance the contract declares
 programme_code: SHOP        # {prog} in the item id formats
@@ -155,7 +155,7 @@ recommendation, and writes each answer, even one equal to the default.
 | `required_checks` | `{branch-role: [check-name]}`, roles from `branches.roles` | the seeded `ci.yml` jobs (`ci`) on every role its pull requests run on | The programme's own CI checks that rulesets require on top of the contract's policy checks. Unset, the `ci` job launchpad seeds is required on integration, feature and release; set it to the checks your CI posts, or `{}` to require none. |
 | `code` | a code matching `item_id.code_pattern` (`^[A-Z][A-Z0-9]{1,9}$`) | none | The repo's short code, `{repo}` in the item id formats (the repo that holds the intake issue). Required on every repo once an effective format names `{repo}` (the default bug, chore and incident-fix formats do); codes are unique in the programme. The interview recommends one from the repo name without the programme prefix (`shop-api` → API). |
 | `check_apps` | `{check-name: GitHub App slug}` | {} | launchpad mechanics. Every required check is pinned to GitHub Actions (`integration_id` 15368), the seeded `ci` job included, so a status posted by hand never satisfies it. Name a check here only when another GitHub App posts it (e.g. `{sonarcloud: sonarcloud}`); `apply-rulesets` resolves the slug to the App's id and pins the check to it. |
-| `reviewers_extra` | REVIEWERS lines `path @owner blocking\|advisory` | [] | launchpad mechanics. Rendered after the contract's lines under a `# programme` marker; an owner that names a declared team becomes `@org/team`. A path the contract already owns is refused (the contract's line wins). No catch-all blocking. |
+| `code_owners_extra` | CODEOWNERS lines `path @owner` | [] | launchpad mechanics. Rendered after the contract's lines under a `# programme` marker; an owner that names a declared team becomes `@org/team`. A path the contract already owns is refused (the contract's line wins). The owners approve a task pull request at the `code-owner` task gate level. |
 
 ### Programme
 
@@ -196,7 +196,7 @@ governance stack_profiles key == repos.<name>.stack == harness profiles.<key>
 Profile aliases are refused. A stack is not a team (one team may own many
 stacks), and a scaffold flavour is not a stack. A repo has one stack.
 CODEOWNERS is not per stack: `apply-harness` renders it from the contract's
-REVIEWERS lines plus the repo's `reviewers_extra`.
+code owners (`github.code_owners`) plus the repo's `code_owners_extra`.
 
 Add a stack only when it needs a different constitution, a different repo
 layout (source roots, ADR folder) or a different skill lane. To add one:

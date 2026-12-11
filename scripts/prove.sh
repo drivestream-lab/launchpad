@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Wave oracle for contract-v3. Checks only gain; undoing a slice must fail.
+# Prove launchpad against the pinned contract. Checks only gain.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -44,10 +44,10 @@ check() {
   fi
 }
 
-# Slice 0 — bootstrap
+# bootstrap
 check "scripts/prove.sh is executable" test -x scripts/prove.sh
 
-# Slice 4 — v3 factory: pin, labels, REVIEWERS/CODEOWNERS, folders, generated policy checks, readiness
+# the governed-repo factory: pin, labels, CODEOWNERS, folders, generated policy checks, readiness
 check "scripts/prove_factory.py is executable" test -x scripts/prove_factory.py
 check "v3 factory fixture and ruleset defaults" "$PYTHON" scripts/prove_factory.py
 

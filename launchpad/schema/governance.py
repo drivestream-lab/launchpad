@@ -17,7 +17,7 @@ Three kinds of key, validated in one pass:
   check launchpad runs, not a file setting.
 - launchpad mechanics the contract leaves to the forge set-up: programme
   `decider_source` (where generated policy checks read decider teams), and
-  per repo `reviewers_extra` (programme REVIEWERS lines) and
+  per repo `code_owners_extra` (the programme's own CODEOWNERS lines) and
   `check_apps` (the GitHub App that posts a required check, when it is not
   GitHub Actions).
 
@@ -49,10 +49,10 @@ _BASE_REPO_KEYS = ("stack", "teams", "visibility", "description", "role")
 BYPASS_ACTOR_TYPES = {"team": "Team", "repository-role": "RepositoryRole", "integration": "Integration",
                       "org-admin": "OrganizationAdmin"}
 BYPASS_GITHUB_MODES = {"always": "always", "pull-request": "pull_request"}
-# launchpad mechanics (not delivery rules): the decider source; per repo programme REVIEWERS lines
+# launchpad mechanics (not delivery rules): the decider source; per repo programme CODEOWNERS lines
 DECIDER_SOURCES = ("generated", "app-token")
 _LAUNCHPAD_KEYS = ("decider_source",)
-_LAUNCHPAD_REPO_KEYS = ("reviewers_extra", "check_apps")
+_LAUNCHPAD_REPO_KEYS = ("code_owners_extra", "check_apps")
 _APP_SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62})$")
 # preflight requirements (governance keys marked preflight: launchpad) this launchpad checks
 PREFLIGHT_REQUIREMENTS = ("public-repo-or-paid-plan",)
@@ -260,8 +260,8 @@ class RepoEntry:
                 self.settings[key] = _validate_key(lock, key, spec, raw[key], where=f"repos.{name}.{key}",
                                                    path=path, teams=known_teams)
 
-        self.reviewers_extra: list[str] = _validate_reviewers_extra(
-            raw.get("reviewers_extra") or [], repo=name, role=role, lock=lock, path=path)
+        self.code_owners_extra: list[str] = _validate_code_owners_extra(
+            raw.get("code_owners_extra") or [], repo=name, role=role, lock=lock, path=path)
         self.check_apps: dict[str, str] = _validate_check_apps(raw.get("check_apps") or {}, repo=name, path=path)
 
 
@@ -279,26 +279,22 @@ def _validate_check_apps(apps: Any, *, repo: str, path: str) -> dict[str, str]:
     return dict(apps)
 
 
-def _validate_reviewers_extra(extra: Any, *, repo: str, role: str, lock: dict[str, Any], path: str) -> list[str]:
-    from launchpad.v3.reviewers import ENTRY_RE
-    where = f"repos.{repo}.reviewers_extra"
+def _validate_code_owners_extra(extra: Any, *, repo: str, role: str, lock: dict[str, Any], path: str) -> list[str]:
+    from launchpad.v3.codeowners import ENTRY_RE
+    where = f"repos.{repo}.code_owners_extra"
     if not isinstance(extra, list):
-        raise SchemaError(f"{where} must be a list of REVIEWERS lines", path=path,
-                          hint=f"e.g. {where}: [\"docs/runbooks/ @ops-team advisory\"]")
-    contract_paths = {r.get("path") for r in (lock.get("reviewers") or {}).get(role) or []} if role else set()
+        raise SchemaError(f"{where} must be a list of CODEOWNERS lines", path=path,
+                          hint=f"e.g. {where}: [\"src/payments/ @payments-team\"]")
+    contract_paths = {r.get("path") for r in (lock.get("code_owners") or {}).get(role) or []} if role else set()
     out: list[str] = []
     for line in extra:
         text = " ".join(str(line or "").split())
         m = ENTRY_RE.fullmatch(text)
         if not m:
-            raise SchemaError(f"{where}: {line!r} is not a REVIEWERS line", path=path,
-                              hint="write 'path @owner blocking|advisory' (owner: a team from teams:, @org/team "
-                                   "or a GitHub login)")
-        if m.group("path") == "*" and m.group("mode") == "blocking":
-            raise SchemaError(f"{where}: catch-all blocking ('* … blocking') is not allowed", path=path,
-                              hint="name a path, or make the catch-all advisory")
+            raise SchemaError(f"{where}: {line!r} is not a CODEOWNERS line", path=path,
+                              hint="write 'path @owner' (owner: a team from teams:, @org/team or a GitHub login)")
         if m.group("path") in contract_paths:
-            raise SchemaError(f"{where}: {m.group('path')} already has a contract reviewer line for role {role} "
+            raise SchemaError(f"{where}: {m.group('path')} already has a contract code-owner line for role {role} "
                               f"(the contract's line wins)", path=path,
                               hint=f"remove the line, or use a narrower path under {m.group('path')}")
         out.append(text)
@@ -868,11 +864,11 @@ class GovernanceSchema:
         entry = self.repos.get(repo)
         return dict(entry.check_apps) if entry else {}
 
-    def reviewers_extra(self, repo: str) -> list[str]:
-        """The repo's programme REVIEWERS lines, owners bound to @org/team when they name a declared team."""
+    def code_owners_extra(self, repo: str) -> list[str]:
+        """The repo's programme CODEOWNERS lines, owners bound to @org/team when they name a declared team."""
         entry = self.repos.get(repo)
         out = []
-        for line in (entry.reviewers_extra if entry else []):
+        for line in (entry.code_owners_extra if entry else []):
             path, owner, *rest = line.split()
             name = owner.lstrip("@")
             if "/" not in name and name in self.team_names:
@@ -958,7 +954,7 @@ class GovernanceSchema:
                     "description": r.description,
                     **({"role": r.role} if r.role else {}),
                     **r.settings,
-                    **({"reviewers_extra": r.reviewers_extra} if r.reviewers_extra else {}),
+                    **({"code_owners_extra": r.code_owners_extra} if r.code_owners_extra else {}),
                     **({"check_apps": r.check_apps} if r.check_apps else {}),
                 }
                 for name, r in self.repos.items()

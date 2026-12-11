@@ -115,10 +115,10 @@ def generated_checks(lock: dict[str, Any]) -> list[str]:
     return list(lock.get("policy_checks") or {})
 
 
-def owner_entries(reviewers_text: str) -> list[tuple[str, str]]:
-    """(path, owner) for every REVIEWERS line, blocking and advisory: the code-owner map."""
-    from launchpad.v3.reviewers import parse_reviewers
-    return [(e.path, e.owner.lstrip("@")) for e in parse_reviewers(reviewers_text)]
+def owner_entries(codeowners_text: str) -> list[tuple[str, str]]:
+    """(path, owner) for every CODEOWNERS line: the code-owner map."""
+    from launchpad.v3.codeowners import parse_codeowners
+    return [(e.path, e.owner.lstrip("@")) for e in parse_codeowners(codeowners_text)]
 
 
 def team_members(gov: Any, client: Any = None) -> Callable[[str], list[str]]:
@@ -169,7 +169,7 @@ def policy_config(
     *,
     repo_role: str,
     delivery_roles: dict[str, str],
-    reviewers_text: str,
+    codeowners_text: str,
     members: Callable[[str], list[str]],
 ) -> dict[str, Any]:
     """`.github/prayog/policy.json` for one repo (policy_json.shape, plus the branch model and routes the
@@ -216,7 +216,7 @@ def policy_config(
                             **({"lane": spec["merge"]["lane"]} if spec["merge"].get("lane") else {})}
 
     owners = []
-    for path, owner in owner_entries(reviewers_text):
+    for path, owner in owner_entries(codeowners_text):
         team = owner.split("/", 1)[1] if "/" in owner else ""
         owners.append({"path": path, "decider_team": team, "deciders": sorted(members(team)) if team else [owner]})
     guarded = [{"path": g["path"], **bound(str(g["decider"]))}
@@ -760,7 +760,7 @@ def ensure_event_policies(client: Any, org: str, repo: str, lock: dict[str, Any]
 _NEED_TEXT = {
     "verified": "{label} set by a non-author who verified it (verify: {verify})",
     "approval": "an approval on the head by a non-author (review: {review})",
-    "code-owner-approval": "an approval on the head from the code owners of every changed file (REVIEWERS)",
+    "code-owner-approval": "an approval on the head from the code owners of every changed file (CODEOWNERS)",
 }
 
 

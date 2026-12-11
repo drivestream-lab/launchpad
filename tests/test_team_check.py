@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from launchpad.commands.apply_harness import _seed_v3_governed
-from launchpad.v3.reviewers import ReviewerEntry, ReviewersError
+from launchpad.v3.codeowners import CodeOwner, CodeOwnersError
 from launchpad.v3.team_check import check_reviewer_teams
 
 
@@ -28,9 +28,8 @@ class FakeGitHub:
         return {"slug": slug}
 
 
-ENTRIES = [ReviewerEntry("docs/spec/", "@org/design", "blocking"),
-           ReviewerEntry("docs/incident/", "@org/ops", "advisory"),
-           ReviewerEntry(".github/workflows/", "@org/release", "blocking")]
+ENTRIES = [CodeOwner("docs/spec/", "@org/design"),
+           CodeOwner(".github/workflows/", "@org/release")]
 
 
 def test_ready_teams_pass() -> None:
@@ -47,8 +46,7 @@ def test_ready_teams_pass() -> None:
 ])
 def test_unready_teams_are_named_with_the_fix(teams, want) -> None:
     problems = check_reviewer_teams(FakeGitHub(teams), "org", "svc", ENTRIES)
-    assert any(want in p and p.endswith("(it reviews docs/spec/)") for p in problems), problems
-    assert not any("ops" in p for p in problems)  # advisory owners are not checked
+    assert any(want in p and p.endswith("(it owns docs/spec/)") for p in problems), problems
 
 
 def _seed(tmp_path: Path, apply: bool, checker) -> None:
@@ -60,18 +58,18 @@ def _seed(tmp_path: Path, apply: bool, checker) -> None:
                       team_checker=checker)
 
 
-def test_apply_refuses_to_write_reviewers_for_unready_teams(tmp_path: Path) -> None:
-    with pytest.raises(ReviewersError, match="not ready on GitHub"):
+def test_apply_refuses_to_write_codeowners_for_unready_teams(tmp_path: Path) -> None:
+    with pytest.raises(CodeOwnersError, match="not ready on GitHub"):
         _seed(tmp_path, True, lambda entries: ["docs/spec/: team org/owners has no members"])
-    assert not (tmp_path / "REVIEWERS").exists()
+    assert not (tmp_path / ".github" / "CODEOWNERS").exists()
 
 
 def test_dry_run_refuses_like_apply_and_apply_writes_when_ready(tmp_path: Path) -> None:
-    with pytest.raises(ReviewersError, match="would not be written"):
+    with pytest.raises(CodeOwnersError, match="would not be written"):
         _seed(tmp_path, False, lambda entries: ["team org/owners has no members"])
-    assert not (tmp_path / "REVIEWERS").is_file()
+    assert not (tmp_path / ".github" / "CODEOWNERS").is_file()
     _seed(tmp_path, True, lambda entries: [])
-    assert (tmp_path / "REVIEWERS").is_file()
+    assert (tmp_path / ".github" / "CODEOWNERS").is_file()
 
 
 @pytest.mark.parametrize("role", ["meta", "service"])
@@ -79,7 +77,7 @@ def test_an_undeclared_decider_team_is_refused_on_every_repo_role(tmp_path: Path
     roles = {d: "owners" for d in ("intent-decider", "design-decider", "release-decider")}
     roles["housekeeping-decider"] = "nosuch"
     (tmp_path / ".harness-pin.yaml").write_text("profile: x\n", encoding="utf-8")
-    with pytest.raises(ReviewersError, match="team org/nosuch is not declared"):
+    with pytest.raises(CodeOwnersError, match="team org/nosuch is not declared"):
         _seed_v3_governed(tmp_path, delivery_contract="sdd-delivery/v3", profile_name="python-backend", role=role,
                           labels=[], apply=False, org="org", delivery_roles=roles,
                           known_teams={"owners"}, pin_ref="contract-v3", team_checker=lambda e: [])
