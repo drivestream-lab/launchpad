@@ -244,8 +244,6 @@ def policy_config(
         "remove_on_push": list(lock["generated_workflows"]["policy"].get("removes_on_synchronize") or []),
         "hold_label": str((lock.get("hold") or {}).get("label") or ""),
         "board_marker": str(lock["board"]["marker"]),
-        "attestation_since": {k.split(".", 1)[1]: v for k, v in (lock.get("stamp_since") or {}).items()
-                              if k.startswith("attestation.")},
         "agents": agents,
         "autonomy": autonomy_table(lock, gov),
         **({"verifiers_team": verifiers_team, "verifiers": sorted(members(verifiers_team))} if verifiers_team else {}),

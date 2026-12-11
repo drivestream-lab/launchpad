@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""rc.2 slice 1: v3human recorded config (no Mandate); rc.8 governance read from the contract."""
+"""v3human recorded config (no Mandate); governance read from the contract."""
 
 from __future__ import annotations
 

@@ -194,65 +194,9 @@ def _insert_harness_block(text: str, block: str) -> str:
     return text[:insert_at] + "\n" + block + text[insert_at:].lstrip("\n")
 
 
-# Unmarked AGENTS.md: strip known factory prose before inserting the managed block
-# so older kit files do not keep duplicate Shared-rules / Delivery / Board sections.
-_FACTORY_SECTION_RES: tuple[re.Pattern[str], ...] = (
-    re.compile(
-        r"^## Harness\b.*?(?=^## |\Z)",
-        re.MULTILINE | re.DOTALL | re.IGNORECASE,
-    ),
-    re.compile(
-        r"^### Delivery bootstrap\b.*?(?=^#{1,3} |\Z)",
-        re.MULTILINE | re.DOTALL | re.IGNORECASE,
-    ),
-    re.compile(
-        r"^### Programme board\b.*?(?=^#{1,3} |\Z)",
-        re.MULTILINE | re.DOTALL | re.IGNORECASE,
-    ),
-)
-
-_FACTORY_LINE_RE = re.compile(
-    r"^(?:"
-    r"Shared rules:"
-    r"|Agent skills:"
-    r"|Prayog PM bundle"
-    r"|Installed under \*\*`"
-    r"|Pin record:"
-    r"|Re-sync after clone:"
-    r"|\*\*Do not edit\*\* `\.\s*cursor/rules"
-    r"|Skill changes go upstream"
-    r"|Community: `/prd`"
-    r")",
-    re.IGNORECASE,
-)
-
-
-def _strip_factory_owned_agents_prose(text: str) -> str:
-    """Remove unmarked factory-owned chunks; leave team sections intact."""
-    updated = text
-    for pattern in _FACTORY_SECTION_RES:
-        updated = pattern.sub("", updated)
-
-    kept: list[str] = []
-    for line in updated.splitlines(keepends=True):
-        stripped = line.lstrip()
-        if _FACTORY_LINE_RE.match(stripped):
-            continue
-        if ".agents/skills/prayog-skills/" in line:
-            # Stale nested path lines from pre-v0.5.20 kit templates
-            continue
-        kept.append(line)
-
-    # Collapse runs of blank lines left by stripped sections
-    cleaned = "".join(kept)
-    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
-    return cleaned.strip() + ("\n" if cleaned.strip() else "")
-
-
 def _prepare_unmarked_agents_for_insert(text: str, block: str) -> str:
-    """Insert managed harness block into unmarked AGENTS.md without duplicating factory prose."""
-    prepared = _strip_factory_owned_agents_prose(text)
-    return _insert_harness_block(prepared, block)
+    """Insert the managed harness block into a team's own (unmarked) AGENTS.md."""
+    return _insert_harness_block(text, block)
 
 
 def _render_agents_document(

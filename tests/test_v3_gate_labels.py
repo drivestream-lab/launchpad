@@ -8,7 +8,6 @@ from launchpad.harness.skills_resolve import resolve_delivery_contract, resolve_
 from launchpad.v3.contract import load_lock
 
 V3 = Path(__file__).resolve().parent / "fixtures" / "prayog-skills-v3"
-V2_LABELS = {"impact-map-lgtm", "spec-lgtm", "wave-accepted"}
 
 
 def test_v3_fixture_contract_id():
@@ -22,7 +21,6 @@ def test_v3_meta_labels_are_profile_scoped():
     assert "prd/revised" in names
     assert "hold" in names
     assert "spec/approved" not in names
-    assert names.isdisjoint(V2_LABELS)
     assert deciders["prd"] == ["intent-decider"]
     assert deciders["closure"] == ["housekeeping-decider"]
     assert "spec" not in deciders
@@ -33,7 +31,6 @@ def test_v3_app_labels_exclude_prd_gate():
     names = {item["name"] for item in labels}
     assert {"spec/approved", "wave/approved", "release/approved", "task/verified"} <= names
     assert "prd/approved" not in names
-    assert names.isdisjoint(V2_LABELS)
     lock = load_lock(V3)
     assert deciders["spec"] == [lock["gates"]["spec"]["decider"]]
     assert deciders["wave"] == [lock["gates"]["wave"]["decider"]]

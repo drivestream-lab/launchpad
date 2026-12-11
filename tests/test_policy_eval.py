@@ -1378,24 +1378,12 @@ def test_when_every_signer_is_an_author_policy_gate_names_the_fix() -> None:
 # ── attestations under stamp.since; upstream-heads naming an intake issue (prayog#176) ─────────
 
 
-def _without_algorithm(version: str) -> dict:
-    note = signed("prd", "pat", PRD)
-    body = note["body"].replace("  digest-algorithm: sha256\n", "").replace(
-        "    act: sign\n", f"    act: sign\n    skill-version: {version}\n")
-    return {**note, "body": body}
-
-
-def test_an_attestation_stamped_before_digest_algorithm_was_required_uses_the_contracts() -> None:
+def test_an_attestation_without_digest_algorithm_is_refused() -> None:
     cfg = cfg_for(name="shop-meta", role="meta")
-    since = cfg["attestation_since"]["digest-algorithm"]
+    note = signed("prd", "pat", PRD)
+    note = {**note, "body": note["body"].replace("  digest-algorithm: sha256\n", "")}
     prd = [{"filename": PRD, "status": "added"}]
-    old = facts("initiative/INIT-SHOP-012", "develop", files=prd, contents=at_head(PRD),
-                notes=[_without_algorithm("3.0.0-rc.7")])
-    assert pe.version_key("3.0.0-rc.7") < pe.version_key(since)
-    assert verdicts(cfg, old)["policy-gate"].ok
-    new = facts("initiative/INIT-SHOP-012", "develop", files=prd, contents=at_head(PRD),
-                notes=[_without_algorithm(since)])
-    v = verdicts(cfg, new)["policy-gate"]
+    v = verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=prd, contents=at_head(PRD), notes=[note]))["policy-gate"]
     assert not v.ok and "lacks digest-algorithm" in v.why
 
 

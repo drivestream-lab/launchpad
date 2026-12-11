@@ -616,18 +616,6 @@
     "design-ux": "author",
     "review-ux": "judge"
   },
-  "stamp_since": {
-    "act": "3.0.0-rc.8",
-    "actor-type": "3.0.0-rc.8",
-    "bad-supersedes": "3.0.0-rc.8",
-    "closeout.learnings": "3.0.0-rc.9",
-    "attestation.digest-algorithm": "3.0.0-rc.9",
-    "on-behalf-of": "3.0.0-rc.9",
-    "agent-model": "3.0.0-rc.9",
-    "answered-by-policy": "3.0.0-rc.9",
-    "question-heading": "3.0.0-rc.9",
-    "sources": "3.0.0-rc.9"
-  },
   "stamp_agent_fields": [
     "on-behalf-of",
     "model"
@@ -3254,7 +3242,7 @@
     },
     "question": {
       "name": "question to a person",
-      "format": "Q{n} of {total}"
+      "format": "Q{id} \u2014 {title} \u00b7 round {r}, {i} of {k}"
     },
     "checks": {
       "C": {

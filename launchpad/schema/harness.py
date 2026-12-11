@@ -232,7 +232,7 @@ class HarnessSchema:
             raise SchemaError(
                 f"delivery_contract must be sdd-delivery/v3 (got {self.delivery_contract or 'nothing'!r})",
                 path=p,
-                hint="set delivery_contract: sdd-delivery/v3 in this file; a v2 programme stays on launchpad v0.5.38",
+                hint="set delivery_contract: sdd-delivery/v3 in this file",
             )
         from launchpad.v3.pin import CHANNELS, DEFAULT_CHANNEL
         channel = str(raw.get("channel") or DEFAULT_CHANNEL).strip()

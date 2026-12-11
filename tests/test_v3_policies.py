@@ -454,7 +454,6 @@ def test_policy_json_carries_the_item_id_formats_and_codes() -> None:
     assert cfg["item_ids"] == {**LOCK["item_id"]["formats"], "spike": "SPK-{repo}-{issue}"}
     assert cfg["programme_code"] == "SHOP" and cfg["repo_codes"] == {"shop-meta": "META", "shop-api": "API"}
     assert cfg["board_marker"] == LOCK["board"]["marker"]  # read from the lock
-    assert cfg["attestation_since"]["digest-algorithm"] == LOCK["stamp_since"]["attestation.digest-algorithm"]
 
 
 def test_a_launchpad_change_takes_the_next_free_id_of_its_kind(tmp_path) -> None:

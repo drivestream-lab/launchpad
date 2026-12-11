@@ -18,11 +18,6 @@ sys.path.insert(0, str(ROOT))
 FIXTURE = ROOT / "tests" / "fixtures" / "prayog-skills-v3"
 CONTRACT = FIXTURE / "delivery-contract.yaml"
 WORKFLOW = FIXTURE / "workflow.yaml"
-V2_LABELS = {
-    "impact-map-lgtm",
-    "spec-lgtm",
-    "wave-accepted",
-}
 
 
 def fail(msg: str, errors: list[str]) -> None:
@@ -50,9 +45,6 @@ def main() -> int:
     names = {str(item.get("name") or "") for item in labels}
     if len(labels) != 32:
         fail(f"fixture label count {len(labels)} != 32", errors)
-    overlap = names & V2_LABELS
-    if overlap:
-        fail(f"v2 labels in v3 fixture: {sorted(overlap)}", errors)
     for needed in ("prd/approved", "spec/approved", "wave/approved", "hold"):
         if needed not in names:
             fail(f"missing label {needed}", errors)
@@ -67,8 +59,6 @@ def main() -> int:
             fail(f"{role} ruleset bypass must be empty by default (contract rulesets.common)", errors)
         if payload.get("enforcement") != "active":
             fail(f"{role} ruleset enforcement must be active", errors)
-        if "mandate/gate-decision" in payload.get("required_status_checks"):
-            fail(f"{role} ruleset must not require the retired mandate/gate-decision", errors)
 
     pin_decision = ROOT / "decisions" / "pin-prayog-skills-v3.yaml"
     packaged_pin = ROOT / "launchpad" / "decisions" / "pin-prayog-skills-v3.yaml"

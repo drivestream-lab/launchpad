@@ -13,7 +13,6 @@ import re
 from typing import Any
 
 
-V2_LABELS = {"impact-map-lgtm", "spec-lgtm", "wave-accepted"}
 RULESET_NAME = "sdd-governed"
 
 GITHUB_FREE_RULES_HINT = (

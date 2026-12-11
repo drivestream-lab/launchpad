@@ -12,7 +12,7 @@ from launchpad.v3.folders import artifact_layout
 from launchpad.v3.pin import PIN_CONTRACT, recorded_pin_ref
 from launchpad.v3.policies import BRANCH_CHECKS, EVALUATOR_PATH
 from launchpad.v3.reviewers import ReviewersError, generate_codeowners, parse_reviewers
-from launchpad.v3.ruleset import V2_LABELS, ruleset_payload
+from launchpad.v3.ruleset import ruleset_payload
 
 
 def _missing(name: str, errors: list[str]) -> None:
@@ -93,9 +93,6 @@ def check_governed_readiness(
         expected = [str(item) for item in expected_labels]
         if not expected:
             _missing("labels (no profile-scoped expected set)", errors)
-        overlap = set(names) & V2_LABELS
-        if overlap:
-            _missing(f"labels (v2 leftovers {sorted(overlap)})", errors)
         missing_names = sorted(set(expected) - set(names))
         extra = sorted(set(names) - set(expected))
         for name in missing_names:

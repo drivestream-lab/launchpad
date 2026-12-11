@@ -314,15 +314,6 @@ def _print_skills_drift(profile: Any, repo_path: Path, fix: str) -> tuple[bool, 
         return False, ""
 
     failed, warn = False, ""
-    legacy_nested = repo_path / ".agents" / "skills" / "prayog-skills"
-    if legacy_nested.is_dir() and not (repo_path / PRAYOG_SKILLS_SUBMODULE_REL).is_dir():
-        _section("Skills bundle  (prayog-skills)")
-        print(
-            "  [✗] local:     nested .agents/skills/prayog-skills/ "
-            f"(expected {PRAYOG_SKILLS_SUBMODULE_REL}/ at repo root — re-run apply-harness)"
-        )
-        failed = True
-
     for skill in profile.skills:
         f, w = _print_pin_freshness(section=f"Skills bundle  ({skill.repo})", repo_label=f"{skill.org}/{skill.repo}",
                                     declared_ref=skill.ref or "HEAD", submodule_rel=PRAYOG_SKILLS_SUBMODULE_REL,
@@ -414,7 +405,7 @@ def _print_delivery_contract_check(repo_path: Path, expected: str) -> bool:
         print(f"  [✗] {exc}")
         print(
             "      Bump skills[].ref to a GitHub release that ships "
-            "delivery-contract.yaml, or omit delivery_contract for a legacy pin"
+            "delivery-contract.yaml"
         )
         return True
     if actual == expected:
@@ -1174,12 +1165,8 @@ def _run_status(
     # ── PM view: constitution pins + foundation freshness ────────────────────
     gate_drift = False
     if profile and clone_ok and h:
-        if not h.delivery_contract:
-            _section("Delivery contract")
-            print("  [–] not declared  (legacy Prayog pin; gate checks skipped)")
-        else:
-            if _print_delivery_contract_check(repo_path, h.delivery_contract):
-                drift_detected = True
+        if _print_delivery_contract_check(repo_path, h.delivery_contract):
+            drift_detected = True
             if _print_delivery_gates_check(
                 repo_path,
                 profile_name,
