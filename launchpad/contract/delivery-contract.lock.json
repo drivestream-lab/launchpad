@@ -1070,7 +1070,7 @@
     },
     "contract": {
       "role": "service",
-      "path": "contracts/{contract}/v{version}/contract.md",
+      "path": "contracts/{id}-{contract}/v{version}/contract.md",
       "lifecycle": "keep-on-integration",
       "drop-at": null
     },

@@ -83,7 +83,7 @@ def _pattern_regex(pattern: str, cfg: dict[str, Any]) -> re.Pattern[str]:
     out = out.replace(r"\{wave\}", r"(?P<wave>\d+)")
     lanes = cfg["branches"].get("lanes") or []  # rc.9: the lanes with paper pull requests of their own
     out = out.replace(r"\{lane\}", "(?P<lane>" + ("|".join(re.escape(x) for x in lanes) or "(?!)") + ")")
-    out = out.replace(r"\{contract\}", r"(?P<contract>CTR-\d+)")
+    out = out.replace(r"\{contract\}", "(?P<contract>" + cfg["branches"].get("contract_id", r"(?!)") + ")")
     return re.compile(f"^{out}$")
 
 

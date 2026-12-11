@@ -267,6 +267,9 @@ def policy_config(
             "match_order": match_order(patterns, names),
             # rc.9: lanes whose papers go on {kind}/{id}-{lane} (meta lanes beside pm; the contract has its own)
             "lanes": list(b.get("lanes") or []),
+            # the contract id pattern from the id convention (ids.artifact: three letters, a hyphen, two digits)
+            "contract_id": next((rf"{p}-\d{{2,}}" for p, a in (lock.get("ids") or {}).get("artifact", {}).items()
+                                 if a.get("name") == "contract"), r"(?!)"),
             "accepts": {r: list(s.get("accepts") or []) for r, s in b["roles"].items()},
             "accepts_shortcut": {r: list(s.get("accepts_shortcut") or []) for r, s in b["roles"].items()},
         },
