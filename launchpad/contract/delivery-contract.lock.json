@@ -370,6 +370,12 @@
         "legitimate-interest",
         "not-personal"
       ],
+      "exposure_audience": [
+        "same",
+        "internal",
+        "external",
+        "public"
+      ],
       "input_handling": [
         "escaped",
         "validated",
