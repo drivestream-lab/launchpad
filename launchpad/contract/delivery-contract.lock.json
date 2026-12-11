@@ -41,7 +41,11 @@
         "build-task",
         "review-change"
       ],
-      "judge": "review-change"
+      "judge": "review-change",
+      "support": [
+        "test-driven-development",
+        "two-axis-review"
+      ]
     },
     "integrate": {
       "personas": [
@@ -50,8 +54,10 @@
         "quality-engineer"
       ],
       "skills": [
-        "close-wave"
-      ]
+        "close-wave",
+        "review-wave"
+      ],
+      "judge": "review-wave"
     },
     "ops": {
       "personas": [
@@ -64,14 +70,27 @@
       ],
       "skills": [
         "triage-item",
-        "sign-gate",
         "check-stale",
         "eval-skill",
         "review-learnings",
+        "correct-course"
+      ]
+    },
+    "forge": {
+      "personas": [
+        "product-manager",
+        "tech-lead",
+        "software-engineer",
+        "code-reviewer",
+        "quality-engineer",
+        "platform-engineer"
+      ],
+      "skills": [
         "commit-workspace",
         "open-pr",
         "sync-board",
-        "correct-course"
+        "sign-gate",
+        "setup-required-checks"
       ]
     },
     "solution": {
@@ -101,8 +120,10 @@
         "tech-lead"
       ],
       "skills": [
-        "plan-build"
-      ]
+        "plan-build",
+        "review-plan"
+      ],
+      "judge": "review-plan"
     },
     "ux": {
       "personas": [
@@ -164,6 +185,11 @@
       "owner": "tech-lead",
       "ask": "always"
     },
+    "solution-design": {
+      "lane": "solution",
+      "owner": "tech-lead",
+      "ask": "on-fail"
+    },
     "solution-escalation": {
       "lane": "solution",
       "owner": "tech-lead",
@@ -188,6 +214,20 @@
       "owner": "tech-lead",
       "ask": "always",
       "mention": "release-decider"
+    },
+    "plan-escalation": {
+      "lane": "plan",
+      "owner": "tech-lead",
+      "ask": "always",
+      "escalation": true,
+      "mention": "release-decider"
+    },
+    "wave-escalation": {
+      "lane": "integrate",
+      "owner": "tech-lead",
+      "ask": "always",
+      "escalation": true,
+      "mention": "design-decider"
     },
     "spec-escalation": {
       "lane": "spec",
@@ -570,6 +610,8 @@
     "write-contract": "author",
     "review-contract": "judge",
     "plan-build": "author",
+    "review-plan": "judge",
+    "review-wave": "judge",
     "correct-course": "triage",
     "design-ux": "author",
     "review-ux": "judge"
@@ -637,7 +679,7 @@
       ]
     },
     "commit-workspace": {
-      "lane": "ops",
+      "lane": "forge",
       "outcomes": {}
     },
     "correct-course": {
@@ -693,18 +735,19 @@
       ]
     },
     "open-pr": {
-      "lane": "ops",
+      "lane": "forge",
       "outcomes": {}
     },
     "plan-build": {
       "lane": "plan",
       "outcomes": {
-        "pass": "plan-pr-action",
+        "pass": "review-plan",
         "needs-input": "plan-build",
         "failed": "stop"
       },
       "produces": [
-        "plan"
+        "plan",
+        "plan-questions"
       ]
     },
     "review-change": {
@@ -713,7 +756,10 @@
         "pass": "task",
         "findings": "build-task",
         "failed": "stop"
-      }
+      },
+      "produces": [
+        "change-review"
+      ]
     },
     "review-contract": {
       "lane": "contract",
@@ -732,6 +778,17 @@
         "pass": "stop",
         "failed": "stop"
       }
+    },
+    "review-plan": {
+      "lane": "plan",
+      "outcomes": {
+        "pass": "plan-pr-action",
+        "findings": "plan-build",
+        "failed": "stop"
+      },
+      "produces": [
+        "plan-review"
+      ]
     },
     "review-solution": {
       "lane": "solution",
@@ -762,6 +819,17 @@
         "failed": "stop"
       }
     },
+    "review-wave": {
+      "lane": "integrate",
+      "outcomes": {
+        "pass": "wave",
+        "findings": "close-wave",
+        "failed": "stop"
+      },
+      "produces": [
+        "wave-review"
+      ]
+    },
     "run-readiness": {
       "lane": "pm",
       "outcomes": {
@@ -776,15 +844,19 @@
         "question-log"
       ]
     },
+    "setup-required-checks": {
+      "lane": "forge",
+      "outcomes": {}
+    },
     "sign-gate": {
-      "lane": "ops",
+      "lane": "forge",
       "outcomes": {
         "pass": "check-stale",
         "failed": "stop"
       }
     },
     "sync-board": {
-      "lane": "ops",
+      "lane": "forge",
       "outcomes": {}
     },
     "triage-item": {
@@ -802,7 +874,8 @@
         "failed": "stop"
       },
       "produces": [
-        "contract"
+        "contract",
+        "contract-questions"
       ]
     },
     "write-outline": {
@@ -837,7 +910,8 @@
         "failed": "stop"
       },
       "produces": [
-        "solution"
+        "solution",
+        "solution-questions"
       ]
     },
     "write-spec": {
@@ -1002,9 +1076,21 @@
       "lifecycle": "walk-time",
       "drop-at": "integrate"
     },
+    "change-review": {
+      "role": "service",
+      "path": "docs/spec/{id}/reviews/{task}.md",
+      "lifecycle": "walk-time",
+      "drop-at": "integrate"
+    },
     "closeout": {
       "role": "service",
       "path": "docs/spec/{id}/closeout/W{wave}.md",
+      "lifecycle": "walk-time",
+      "drop-at": "integrate"
+    },
+    "wave-review": {
+      "role": "service",
+      "path": "docs/spec/{id}/closeout/reviews/W{wave}.md",
       "lifecycle": "walk-time",
       "drop-at": "integrate"
     },
@@ -1056,6 +1142,12 @@
       "lifecycle": "walk-time",
       "drop-at": "solution"
     },
+    "solution-questions": {
+      "role": "meta",
+      "path": "docs/solution/{id}-questions.md",
+      "lifecycle": "walk-time",
+      "drop-at": "solution"
+    },
     "solution": {
       "role": "meta",
       "path": "docs/solution/{id}.md",
@@ -1080,6 +1172,12 @@
       "lifecycle": "walk-time",
       "drop-at": "contract"
     },
+    "contract-questions": {
+      "role": "service",
+      "path": "docs/contracts/{id}/{contract}-questions.md",
+      "lifecycle": "walk-time",
+      "drop-at": "contract"
+    },
     "ledger": {
       "role": "meta",
       "path": "docs/contracts/ledger.yaml",
@@ -1091,6 +1189,18 @@
       "path": "docs/plan/{id}.md",
       "lifecycle": "walk-time",
       "drop-at": "closure"
+    },
+    "plan-questions": {
+      "role": "meta",
+      "path": "docs/plan/{id}-questions.md",
+      "lifecycle": "walk-time",
+      "drop-at": "plan"
+    },
+    "plan-review": {
+      "role": "meta",
+      "path": "docs/plan/{id}-review.md",
+      "lifecycle": "walk-time",
+      "drop-at": "plan"
     },
     "ux": {
       "role": "meta",
@@ -1594,6 +1704,11 @@
         "findings": "build-task",
         "failed": "stop"
       },
+      "handoff_from": "change-review",
+      "validator": "change_review_lint.py",
+      "produces": [
+        "change-review"
+      ],
       "forge": {
         "commit_workspace": "optional"
       }
@@ -1634,6 +1749,43 @@
       ],
       "forge": {
         "commit_workspace": "required"
+      }
+    },
+    "review-wave": {
+      "type": "skill",
+      "lane": "integrate",
+      "profile": "app",
+      "outcomes": {
+        "pass": "wave",
+        "findings": "close-wave",
+        "failed": "stop"
+      },
+      "loop": {
+        "max-rounds": 5,
+        "on-exhausted": "escalate",
+        "kind": "wave-escalation"
+      },
+      "handoff_from": "wave-review",
+      "validator": "wave_review_lint.py",
+      "produces": [
+        "wave-review"
+      ],
+      "consumes": [
+        {
+          "artifact": "closeout",
+          "mandatory": true
+        },
+        {
+          "artifact": "test-cases",
+          "mandatory": true
+        },
+        {
+          "artifact": "work-manifest",
+          "mandatory": false
+        }
+      ],
+      "forge": {
+        "commit_workspace": "optional"
       }
     },
     "closeout-pr-action": {
@@ -1747,7 +1899,7 @@
     },
     "sign-gate": {
       "type": "skill",
-      "lane": "ops",
+      "lane": "forge",
       "profile": "app",
       "outcomes": {
         "pass": "check-stale",
@@ -1815,6 +1967,12 @@
         "impact-questions"
       ],
       "needs": "code-access",
+      "consumes": [
+        {
+          "artifact": "prd",
+          "mandatory": true
+        }
+      ],
       "forge": {
         "commit_workspace": "required"
       }
@@ -1831,7 +1989,22 @@
       "handoff_from": "solution",
       "validator": "solution_lint.py",
       "produces": [
-        "solution"
+        "solution",
+        "solution-questions"
+      ],
+      "consumes": [
+        {
+          "artifact": "prd",
+          "mandatory": true
+        },
+        {
+          "artifact": "impact",
+          "mandatory": true
+        },
+        {
+          "artifact": "ledger",
+          "mandatory": false
+        }
       ],
       "forge": {
         "commit_workspace": "required"
@@ -1856,6 +2029,20 @@
       "validator": "solution_review_lint.py",
       "produces": [
         "solution-review"
+      ],
+      "consumes": [
+        {
+          "artifact": "prd",
+          "mandatory": true
+        },
+        {
+          "artifact": "impact",
+          "mandatory": true
+        },
+        {
+          "artifact": "solution",
+          "mandatory": true
+        }
       ],
       "forge": {
         "commit_workspace": "optional"
@@ -1909,7 +2096,18 @@
       "handoff_from": "contract",
       "validator": "contract_lint.py",
       "produces": [
-        "contract"
+        "contract",
+        "contract-questions"
+      ],
+      "consumes": [
+        {
+          "artifact": "solution",
+          "mandatory": true
+        },
+        {
+          "artifact": "prd",
+          "mandatory": false
+        }
       ],
       "forge": {
         "commit_workspace": "required"
@@ -1933,6 +2131,16 @@
       "validator": "contract_review_lint.py",
       "produces": [
         "contract-review"
+      ],
+      "consumes": [
+        {
+          "artifact": "contract",
+          "mandatory": true
+        },
+        {
+          "artifact": "solution",
+          "mandatory": true
+        }
       ],
       "forge": {
         "commit_workspace": "optional"
@@ -1978,17 +2186,65 @@
       "lane": "plan",
       "profile": "meta-pm",
       "outcomes": {
-        "pass": "plan-pr-action",
+        "pass": "review-plan",
         "needs-input": "plan-build",
         "failed": "stop"
       },
       "handoff_from": "plan",
       "validator": "plan_lint.py",
       "produces": [
-        "plan"
+        "plan",
+        "plan-questions"
+      ],
+      "consumes": [
+        {
+          "artifact": "solution",
+          "mandatory": true
+        },
+        {
+          "artifact": "work-manifest",
+          "mandatory": true
+        }
       ],
       "forge": {
         "commit_workspace": "required"
+      }
+    },
+    "review-plan": {
+      "type": "skill",
+      "lane": "plan",
+      "profile": "meta-pm",
+      "outcomes": {
+        "pass": "plan-pr-action",
+        "findings": "plan-build",
+        "failed": "stop"
+      },
+      "loop": {
+        "max-rounds": 5,
+        "on-exhausted": "escalate",
+        "kind": "plan-escalation"
+      },
+      "handoff_from": "plan-review",
+      "validator": "plan_review_lint.py",
+      "produces": [
+        "plan-review"
+      ],
+      "consumes": [
+        {
+          "artifact": "plan",
+          "mandatory": true
+        },
+        {
+          "artifact": "solution",
+          "mandatory": true
+        },
+        {
+          "artifact": "work-manifest",
+          "mandatory": true
+        }
+      ],
+      "forge": {
+        "commit_workspace": "optional"
       }
     },
     "plan-pr-action": {
@@ -2779,7 +3035,9 @@
     "plan-build": "tech-lead",
     "review-change": "code-reviewer",
     "review-contract": "tech-lead",
+    "review-plan": "tech-lead",
     "review-spec": "tech-lead",
+    "review-wave": "tech-lead",
     "run-readiness": "product-manager",
     "triage-item": "product-manager",
     "write-contract": "tech-lead",
@@ -2884,6 +3142,12 @@
         "namespace": "spec",
         "minted_by": "write-spec",
         "lives_in": "spec"
+      },
+      "SLD": {
+        "name": "solution decision",
+        "namespace": "solution",
+        "minted_by": "write-solution",
+        "lives_in": "solution"
       },
       "ACT": {
         "name": "acceptance test",
@@ -2993,6 +3257,54 @@
           "S9",
           "S10"
         ]
+      },
+      "D": {
+        "name": "design review row",
+        "skill": "review-solution",
+        "rows": [
+          "D1",
+          "D2",
+          "D3",
+          "D4",
+          "D5",
+          "D6",
+          "D7",
+          "D8"
+        ]
+      },
+      "I": {
+        "name": "interface review row",
+        "skill": "review-contract",
+        "rows": [
+          "I1",
+          "I2",
+          "I3",
+          "I4",
+          "I5"
+        ]
+      },
+      "P": {
+        "name": "plan review row",
+        "skill": "review-plan",
+        "rows": [
+          "P1",
+          "P2",
+          "P3",
+          "P4",
+          "P5",
+          "P6"
+        ]
+      },
+      "W": {
+        "name": "wave review row",
+        "skill": "review-wave",
+        "rows": [
+          "W1",
+          "W2",
+          "W3",
+          "W4",
+          "W5"
+        ]
       }
     },
     "file": {
@@ -3013,6 +3325,10 @@
     },
     "integrate": {
       "node": "integrate",
+      "outcome": "pass"
+    },
+    "plan": {
+      "node": "plan",
       "outcome": "pass"
     },
     "prd": {
@@ -3472,10 +3788,13 @@
     "red-team-skip": "pm",
     "prd-escalation": "pm",
     "impact": "solution",
+    "solution-design": "solution",
     "solution-escalation": "solution",
     "contract-scope": "contract",
     "contract-escalation": "contract",
     "plan-order": "plan",
+    "plan-escalation": "plan",
+    "wave-escalation": "integrate",
     "spec-escalation": "spec",
     "user-visible": "pm",
     "scope": "pm",
@@ -3608,7 +3927,8 @@
                 "skill": "write-solution",
                 "role": "tech-lead",
                 "produces": [
-                  "solution"
+                  "solution",
+                  "solution-questions"
                 ],
                 "next": "review-solution"
               },
@@ -3643,7 +3963,8 @@
             "skill": "write-contract",
             "role": "tech-lead",
             "produces": [
-              "contract"
+              "contract",
+              "contract-questions"
             ],
             "next": "review-contract"
           },
@@ -3727,9 +4048,20 @@
         "skill": "plan-build",
         "role": "tech-lead",
         "produces": [
-          "plan"
+          "plan",
+          "plan-questions"
         ],
         "covers": "per-repo",
+        "when": "catalog.services_gt_1",
+        "next": "review-plan"
+      },
+      {
+        "block": "review",
+        "skill": "review-plan",
+        "role": "tech-lead",
+        "produces": [
+          "plan-review"
+        ],
         "when": "catalog.services_gt_1",
         "next": "plan"
       },
@@ -3773,6 +4105,9 @@
                     "block": "review",
                     "skill": "review-change",
                     "role": "code-reviewer",
+                    "produces": [
+                      "change-review"
+                    ],
                     "next": "task"
                   },
                   {
@@ -3787,6 +4122,15 @@
                 "role": "tech-lead",
                 "produces": [
                   "closeout"
+                ],
+                "next": "review-wave"
+              },
+              {
+                "block": "review",
+                "skill": "review-wave",
+                "role": "tech-lead",
+                "produces": [
+                  "wave-review"
                 ],
                 "next": "wave"
               },
@@ -3896,6 +4240,9 @@
                 "block": "review",
                 "skill": "review-change",
                 "role": "code-reviewer",
+                "produces": [
+                  "change-review"
+                ],
                 "next": "task"
               },
               {
@@ -3910,6 +4257,15 @@
             "role": "tech-lead",
             "produces": [
               "closeout"
+            ],
+            "next": "review-wave"
+          },
+          {
+            "block": "review",
+            "skill": "review-wave",
+            "role": "tech-lead",
+            "produces": [
+              "wave-review"
             ],
             "next": "wave"
           },
@@ -4008,6 +4364,9 @@
                 "block": "review",
                 "skill": "review-change",
                 "role": "code-reviewer",
+                "produces": [
+                  "change-review"
+                ],
                 "next": "task"
               },
               {
@@ -4022,6 +4381,15 @@
             "role": "tech-lead",
             "produces": [
               "closeout"
+            ],
+            "next": "review-wave"
+          },
+          {
+            "block": "review",
+            "skill": "review-wave",
+            "role": "tech-lead",
+            "produces": [
+              "wave-review"
             ],
             "next": "wave"
           },
@@ -4076,6 +4444,9 @@
                 "block": "review",
                 "skill": "review-change",
                 "role": "code-reviewer",
+                "produces": [
+                  "change-review"
+                ],
                 "next": "task"
               },
               {
@@ -4090,6 +4461,15 @@
             "role": "tech-lead",
             "produces": [
               "closeout"
+            ],
+            "next": "review-wave"
+          },
+          {
+            "block": "review",
+            "skill": "review-wave",
+            "role": "tech-lead",
+            "produces": [
+              "wave-review"
             ],
             "next": "wave"
           },
@@ -4183,6 +4563,9 @@
                 "block": "review",
                 "skill": "review-change",
                 "role": "code-reviewer",
+                "produces": [
+                  "change-review"
+                ],
                 "next": "task"
               },
               {
@@ -4197,6 +4580,15 @@
             "role": "tech-lead",
             "produces": [
               "closeout"
+            ],
+            "next": "review-wave"
+          },
+          {
+            "block": "review",
+            "skill": "review-wave",
+            "role": "tech-lead",
+            "produces": [
+              "wave-review"
             ],
             "next": "wave"
           },
@@ -4312,6 +4704,9 @@
                 "block": "review",
                 "skill": "review-change",
                 "role": "code-reviewer",
+                "produces": [
+                  "change-review"
+                ],
                 "next": "task"
               },
               {
@@ -4326,6 +4721,15 @@
             "role": "tech-lead",
             "produces": [
               "closeout"
+            ],
+            "next": "review-wave"
+          },
+          {
+            "block": "review",
+            "skill": "review-wave",
+            "role": "tech-lead",
+            "produces": [
+              "wave-review"
             ],
             "next": "wave"
           },
@@ -4424,6 +4828,9 @@
                 "block": "review",
                 "skill": "review-change",
                 "role": "code-reviewer",
+                "produces": [
+                  "change-review"
+                ],
                 "next": "task"
               },
               {
@@ -4438,6 +4845,15 @@
             "role": "tech-lead",
             "produces": [
               "closeout"
+            ],
+            "next": "review-wave"
+          },
+          {
+            "block": "review",
+            "skill": "review-wave",
+            "role": "tech-lead",
+            "produces": [
+              "wave-review"
             ],
             "next": "wave"
           },
@@ -4493,6 +4909,13 @@
       "github-search",
       "code-graph"
     ],
+    "link_types": {
+      "call": "a synchronous call across repos (HTTP, RPC) \u2014 a changed operation or response breaks it",
+      "event": "a message on a topic or queue, wildcards included \u2014 a changed or new message reaches it",
+      "data": "a shared store, table or schema \u2014 a changed shape or meaning breaks it",
+      "library": "shared code it imports \u2014 a changed type or function breaks its build",
+      "pipeline": "build, deploy or config it reads \u2014 a changed setting or artifact breaks it"
+    },
     "exclude": [
       ".cursor",
       ".claude",
