@@ -236,6 +236,13 @@
       "escalation": true,
       "mention": "design-decider"
     },
+    "ux-escalation": {
+      "lane": "ux",
+      "owner": "product-manager",
+      "ask": "always",
+      "escalation": true,
+      "mention": "design-decider"
+    },
     "user-visible": {
       "lane": "pm",
       "owner": "product-manager",
@@ -319,6 +326,7 @@
       "mention": "intent-decider"
     }
   },
+  "gate_rounds": 2,
   "manifest": {
     "source_stages": {
       "outline": "pm",
@@ -1137,6 +1145,12 @@
       "lifecycle": "walk-time",
       "drop-at": "solution"
     },
+    "send-back": {
+      "role": "any",
+      "path": "docs/send-back/{id}/{gate}.md",
+      "lifecycle": "walk-time",
+      "drop-at": "own-gate"
+    },
     "solution-questions": {
       "role": "meta",
       "path": "docs/solution/{id}-questions.md",
@@ -1521,6 +1535,7 @@
       "type": "external-action",
       "outcomes": {
         "pass": "prd",
+        "revise": "write-prd",
         "failed": "stop"
       },
       "forge": {
@@ -1537,6 +1552,7 @@
       "type": "gate",
       "outcomes": {
         "pass": "ground-prd",
+        "revise": "write-prd",
         "failed": "stop"
       },
       "decider": "intent-decider",
@@ -1683,6 +1699,7 @@
       "type": "external-action",
       "outcomes": {
         "pass": "spec",
+        "revise": "write-spec",
         "failed": "stop"
       },
       "forge": {
@@ -1699,6 +1716,7 @@
       "type": "gate",
       "outcomes": {
         "pass": "build-task",
+        "revise": "write-spec",
         "failed": "stop"
       },
       "decider": "design-decider",
@@ -1748,6 +1766,7 @@
       "type": "external-action",
       "outcomes": {
         "pass": "review-change",
+        "revise": "build-task",
         "failed": "stop"
       },
       "forge": {
@@ -1869,6 +1888,7 @@
       "type": "external-action",
       "outcomes": {
         "pass": "wave",
+        "revise": "close-wave",
         "failed": "stop"
       },
       "forge": {
@@ -1907,6 +1927,7 @@
       "type": "external-action",
       "outcomes": {
         "pass": "integrate",
+        "revise": "close-wave",
         "failed": "stop"
       },
       "forge": {
@@ -2129,6 +2150,7 @@
       "type": "external-action",
       "outcomes": {
         "pass": "solution",
+        "revise": "write-solution",
         "failed": "stop"
       },
       "forge": {
@@ -2146,6 +2168,7 @@
       "outcomes": {
         "pass": "write-contract",
         "skipped": "ground-prd",
+        "revise": "write-solution",
         "failed": "stop"
       },
       "decider": "design-decider",
@@ -2227,6 +2250,7 @@
       "type": "external-action",
       "outcomes": {
         "pass": "contract",
+        "revise": "write-contract",
         "failed": "stop"
       },
       "forge": {
@@ -2244,6 +2268,7 @@
       "outcomes": {
         "pass": "ground-prd",
         "skipped": "ground-prd",
+        "revise": "write-contract",
         "failed": "stop"
       },
       "decider": "design-decider",
@@ -2328,6 +2353,7 @@
       "type": "external-action",
       "outcomes": {
         "pass": "plan",
+        "revise": "plan-build",
         "failed": "stop"
       },
       "forge": {
@@ -2345,6 +2371,7 @@
       "outcomes": {
         "pass": "build-task",
         "skipped": "build-task",
+        "revise": "plan-build",
         "failed": "stop"
       },
       "decider": "release-decider",
@@ -2399,6 +2426,7 @@
       "outcomes": {
         "pass": "write-contract",
         "skipped": "write-contract",
+        "revise": "design-ux",
         "failed": "stop"
       },
       "decider": "design-decider",
@@ -2445,7 +2473,8 @@
       "labels": true,
       "profiles": [
         "meta-pm"
-      ]
+      ],
+      "escalation": "prd-escalation"
     },
     "spec": {
       "class": "design",
@@ -2469,7 +2498,8 @@
       "labels": true,
       "profiles": [
         "app"
-      ]
+      ],
+      "escalation": "spec-escalation"
     },
     "task": {
       "class": "verification",
@@ -2646,7 +2676,8 @@
       "labels": true,
       "profiles": [
         "meta-pm"
-      ]
+      ],
+      "escalation": "solution-escalation"
     },
     "contract": {
       "class": "design",
@@ -2667,7 +2698,8 @@
       "labels": true,
       "profiles": [
         "app"
-      ]
+      ],
+      "escalation": "contract-escalation"
     },
     "plan": {
       "class": "release",
@@ -2688,7 +2720,8 @@
       "labels": true,
       "profiles": [
         "meta-pm"
-      ]
+      ],
+      "escalation": "plan-escalation"
     },
     "ux": {
       "class": "design",
@@ -2709,7 +2742,8 @@
       "labels": true,
       "profiles": [
         "meta-pm"
-      ]
+      ],
+      "escalation": "ux-escalation"
     }
   },
   "kind_flows": {
@@ -3873,6 +3907,7 @@
     "plan-escalation": "plan",
     "wave-escalation": "integrate",
     "spec-escalation": "spec",
+    "ux-escalation": "ux",
     "user-visible": "pm",
     "scope": "pm",
     "interface": "spec",
