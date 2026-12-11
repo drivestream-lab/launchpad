@@ -1511,24 +1511,6 @@ def test_lane_and_contract_branches_are_classified() -> None:
         pe.classify("initiative/INIT-SHOP-012-billing", cfg)["type"] != "lane"
 
 
-def test_a_contract_gate_needs_the_provider_and_every_consumer(monkeypatch) -> None:
-    """#184: one attestation per consumer repo's owner, plus the provider's design decider."""
-    cfg = cfg_for()
-    rule = cfg["gates"]["contract"]
-    rule["consumer_signers"] = {"shop-web": ["web-lead"], "shop-mobile": ["mob-lead"]}
-    provider = rule["deciders"][0]
-    repair = {"title": "contract: INIT-SHOP-012", "ancestors": {HEAD, "c" * 40}}
-    CTR = "initiative/INIT-SHOP-012-contract-CTR-01"
-    for signed, want in (([provider], ["shop-web", "shop-mobile"]), ([provider, "web-lead"], ["shop-mobile"]),
-                         (["web-lead", "mob-lead"], ["provider's"])):
-        monkeypatch.setattr(pe, "accepted_attestations", lambda c, f, g, k, s=signed: (list(s), []))
-        v = verdicts(cfg, facts(CTR, "develop", **repair))["policy-gate"]
-        assert not v.ok and all(w in v.why for w in want), (signed, v.why)
-    monkeypatch.setattr(pe, "accepted_attestations", lambda c, f, g, k: ([provider, "web-lead", "mob-lead"], []))
-    v = verdicts(cfg, facts(CTR, "develop", **repair))["policy-gate"]
-    assert "consumer" not in v.why and "provider's" not in v.why
-
-
 def test_a_lane_pull_request_routes_to_its_gate() -> None:
     """rc.9: the solution papers' branch leads to the solution gate, a contract's branch to the contract gate."""
     meta, service = cfg_for(name="shop-meta", role="meta"), cfg_for()

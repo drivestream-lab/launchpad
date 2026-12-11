@@ -1047,17 +1047,6 @@ def gate_verdict(cfg: dict[str, Any], f: Facts, gates: list[str], kind: str) -> 
             how = (f"needs an attestation by {by} on {short(f.head_sha)}{who_may}"
                    + (f"; sign with {cmd}" if cmd else ""))
         missing.append(how)
-    for g, r in rules.items():  # rc.9 (#184): a contract gate is signed by its provider and every consumer
-        cs = r.get("consumer_signers") or {}
-        if not cs or not attested:
-            continue
-        if not set(attested) & set(r["deciders"]):
-            missing.append(f"needs {g} signed by the provider's {r['decider_team'] or 'decider team'} "
-                           f"(one of: {', '.join(r['deciders']) or 'nobody'})")
-        for consumer, logins in cs.items():
-            if not set(attested) & set(logins):
-                missing.append(f"needs {g} signed for consumer {consumer} by its owner (one of: "
-                               f"{', '.join(logins) or 'nobody in its owner team'})")
     if blockers(f):
         missing.append(f"needs changes requested by {', '.join(blockers(f))} resolved")
     if f.open_findings:

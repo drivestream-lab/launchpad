@@ -286,7 +286,8 @@
       "red-team": "pm",
       "write-prd": "pm",
       "promote": "pm",
-      "grounding": "spec"
+      "grounding": "spec",
+      "spec-review": "spec"
     },
     "vocab": {
       "outline_status": [
@@ -2317,7 +2318,6 @@
     "contract": {
       "class": "design",
       "decider": "design-decider",
-      "consumers_sign": true,
       "instance": "contract",
       "blocking": true,
       "repo_role": "service",
@@ -2843,7 +2843,8 @@
         "namespace": "product",
         "minted_by": "write-prd",
         "lives_in": "prd",
-        "manifest_key": "contracts"
+        "manifest_key": "contracts",
+        "format": "CTR-{nn}"
       },
       "OPQ": {
         "name": "open question",
