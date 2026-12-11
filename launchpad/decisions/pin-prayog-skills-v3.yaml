@@ -14,5 +14,5 @@ decision: >-
   New programmes pin drivestream-lab/prayog-skills at v3.0.0-rc.8
   (sdd-delivery/v3). launchpad doctor reads the pin and refuses an unrecorded change.
 lock_ref: contract-v3
-lock_commit: 8dd66bec206bff0a73d8d137ff049781af6a4c36
+lock_commit: 6baf9b91a0d5a96ad9193ac0db0794ab739e6e4e
 lock_sha256: 8b92ca033faab4504c1a8e273b5ccd55f203250b0455d5a1b24897be3001fa2e
