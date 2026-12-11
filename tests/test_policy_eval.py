@@ -6,7 +6,7 @@ import pytest
 
 from launchpad.v3 import policy_eval as pe
 from launchpad.v3.policy_eval import Facts
-from test_v3_policies import LOCK as LOCK_FOR_FILES, _config, _gov
+from test_policies import LOCK as LOCK_FOR_FILES, _config, _gov
 
 HEAD = "a" * 40
 OLD = "b" * 40
@@ -845,7 +845,7 @@ def test_the_branch_kinds_order_and_containment_come_from_the_lock() -> None:
     lock["branches"]["integrate"] = "land/{kind}/{id}"
     lock["gates"]["integrate"]["contains"]["refuses"] = "{head} lacks {sha} — merge feature/{id}"
     gov = _gov(AGENTS)
-    from test_v3_policies import ROLES, MEMBERS
+    from test_policies import ROLES, MEMBERS
     from launchpad.v3.policies import policy_config
     cfg = policy_config(lock, gov, "shop-api", repo_role="service", delivery_roles=ROLES, reviewers_text="",
                         members=lambda t: MEMBERS.get(t, []))
@@ -967,7 +967,8 @@ def test_independence_counts_openers_authors_and_committers_never_co_authors() -
     f.commits.pop()
     signed_by_coauthor = facts(INTEGRATE, "develop", opener=BOT, commits=commits[:1], reviews=[approve("rel")],
                                notes=[signed("integrate", "rel", CLOSEOUT)], contents=at_head(CLOSEOUT))
-    assert verdicts(cfg_for(), signed_by_coauthor)["policy-gate"].ok
+    agents_integrate = cfg_for({"autonomy": {"authorize": {"integrate": "agent"}}})  # the agent drives integrate
+    assert verdicts(agents_integrate, signed_by_coauthor)["policy-gate"].ok
 
 
 def test_a_conflict_resolution_in_a_merge_commit_makes_its_author_an_author() -> None:
@@ -999,7 +1000,7 @@ def test_the_merge_exemption_is_read_from_the_contract_not_a_constant() -> None:
 
 def test_policy_gate_never_names_an_author_as_able_to_sign() -> None:
     """LK-N3: the agent may attest integrate (autonomy), but it opened the pull request, so it is not named."""
-    cfg = cfg_for({"autonomy": {"sign": {"integrate": {"*": "agent"}}}})
+    cfg = cfg_for({"autonomy": {"sign": {"integrate": {"*": "agent"}}, "authorize": {"integrate": "agent"}}})
     v = verdicts(cfg, facts(INTEGRATE, "develop", opener=BOT, commits=[{"author": BOT, "parents": ["x"]}]))
     why = v["policy-gate"].why
     assert not v["policy-gate"].ok and BOT not in why and "(who may act: rel)" in why
@@ -1368,14 +1369,14 @@ def test_when_every_verifier_is_an_author_the_description_names_the_fix() -> Non
 
 
 def test_when_every_signer_is_an_author_policy_gate_names_the_fix() -> None:
-    cfg = _two_identities()
+    cfg = _two_identities({"autonomy": {"authorize": {"integrate": "agent"}}})
     v = verdicts(cfg, facts(INTEGRATE, "develop", opener=BOT, commits=[{"author": "nik", "parents": ["x"]}]))
     assert pe.description(v["policy-gate"].why).startswith(
         "integrate: no independent signer left (authors: nik, shop-bot) — add a signer to shop-rel, or the agent "
         "redoes the change in a new PR")
 
 
-# ── attestations under stamp.since; upstream-heads naming an intake issue (prayog#176) ─────────
+# ── upstream-heads naming an intake issue ─────────
 
 
 def test_an_attestation_without_digest_algorithm_is_refused() -> None:
@@ -1507,3 +1508,14 @@ def test_a_lane_pull_request_routes_to_its_gate() -> None:
                             (service, "initiative/INIT-SHOP-012-contract-CTR-01", "contract")):
         f = facts(head, "develop")
         assert pe.route(cfg, f, "integration", pe.classify(head, cfg))[0] == [gate], head
+
+
+def test_an_agent_opens_a_pull_request_only_in_a_lane_an_agent_drives() -> None:
+    """autonomy.authorize: a person drives every lane by default; governance delegates a lane to agents."""
+    by_agent = facts(INTEGRATE, "develop", opener=BOT, commits=[{"author": BOT, "parents": ["x"]}])
+    refused = verdicts(cfg_for(), by_agent)["policy-gate"]
+    assert not refused.ok and "the integrate lane, which a person drives" in refused.why
+    delegated = verdicts(cfg_for({"autonomy": {"authorize": {"integrate": "agent"}}}), by_agent)["policy-gate"]
+    assert "which a person drives" not in delegated.why
+    by_person = verdicts(cfg_for(), facts(INTEGRATE, "develop"))["policy-gate"]
+    assert "which a person drives" not in by_person.why

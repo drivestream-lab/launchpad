@@ -158,6 +158,7 @@ def autonomy_table(lock: dict[str, Any], gov: Any) -> dict[str, Any]:
             out[act] = {g: {k: gov.autonomy_for(act, k, g) for k in kinds} for g in ["*", *lock["gates"]]}
         else:
             out[act] = {k: gov.autonomy_for(act, k) for k in kinds}
+    out["authorize"] = {lane: gov.authorize_for(lane) for lane in ["*", *(lock.get("lanes") or {})]}
     return out
 
 
@@ -246,6 +247,7 @@ def policy_config(
         "board_marker": str(lock["board"]["marker"]),
         "agents": agents,
         "autonomy": autonomy_table(lock, gov),
+        "gate_lanes": dict(lock.get("gate_lanes") or {}),
         **({"verifiers_team": verifiers_team, "verifiers": sorted(members(verifiers_team))} if verifiers_team else {}),
         "guarded_paths": guarded,
         "owners": owners,

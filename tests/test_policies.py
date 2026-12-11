@@ -76,7 +76,8 @@ def test_policy_json_has_the_contract_shape() -> None:
     assert cfg["decider_source"] == {"type": "generated"}
     assert cfg["org"] == "acme"
     assert cfg["autonomy"]["sign"]["integrate"]["*"] == "agent" and cfg["autonomy"]["sign"]["spec"]["*"] == "human"
-    assert set(cfg["autonomy"]) == set(LOCK["autonomy"]["acts"]) and cfg["autonomy"]["review"]["*"] == "agent"
+    assert set(cfg["autonomy"]) == set(LOCK["autonomy"]["acts"]) | {"authorize"} and cfg["autonomy"]["review"]["*"] == "agent"
+    assert cfg["autonomy"]["authorize"]["*"] == "human" and cfg["gate_lanes"] == LOCK["gate_lanes"]
     assert cfg["kind_flows"]["bug"] == {"flow": "shortcut-if-single-task", "integrate_decider": "release-decider"}
     assert cfg["kind_flows"]["spike"] == {"flow": "none"}
     assert "verifiers" not in _config(_gov())  # absent without a verifier team

@@ -154,7 +154,7 @@ def test_landing_changes_is_a_pull_request_into_integration(tmp_path) -> None:
 
     import sys
     sys.path.insert(0, str(ROOT / "tests"))
-    from test_v3_policies import _config, _gov
+    from test_policies import _config, _gov
 
     from launchpad.v3.policy_eval import branch_name_verdict
 
@@ -589,7 +589,7 @@ def test_an_audit_finding_row_names_its_repair_or_a_second_human() -> None:
     may sign the repair authored the change, the fix is a second human in the decider team."""
     import sys
     sys.path.insert(0, str(ROOT / "tests"))
-    from test_v3_policies import _config, _gov
+    from test_policies import _config, _gov
 
     from launchpad.v3.policies import audit_finding_rows
 

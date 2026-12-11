@@ -413,7 +413,21 @@ def _autonomy(lock, key, spec, value, *, where, path, teams, **_):
         return dict(m)
 
     out: dict[str, Any] = {}
+    lanes = ["*", *(lock.get("lanes") or {})]
     for act, rule in value.items():
+        if act == "authorize":  # who drives a lane: keyed by lane, not kind
+            if not isinstance(rule, dict) or not rule:
+                raise SchemaError(f"{where}.authorize must map a lane (or '*') to {' | '.join(values)}", path=path,
+                                  hint=f"e.g. {where}.authorize: {{spec: agent, build: agent}}")
+            for lane, v in rule.items():
+                if lane not in lanes:
+                    raise SchemaError(f"{where}.authorize.{lane}: {lane!r} is not a lane", path=path,
+                                      hint=f"use '*' or one of: {', '.join(lanes[1:])}")
+                if v not in values:
+                    raise SchemaError(f"{where}.authorize.{lane}={v!r} is invalid", path=path,
+                                      hint=f"use one of: {', '.join(values)}")
+            out[act] = dict(rule)
+            continue
         if act not in acts:
             raise SchemaError(f"{where}.{act}: {act!r} is not an act of the contract", path=path,
                               hint=f"use one of: {', '.join(acts)}")
@@ -912,6 +926,16 @@ class GovernanceSchema:
                 for k in (kind, "*"):
                     if k in level:
                         return str(level[k])
+        return str(((self._lock.get("autonomy") or {}).get("values") or ["human"])[0])
+
+    def authorize_for(self, lane: str) -> str:
+        """Who drives a lane — human | agent: the programme's autonomy.authorize, else the contract's; the lane's
+        own key wins over '*'."""
+        for rule in ((self.settings.get("autonomy") or {}).get("authorize") or {},
+                     (self._lock.get("autonomy") or {}).get("authorize") or {}):
+            for key in (lane, "*"):
+                if key in rule:
+                    return str(rule[key])
         return str(((self._lock.get("autonomy") or {}).get("values") or ["human"])[0])
 
     def autonomy_summary(self) -> dict[str, str]:

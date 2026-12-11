@@ -420,6 +420,25 @@ def is_bot(login: str) -> bool:
     return login.endswith("[bot]")
 
 
+def lane_driver(cfg: dict[str, Any], lane: str) -> str:
+    """Who drives a lane (policy.json autonomy.authorize): human | agent; the lane's key wins over '*'."""
+    rule = (cfg.get("autonomy") or {}).get("authorize") or {}
+    return str(rule.get(lane, rule.get("*", "human")))
+
+
+def driven_by_a_person(cfg: dict[str, Any], f: Facts, gates: list[str]) -> str:
+    """'' unless an agent opened this pull request in a lane a person drives (autonomy.authorize): then why."""
+    if actor_type(cfg, f.opener) != "agent":
+        return ""
+    lanes = sorted({(cfg.get("gate_lanes") or {}).get(g) for g in gates} - {None})
+    human = [lane for lane in lanes if lane_driver(cfg, lane) == "human"]
+    if not human:
+        return ""
+    return (f"{f.opener} is an agent and opened this pull request in the {' and '.join(human)} lane, which a person "
+            f"drives (autonomy.authorize.{human[0]}: human) — a person opens it, or governance lets an agent drive "
+            f"the lane (autonomy.authorize)")
+
+
 def actor_type(cfg: dict[str, Any], login: str) -> str:
     """agent when policy.json lists the login under agents; any other identity counts as human, an unlisted
     bot too (agents.unlisted). launchpad status warns about unlisted bots."""
@@ -980,6 +999,9 @@ def gate_verdict(cfg: dict[str, Any], f: Facts, gates: list[str], kind: str) -> 
     lost = unattributed_verdict(cfg, f, ctx)
     if lost:
         return lost
+    driven = driven_by_a_person(cfg, f, gates)
+    if driven:
+        return Verdict(ctx, False, driven)
     rules = {g: gate_rule(cfg, g, kind) for g in gates}
     plain = [g for g in gates if not signs(cfg, g)]
     approvers = [a for a in fresh_approvers(f) if independent(cfg, f, a)]
