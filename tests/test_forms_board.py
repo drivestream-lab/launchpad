@@ -1,4 +1,4 @@
-"""Issue forms per contract kind and board columns from the contract's ticket states (rc.7 L7, L8)."""
+"""Issue forms per contract kind and board columns from the contract's ticket states."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Recorded v3 prayog-skills pin (#96)."""
+"""Recorded v3 prayog-skills pin."""
 
 from __future__ import annotations
 

@@ -30,9 +30,9 @@ def test_reset_harness_clears_default_surfaces(tmp_path: Path) -> None:
         "## Product\n\nStay.\n",
         encoding="utf-8",
     )
-    legacy = tmp_path / ".github" / "workflows" / "policy-merge-source.yml"
-    legacy.parent.mkdir(parents=True)
-    legacy.write_text("name: policy-merge-source\n", encoding="utf-8")
+    seeded = tmp_path / ".github" / "workflows" / "policy-merge-source.yml"
+    seeded.parent.mkdir(parents=True)
+    seeded.write_text("name: policy-merge-source\n", encoding="utf-8")
     ci = tmp_path / ".github" / "workflows" / "ci.yml"
     ci.write_text("name: ci\n", encoding="utf-8")
 
@@ -50,14 +50,14 @@ def test_reset_harness_clears_default_surfaces(tmp_path: Path) -> None:
     agents = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
     assert _HARNESS_BLOCK_START not in agents
     assert "## Product" in agents
-    assert legacy.is_file()  # workflows untouched without flag
+    assert seeded.is_file()  # workflows untouched without flag
     assert ci.is_file()
 
 
 def test_reset_harness_include_seeded_workflows(tmp_path: Path) -> None:
-    legacy = tmp_path / ".github" / "workflows" / "policy-merge-source.yml"
-    legacy.parent.mkdir(parents=True)
-    legacy.write_text("name: policy-merge-source\n", encoding="utf-8")
+    seeded = tmp_path / ".github" / "workflows" / "policy-merge-source.yml"
+    seeded.parent.mkdir(parents=True)
+    seeded.write_text("name: policy-merge-source\n", encoding="utf-8")
     ci = tmp_path / ".github" / "workflows" / "ci.yml"
     ci.write_text("name: ci\n", encoding="utf-8")
     other = tmp_path / ".github" / "workflows" / "custom.yml"
@@ -70,7 +70,7 @@ def test_reset_harness_include_seeded_workflows(tmp_path: Path) -> None:
         apply=True,
     )
 
-    assert not legacy.exists()
+    assert not seeded.exists()
     assert not ci.exists()
     assert other.is_file()
 
@@ -140,7 +140,7 @@ def test_run_reset_harness_uses_client_workspace_not_cwd(
                 "  python-backend:",
                 "    skills:",
                 "      - repo: prayog-skills",
-                "        ref: d3bd94e",
+                "        ref: contract-v3",
                 "",
             ]
         ),

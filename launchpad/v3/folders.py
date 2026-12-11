@@ -1,4 +1,4 @@
-"""Artifact folders by repo role, from the pinned contract's repo_layout (#44, #97, #101)."""
+"""Artifact folders by repo role, from the pinned contract's repo_layout."""
 
 from __future__ import annotations
 

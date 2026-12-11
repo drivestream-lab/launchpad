@@ -1,4 +1,4 @@
-"""Re-applying launchpad to a live programme: no wrong or silent guidance (rc.8, #139).
+"""Re-applying launchpad to a live programme: no wrong or silent guidance.
 
 1. Registered git worktrees are never uncommitted changes, never in a NEXT or a `git add`.
 2. Every REVIEWERS line a regeneration drops is named, in the dry run and the apply.
@@ -52,7 +52,7 @@ def test_an_unregistered_nested_folder_is_still_listed(clone: Path) -> None:
 
 
 def test_untracked_build_output_is_never_a_change_to_land(clone: Path) -> None:
-    """launchpad#164 LC3: `.next/`, `node_modules/`, `next-env.d.ts`, `__pycache__/` are build output (the managed
+    """`.next/`, `node_modules/`, `next-env.d.ts`, `__pycache__/` are build output (the managed
     gitignore.build block), even before the clone's .gitignore carries it; the clone's own .gitignore counts too."""
     for d in ("node_modules/react", ".next/cache", "app/__pycache__"):
         (clone / d).mkdir(parents=True)
@@ -110,14 +110,15 @@ def test_the_removal_row_names_each_line_and_the_fix(apply: bool) -> None:
 
 @pytest.mark.parametrize("apply", [False, True])
 def test_apply_harness_prints_the_removals(tmp_path: Path, capsys, apply: bool) -> None:
-    from launchpad.commands.apply_harness import _V3_CONTRACT, _seed_v3_governed
+    from launchpad.commands.apply_harness import _seed_v3_governed
+    from launchpad.v3.pin import PIN_CONTRACT
     from launchpad.v3.contract import load_lock
 
     lock = load_lock()
     role = "meta" if "meta" in lock["reviewers"] else sorted(lock["reviewers"])[0]
     roles = {d: "team" for d in lock["deciders"]}
     (tmp_path / "REVIEWERS").write_text("docs/custom/ @acme-bot blocking\n", encoding="utf-8")
-    _seed_v3_governed(tmp_path, delivery_contract=_V3_CONTRACT, profile_name="meta-pm", role=role,
+    _seed_v3_governed(tmp_path, delivery_contract=PIN_CONTRACT, profile_name="meta-pm", role=role,
                       labels=[{"name": "kind/feature"}], apply=apply,
                       org="acme", delivery_roles=roles)
     out = capsys.readouterr().out

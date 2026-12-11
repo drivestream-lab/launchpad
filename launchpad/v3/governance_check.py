@@ -1,4 +1,4 @@
-"""What a repo's governance says, and whether GitHub matches it (8.17L mixed teams, #126, #129, #130, #140).
+"""What a repo's governance says, and whether GitHub matches it (mixed teams).
 
 `governance_rows` is what `status` prints for a repo: its task-gate level and
 what a task PR needs, its wave sign-off, its required checks, the flow per

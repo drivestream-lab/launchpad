@@ -19,7 +19,7 @@ from typing import Any
 
 def launchpad_kind(lock: dict[str, Any]) -> str:
     """The kind of a change launchpad lands (the pin move, harness files): the `kind/<k>` label the
-    contract says launchpad sets (launchpad#140: `harness`)."""
+    contract says launchpad sets (`harness`)."""
     for label in lock.get("labels") or []:
         name = str(label.get("name") or "")
         if name.startswith("kind/") and label.get("set_by") == "launchpad":

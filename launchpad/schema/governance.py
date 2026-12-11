@@ -17,7 +17,7 @@ Three kinds of key, validated in one pass:
   check launchpad runs, not a file setting.
 - launchpad mechanics the contract leaves to the forge set-up: programme
   `decider_source` (where generated policy checks read decider teams), and
-  per repo `reviewers_extra` (programme REVIEWERS lines, launchpad#141) and
+  per repo `reviewers_extra` (programme REVIEWERS lines) and
   `check_apps` (the GitHub App that posts a required check, when it is not
   GitHub Actions).
 
@@ -45,7 +45,7 @@ _TEAM_PRIVACY = {"visible": "closed", "secret": "secret"}
 _BASE_KEYS = ("apiVersion", "kind", "org", "stack_profiles", "teams", "repos", "policy", "project_board", "tracker")
 _BASE_REPO_KEYS = ("stack", "teams", "visibility", "description", "role")
 
-# GitHub ruleset bypass_actors for each contract bypass type (governance bypass, launchpad#140)
+# GitHub ruleset bypass_actors for each contract bypass type (governance bypass)
 BYPASS_ACTOR_TYPES = {"team": "Team", "repository-role": "RepositoryRole", "integration": "Integration",
                       "org-admin": "OrganizationAdmin"}
 BYPASS_GITHUB_MODES = {"always": "always", "pull-request": "pull_request"}

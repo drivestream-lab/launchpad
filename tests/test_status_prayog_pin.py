@@ -1,5 +1,5 @@
 """status compares the prayog pin with the pin this launchpad records, and checks the pin's freshness with one rule
-for the meta repo and every service repo (launchpad#175 LP-13)."""
+for the meta repo and every service repo."""
 
 from __future__ import annotations
 

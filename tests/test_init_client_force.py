@@ -1,4 +1,4 @@
-"""init-client rejects --force with a pointer at apply-scaffold (#65)."""
+"""init-client rejects --force with a pointer at apply-scaffold."""
 
 from __future__ import annotations
 

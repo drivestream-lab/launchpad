@@ -1,4 +1,4 @@
-# Edge agent SDD harness — layout defaults for development skills.
+# Edge agent SDD harness — the repo's layout and the skills it mounts.
 # launchpad apply-harness copies this to .harness/profile.yaml in consumer app repos.
 
 profile: edge-agent
@@ -16,6 +16,7 @@ layout:
     - src/
   unit_tests_dir: tests/unit
   live_verify_dir: tests/verify
+  fixtures_dir: tests/fixtures
   debug_tests_dir: tests/debug
 
 reports:
@@ -25,18 +26,24 @@ reports:
 as_built:
   harness_section: "## Testing harness"
 
-development_skills:
-  - spec-draft
-  - initiative-feasibility
-  - spec-technical-review
-  - spec-implementation-plan
-  - pre-implement
-  - loop-spec
-  - learning-extract
-  - ground-spec
-  - purge-initiative-artifacts-app
-
-forge_skills:
+skills:   # every skill this repo mounts; each skill's lane is the contract's
+  - ground-prd
+  - write-spec
+  - write-tests
+  - triage-item
+  - review-spec
+  - build-task
+  - review-change
+  - close-wave
+  - review-wave
+  - sign-gate
+  - check-stale
+  - eval-skill
+  - review-learnings
+  - setup-required-checks
+  - write-contract
+  - review-contract
+  - correct-course
   - commit-workspace
-  - open-draft-pr
-  - create-board-tickets
+  - open-pr
+  - sync-board

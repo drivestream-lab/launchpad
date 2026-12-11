@@ -198,7 +198,7 @@ def main() -> int:
         return 1
     print("PASS  v3 fixture contract is sdd-delivery/v3 with 32 labels")
     print("PASS  readiness expects profile-scoped labels, not 32 on every repo")
-    print("PASS  ruleset per branch role: merge-commit-only, empty bypass, policy checks pinned, no mandate/gate-decision")
+    print("PASS  ruleset per branch role: merge-commit-only, empty bypass, policy checks pinned")
     from launchpad.v3.pin import PIN_REF
     print(f"PASS  pin decision records {PIN_REF} as sdd-delivery/v3")
     print("PASS  REVIEWERS, CODEOWNERS, folders, generated policy checks, readiness")

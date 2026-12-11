@@ -46,7 +46,7 @@ def test_seed_gitignore_idempotent_with_marker(tmp_path) -> None:
 
 
 def test_a_clone_with_the_skill_block_gets_the_build_output_block(tmp_path) -> None:
-    """launchpad#164 LC3: a clone seeded before the build-output block gets it on the next apply-harness."""
+    """a clone seeded before the build-output block gets it on the next apply-harness."""
     block = _harness_gitignore_block()
     (tmp_path / ".gitignore").write_text(block, encoding="utf-8")
     _seed_gitignore_harness(tmp_path, apply=True)

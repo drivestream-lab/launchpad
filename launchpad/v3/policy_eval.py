@@ -1,4 +1,4 @@
-"""The generated policy checks' evaluator (launchpad#125-#130, #140). Vendored into every governed repo.
+"""The generated policy checks' evaluator. Vendored into every governed repo.
 
 launchpad copies this file verbatim to `.github/prayog/policy_eval.py`; the
 generated workflows run it from the commit their own definition was loaded
@@ -81,7 +81,7 @@ def _pattern_regex(pattern: str, cfg: dict[str, Any]) -> re.Pattern[str]:
     out = out.replace(r"\{id\}", f"(?P<id>{item})")
     out = out.replace(r"\{task\}", f"(?P<task>{task})")
     out = out.replace(r"\{wave\}", r"(?P<wave>\d+)")
-    lanes = cfg["branches"].get("lanes") or []  # rc.9: the lanes with paper pull requests of their own
+    lanes = cfg["branches"].get("lanes") or []  # the lanes with paper pull requests of their own
     out = out.replace(r"\{lane\}", "(?P<lane>" + ("|".join(re.escape(x) for x in lanes) or "(?!)") + ")")
     out = out.replace(r"\{contract\}", "(?P<contract>" + cfg["branches"].get("contract_id", r"(?!)") + ")")
     return re.compile(f"^{out}$")
@@ -456,7 +456,7 @@ def named(cfg: dict[str, Any], logins: list[str], how: str = "") -> str:
 
 
 def unattributed(cfg: dict[str, Any], f: Facts) -> list[str]:
-    """Non-exempt commits whose git author has no GitHub login (#178, fail closed): independence cannot tell who
+    """Non-exempt commits whose git author has no GitHub login (fail closed): independence cannot tell who
     wrote them — the signer or verifier included — so the policy checks refuse instead of skipping them."""
     exempt = {str(e).lower() for e in cfg.get("merge_exempt_committers") or []}
     signed = str(cfg.get("merge_exempt_requires") or "github-signature") == "github-signature"

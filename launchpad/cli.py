@@ -444,7 +444,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_board_bind)
 
-    # ── workspace sync (rc.9 code access) ─────────────────────────────────────
+    # ── workspace sync (code access) ─────────────────────────────────────
     p = sub.add_parser(
         "workspace",
         help="Code access for the solution lane: clone every live repo beside meta, configure MCP",

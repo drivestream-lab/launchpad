@@ -1,4 +1,4 @@
-"""launchpad workspace sync — code access for the solution lane (rc.9, #183).
+"""launchpad workspace sync — code access for the solution lane.
 
 Sets up what /map-impact reads: every live repo of the programme cloned beside the
 meta repo, shallow and on the integration branch, and the programme's code-graph

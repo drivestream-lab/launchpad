@@ -749,7 +749,7 @@ def _landed_lock(repo_path: Path, ref: str, h: Any, local: dict) -> tuple[dict |
 
 
 def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any, flag: str) -> str:
-    """The generated policy checks (#125-#130, #140): what each pull request needs, whether the generated
+    """The generated policy checks: what each pull request needs, whether the generated
     files and policy.json's decider lists match the contract, governance and the teams, and on GitHub the
     rulesets' checks / pins / bypass actors, the Actions event policies and bypassed pushes. Returns the
     command that fixes the first problem ("" when none)."""
@@ -868,7 +868,7 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
         except GitHubError as exc:
             print(f"  [?] Actions event policies not checked ({exc.status})")
         try:
-            # launchpad is the factory (rc.9, #189): item progress — open pull requests, held items, feature
+            # launchpad is the factory: item progress — open pull requests, held items, feature
             # branches — is delivery; the skills' NEXT box and the board show it, never status
             gov_file = f"governance-{org}.yaml"
             for login, acts in unlisted_bots(client, org, repo, list(gov.agent_logins),
@@ -1027,7 +1027,7 @@ def _run_status(
     print(f"  [{_mark(board_ok if not board_neutral else None, neutral=board_neutral)}] Programme board          ({board_detail})")
 
     # Clone path comes from clients.yaml (resolve_programme_workspace), never
-    # from a committed programme.yaml workspace field (#66).
+    # from a committed programme.yaml workspace field.
     repo_path = Path(ws).expanduser().resolve() / target
     clone_ok = (repo_path / ".git").is_dir()
     clone_detail = str(repo_path) if clone_ok else (

@@ -1,4 +1,4 @@
-"""Governance schema read from the contract's governance: block (8.17L #138, #126, #129, #130, #140, #141)."""
+"""Governance schema read from the contract's governance: block."""
 
 from __future__ import annotations
 
@@ -289,7 +289,7 @@ def test_init_client_creates_teams_visible_to_the_org() -> None:
 
 
 def test_the_seeded_ci_job_is_required_by_default(tmp_path) -> None:
-    """launchpad#160: the programme's `ci` (the seeded workflow's job) is required on every branch role its pull
+    """the programme's `ci` (the seeded workflow's job) is required on every branch role its pull
     requests run on, unless the repo sets required_checks (`{}` requires none)."""
     from launchpad.schema.governance import seeded_ci_checks
     assert seeded_ci_checks(LOCK) == {"integration": ["ci"], "feature": ["ci"], "release": ["ci"]}
@@ -302,7 +302,7 @@ def test_the_seeded_ci_job_is_required_by_default(tmp_path) -> None:
 
 
 def test_a_meta_repo_gets_no_seeded_ci_so_ci_is_not_required_there() -> None:
-    """launchpad#164 LC1: apply-harness seeds the CI workflow into code repos only; requiring its `ci` on meta
+    """apply-harness seeds the CI workflow into code repos only; requiring its `ci` on meta
     would block every meta pull request."""
     from launchpad.schema.governance import seeds_ci
     gov = _gov()
@@ -311,7 +311,7 @@ def test_a_meta_repo_gets_no_seeded_ci_so_ci_is_not_required_there() -> None:
     assert not seeds_ci("meta") and seeds_ci("service") and seeds_ci("frontend")
 
 
-# ── item ids (#162): formats per kind and the codes they name, from the lock ────
+# ── item ids: formats per kind and the codes they name, from the lock ────
 
 
 def test_item_id_formats_come_from_the_contract_with_the_programmes_overrides() -> None:
@@ -369,7 +369,7 @@ def test_a_placeholder_launchpad_cannot_check_refuses_to_load() -> None:
 
 
 def test_the_programme_code_is_recommended_from_the_programme_slug(tmp_path) -> None:
-    """launchpad#167: from programme.yaml beside governance (the programme), never from the org's initials."""
+    """from programme.yaml beside governance (the programme), never from the org's initials."""
     raw = {"org": "drive-lab", "stack_profiles": {"meta-pm": "m"}, "teams": [{"name": "eng"}],
            "repos": {"meta": {"stack": "meta-pm", "role": "meta", "teams": ["eng"], "code": "META"}}}
     gov_path = tmp_path / "governance-drive-lab.yaml"

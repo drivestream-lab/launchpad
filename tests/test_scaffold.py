@@ -1,4 +1,4 @@
-"""Walking-skeleton v3 factory: REVIEWERS, folders, pin, readiness (#95-#98, #101)."""
+"""Walking-skeleton v3 factory: REVIEWERS, folders, pin, readiness."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from launchpad.v3.scaffold import seed_governed_repo
 V3 = Path(__file__).resolve().parent / "fixtures" / "prayog-skills-v3"
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PIN_FILE = REPO_ROOT / "decisions" / "pin-prayog-skills-v3.yaml"
-TRACKER = {"kind": "github", "project": "Mandate sandbox"}
+TRACKER = {"kind": "github", "project": "Programme board"}
 SEED_ROLES = {
     "intent-decider": "v3live-owners",
     "design-decider": "v3live-owners",
@@ -103,12 +103,12 @@ def test_codeowners_from_blocking_only():
     assert "docs/spec/ @tech-lead" in text
     assert ".github/workflows/ @platform-engineer" in text
     assert "* @product-manager" not in text
-    assert "Thresholds and advisory" in text
+    assert "advisory entries stay in the code-owner map" in text
 
 
 def test_deleting_blocking_entry_removes_codeowners_line():
     before = parse_reviewers(
-        "src/payments/** @security-engineer blocking threshold=2\n"
+        "src/payments/** @security-engineer blocking\n"
         ".github/workflows/ @platform-engineer blocking\n"
     )
     after = parse_reviewers(".github/workflows/ @platform-engineer blocking\n")
@@ -132,7 +132,6 @@ def test_ruleset_per_branch_role_from_the_contract():
     assert not any(r["type"] == "deletion" for r in body["rules"])  # feature branches delete on merge
     pr_rule = next(item for item in body["rules"] if item["type"] == "pull_request")
     assert pr_rule["parameters"]["required_approving_review_count"] == 0
-    assert "mandate/gate-decision" not in str(body)
 
 
 def test_rulesets_add_the_programmes_required_checks_per_role():
@@ -183,7 +182,6 @@ def test_seeded_github_service_repo_is_ready(tmp_path: Path):
     for rel in artifact_layout(load_lock(), "service")[0]:
         assert (repo / rel).is_dir()
     assert (repo / "tests/quarantine.yaml").is_file()
-    assert not (repo / ".github/workflows/mandate-verify.yml").exists()
     assert not (repo / ".github/workflows/deploy-stub.yml").exists()
 
 
@@ -226,7 +224,7 @@ def test_seeded_meta_repo_has_meta_folders(tmp_path: Path):
 
 
 def test_seed_does_not_restore_deleted_item_papers(tmp_path: Path):
-    """#103: apply-harness must not recreate folded {id} papers."""
+    """apply-harness must not recreate folded {id} papers."""
     prd = tmp_path / "docs" / "prd" / "INIT-GONE.md"
     prd.parent.mkdir(parents=True)
     prd.write_text("# gone\n", encoding="utf-8")

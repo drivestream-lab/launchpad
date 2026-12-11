@@ -1,4 +1,4 @@
-"""Branch rulesets from the pinned contract's rulesets: common rules + one per branch role (#95, #116, #125, #130, #140).
+"""Branch rulesets from the pinned contract's rulesets: common rules + one per branch role.
 
 Each role's ruleset requires the contract's checks for the role plus the
 programme's own required checks from governance, every one pinned to the App

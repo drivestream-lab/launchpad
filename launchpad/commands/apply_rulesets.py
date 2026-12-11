@@ -1,5 +1,5 @@
 """apply-rulesets — push the contract's ruleset per branch role and the Actions event policies to GitHub,
-and make the integration branch the default branch (#95, #116, #125, #128, #130, #140)."""
+and make the integration branch the default branch."""
 
 from __future__ import annotations
 

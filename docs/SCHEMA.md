@@ -308,11 +308,10 @@ pinned is the one this launchpad carries the contract of (its pin decision).
 
 **Identity equality:** skill names resolve from prayog `profiles/{stack_key}.yaml`
 (same string as the harness profile name). Profile aliases are **rejected**.
-Lane lists (`requirements_skills` for `meta-pm`, `development_skills` for app
-profiles) plus required `forge_skills`. Enabler skills (they help a programme set
-up its own tooling against the contract, sit on no lane and sign nothing) are
-listed in the prayog profile's `development_skills`; there is no separate
-`enabler_skills` key. They mount and update exactly like lane skills, and the
+The profile's one `skills:` list names every skill the repo mounts (lane skills, forge skills and
+enablers alike); each must be a package on the pin (`skills/{name}/` or `skills/forge/{name}/`), or
+apply-harness refuses. Enabler skills help a programme set up its own tooling against the contract, sit on
+no lane and sign nothing. They mount and update exactly like lane skills, and the
 prayog skills catalog says which skills are enablers.
 
 **`community_skills`** (optional, per profile): `{source: org/repo, ref, skill}`.

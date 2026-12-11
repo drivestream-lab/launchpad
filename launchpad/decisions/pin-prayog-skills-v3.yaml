@@ -1,6 +1,6 @@
-# Recorded workflow-version decision (#96).
-# New Mandate-governed programmes pin prayog-skills here.
-# Changing this pin requires another recorded decision. No v2 fallback.
+# Recorded workflow-version decision.
+# New programmes pin prayog-skills here.
+# Changing this pin requires another recorded decision.
 apiVersion: launchpad/v1
 kind: RecordedDecision
 id: pin-prayog-skills-v3
@@ -12,8 +12,7 @@ delivery_contract: sdd-delivery/v3
 local_sha: e9138f71638b899efaa05f97487ef3b0f3b8aa99
 decision: >-
   New programmes pin drivestream-lab/prayog-skills at v3.0.0-rc.8
-  (sdd-delivery/v3). Mandate W8 can use online-signal schema on this tag.
-  Mandate reads the pin from the base branch and refuses an unrecorded change.
+  (sdd-delivery/v3). launchpad doctor reads the pin and refuses an unrecorded change.
 lock_ref: contract-v3
-lock_commit: 883666558fc93a805ef7fd61197f09a6953782e9
-lock_sha256: a73bcf0e39150a540c790ac54e4201f3251cc7edf5e9c18e72bc08bad14299fb
+lock_commit: 8dd66bec206bff0a73d8d137ff049781af6a4c36
+lock_sha256: 8b92ca033faab4504c1a8e273b5ccd55f203250b0455d5a1b24897be3001fa2e

@@ -1,4 +1,4 @@
-"""Generated policy checks come from the pinned contract and governance (#125-#130, #140)."""
+"""Generated policy checks come from the pinned contract and governance."""
 
 from __future__ import annotations
 
@@ -196,7 +196,6 @@ def test_rulesets_pin_contract_checks_and_add_governance_checks() -> None:
     for role, spec in LOCK["rulesets"]["roles"].items():
         payload = ruleset_payload(role)
         assert payload["required_status_checks"] == spec["checks"]
-        assert "mandate/gate-decision" not in payload["required_status_checks"]
     with pytest.raises(ValueError, match="unknown branch role"):
         ruleset_payload("gitlab")
 
@@ -258,7 +257,7 @@ def test_the_seeded_ci_check_is_pinned_to_github_actions() -> None:
     for r in live["rules"]:
         for c in (r.get("parameters") or {}).get("required_status_checks") or []:
             if c["context"] == "ci":
-                c["integration_id"] = None  # the rc.7 ruleset: ci unpinned
+                c["integration_id"] = None  # a ruleset: ci unpinned
     want = github_rulesets({"integration": "develop"}, lock=LOCK, extra_checks={"integration": ["ci"]})[0]
     assert "does not pin ci to GitHub Actions" in ruleset_drift(live, want)
 
@@ -423,7 +422,7 @@ def test_status_policy_section_with_a_token_shows_pull_requests_and_unlisted_bot
     repo.mkdir()
     _print_policy_checks(repo, "acme", "shop-api", gov, SimpleNamespace(delivery_roles=ROLES), "--repo shop-api")
     out = capsys.readouterr().out
-    assert "#12 feature/INIT-SHOP-012" not in out  # rc.9 (#189): no item progress (open pull requests) in status
+    assert "#12 feature/INIT-SHOP-012" not in out  # no item progress (open pull requests) in status
     warn = next(ln for ln in out.splitlines() if "octo-agent[bot]" in ln)
     assert warn.strip().startswith("[!]") and "not listed under agents: in governance-acme.yaml" in warn
     assert "list it under agents:" in warn and "remove its access" in warn and "shop-bot is a bot" not in out
@@ -439,7 +438,7 @@ def test_policy_json_carries_every_branch_kind_and_the_containment_rule_from_the
     assert cfg["gates"]["integrate"]["contains"] == {k: rule[k] for k in ("branch", "applies_to", "refuses")}
 
 
-# ── the next delivery step per item (launchpad#160 LB3: never the first skill again while in build) ──────
+# ── the next delivery step per item (never the first skill again while in build) ──────
 
 NAMES = {"integration": "develop", "feature": "feature/{id}", "release": "main"}
 
@@ -482,7 +481,7 @@ def test_a_launchpad_change_takes_the_next_free_id_of_its_kind(tmp_path) -> None
 
 
 def test_a_launchpad_id_is_counted_across_the_programmes_repos(tmp_path, monkeypatch) -> None:
-    """launchpad#167: {nnn} is programme-wide, so meta and api never both take HARNESS-SHOP-001."""
+    """{nnn} is programme-wide, so meta and api never both take HARNESS-SHOP-001."""
     import subprocess
 
     from launchpad.github_client import GitHubError
@@ -540,7 +539,7 @@ def test_a_launchpad_id_is_counted_across_the_programmes_repos(tmp_path, monkeyp
 
 
 def test_apply_reserves_its_harness_id_before_anything_is_pushed(tmp_path, monkeypatch) -> None:
-    """launchpad#170: api's printed command is not run yet when web applies, so the id is taken at apply time
+    """api's printed command is not run yet when web applies, so the id is taken at apply time
     (a local, unpushed branch the clones beside it count), and a re-run in the same clone reuses it."""
     import subprocess
 
@@ -622,7 +621,7 @@ def test_drift_reads_the_integration_branch_not_the_checked_out_one(tmp_path) ->
 
 def test_status_builds_the_expected_policy_files_from_the_integration_branch_pin(tmp_path, capsys,
                                                                                 monkeypatch) -> None:
-    """launchpad#175 LP-6: on a stale work branch (its prayog-skills checkout behind the integration branch's pin),
+    """on a stale work branch (its prayog-skills checkout behind the integration branch's pin),
     the expected files come from the lock at the integration branch's gitlink — no false drift."""
     import copy
     import subprocess

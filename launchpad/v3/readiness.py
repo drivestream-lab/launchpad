@@ -1,4 +1,4 @@
-"""Local readiness checks for a governed v3 repo (#98). Names each missing item."""
+"""Local readiness checks for a governed v3 repo. Names each missing item."""
 
 from __future__ import annotations
 

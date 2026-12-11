@@ -1,4 +1,4 @@
-"""REVIEWERS file: parse, reject catch-all blocking, generate CODEOWNERS (#41, #97)."""
+"""REVIEWERS file: parse, reject catch-all blocking, generate CODEOWNERS."""
 
 from __future__ import annotations
 
@@ -7,14 +7,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ENTRY_RE = re.compile(
-    r"^(?P<path>\S+)\s+(?P<owner>@\S+)\s+(?P<mode>blocking|advisory)"
-    r"(?:\s+threshold=(?P<threshold>\d+))?\s*$"
+    r"^(?P<path>\S+)\s+(?P<owner>@\S+)\s+(?P<mode>blocking|advisory)\s*$"
 )
 
 CODEOWNERS_HEADER = (
     "# Generated from REVIEWERS blocking entries.\n"
-    "# Thresholds and advisory entries are Mandate-only; GitHub enforces "
-    "blocking paths only.\n"
+    "# GitHub enforces blocking paths; advisory entries stay in the code-owner map "
+    "(policy.json owners).\n"
     "# Both files are read from the base branch (develop).\n"
 )
 
@@ -28,7 +27,6 @@ class ReviewerEntry:
     path: str
     owner: str
     mode: str
-    threshold: int | None = None
 
 
 def parse_reviewers(text: str) -> list[ReviewerEntry]:
@@ -46,14 +44,11 @@ def parse_reviewers(text: str) -> list[ReviewerEntry]:
             raise ReviewersError(
                 "catch-all blocking is rejected: '* @… blocking' is not allowed"
             )
-        threshold_raw = match.group("threshold")
-        threshold = int(threshold_raw) if threshold_raw else None
         entries.append(
             ReviewerEntry(
                 path=path,
                 owner=match.group("owner"),
                 mode=mode,
-                threshold=threshold,
             )
         )
     return entries

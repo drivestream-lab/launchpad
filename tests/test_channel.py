@@ -1,4 +1,4 @@
-"""The channel option and the stable guard (#131).
+"""The channel option and the stable guard.
 
 `channel: stable | pre-release` in harness-<org>.yaml. A stable programme never moves to an rc by
 accident: the interview, apply-harness and status refuse it and name the fix; doctor checks that the

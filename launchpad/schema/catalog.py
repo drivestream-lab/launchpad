@@ -17,7 +17,7 @@ services        Map of repo slug → ServiceEntry.
   teams         List of owning teams (informational, not enforced here).
   links         Free-form dict of named URLs (docs, dashboard, runbook, etc.).
 
-  rc.9 (#182) — the Backstage entity model, which the solution lane reads to
+  the Backstage entity model, which the solution lane reads to
   find the repos a change touches (Backstage catalogs and MCPs read the same names):
   owner         The owning team (a governance team).
   type          "service" | "meta" | "library" | "infra" (default: from the stack).
@@ -69,7 +69,7 @@ class ServiceEntry:
         self.links: dict[str, str] = {
             k: str(v) for k, v in (raw.get("links") or {}).items()
         }
-        # rc.9 (#182): Backstage entity fields
+        # Backstage entity fields
         self.owner = str(raw.get("owner") or (self.teams[0] if self.teams else "")).strip()
         default_type = "meta" if stack == "meta-pm" else "service"
         self.type = str(raw.get("type") or default_type).strip()

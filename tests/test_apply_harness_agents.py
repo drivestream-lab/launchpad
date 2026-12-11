@@ -12,7 +12,7 @@ from launchpad.schema.harness import HarnessProfile
 
 
 def _profile(name: str, *, rules_ref: str = "v0.5.10") -> HarnessProfile:
-    raw: dict = {"skills": [{"repo": "prayog-skills", "ref": "d3bd94e"}]}
+    raw: dict = {"skills": [{"repo": "prayog-skills", "ref": "contract-v3"}]}
     if name != "meta-pm":
         raw["constitution"] = {"repo": "python-services-rules", "ref": rules_ref}
     return HarnessProfile(name, raw)
@@ -24,7 +24,7 @@ def _seed(tmp_path, *, profile: str = "python-backend", skills=None):
         profile,
         _profile(profile),
         skills or ["spec-draft", "create-board-tickets", "ground-spec"],
-        "sdd-delivery/v2",
+        "sdd-delivery/v3",
         target="example-api" if profile != "meta-pm" else "example-meta",
         org="example-org",
         meta_repo="example-meta",
@@ -40,7 +40,7 @@ def test_seed_agents_creates_initial_guide_with_markers(tmp_path) -> None:
     text = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
     assert _HARNESS_BLOCK_START in text
     assert _HARNESS_BLOCK_END in text
-    assert "sdd-delivery/v2" in text
+    assert "sdd-delivery/v3" in text
     assert "prayog-skills/workflow.yaml" in text
     assert ".agents/skills/prayog-skills/" not in text
     assert "## Repository truth" in text
@@ -60,7 +60,7 @@ def test_seed_agents_inserts_block_into_unmarked_team_file(tmp_path) -> None:
     assert _HARNESS_BLOCK_END in text
     assert "## Run and verify" in text
     assert "make test" in text
-    assert "pinned at **d3bd94e**" in text
+    assert "pinned at **contract-v3**" in text
 
 
 def test_seed_agents_refreshes_only_harness_block(tmp_path) -> None:
@@ -82,7 +82,7 @@ def test_seed_agents_refreshes_only_harness_block(tmp_path) -> None:
     text = agents.read_text(encoding="utf-8")
     assert "conda activate example-api" in text
     assert "make verify-all" in text
-    assert "pinned at **d3bd94e**" in text
+    assert "pinned at **contract-v3**" in text
     assert "/create-board-tickets" in text
     assert "Eng Board" in text
     assert "`/verify`" not in text

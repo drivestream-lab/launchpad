@@ -51,13 +51,13 @@ check "scripts/prove.sh is executable" test -x scripts/prove.sh
 check "scripts/prove_factory.py is executable" test -x scripts/prove_factory.py
 check "v3 factory fixture and ruleset defaults" "$PYTHON" scripts/prove_factory.py
 
-# rc.7 — launchpad reads the delivery model from the pinned contract
+# launchpad reads the delivery model from the pinned contract
 check "shipped contract lock matches the recorded pin" "$PYTHON" scripts/sync_contract_lock.py --check
 check "reviewer teams are checked against GitHub" "$PYTHON" -m pytest -q tests/test_team_check.py tests/test_contract_lock.py
 check "policy checks, rulesets and event policies come from the contract" "$PYTHON" -m pytest -q tests/test_policies.py tests/test_policy_eval.py
 check "issue forms and board columns come from the contract" "$PYTHON" -m pytest -q tests/test_forms_board.py
 
-# rc.2 slice 1 — v3human recorded config (no Mandate); rc.8 governance from the contract
+# v3human: a recorded programme config; governance read from the contract
 check "scripts/prove_v3human.py is executable" test -x scripts/prove_v3human.py
 check "v3human config" "$PYTHON" scripts/prove_v3human.py
 check "github_ops maps done to closed" grep -q "github_issue_state" launchpad/github_ops.py

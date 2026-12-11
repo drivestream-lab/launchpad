@@ -1,4 +1,4 @@
-"""status reads each GitHub resource once per run (launchpad#154 L7)."""
+"""status reads each GitHub resource once per run."""
 
 from __future__ import annotations
 

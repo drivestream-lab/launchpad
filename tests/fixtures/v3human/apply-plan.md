@@ -1,6 +1,6 @@
-# v3human apply plan (rc.2; governance rc.8)
+# v3human apply plan
 
-Independent of Mandate. People sign, verify and accept (autonomy); task gate `reviewed`. Team `platform-engineer`.
+People sign, verify and accept (autonomy); task gate `reviewed`. Team `platform-engineer`.
 Public repos `v3human-meta` and `v3human-svc`. Pin prayog-skills `v3.0.0-rc.8`.
 
 No `status_check_apps`. Ruleset is CODEOWNERS + 1 approval, merge-commit only.

@@ -1122,12 +1122,6 @@
       "lifecycle": "evidence-off-tree",
       "drop-at": null
     },
-    "evidence": {
-      "role": "service",
-      "path": "mandate-verify-bundle",
-      "lifecycle": "evidence-off-tree",
-      "drop-at": null
-    },
     "deployment": {
       "role": "service",
       "path": "github-deployment",

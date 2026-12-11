@@ -126,9 +126,6 @@ artifacts:
   code-change:
     role: service
     path: pull-request
-  evidence:
-    role: service
-    path: mandate-verify-bundle
   deployment:
     role: service
     path: github-deployment

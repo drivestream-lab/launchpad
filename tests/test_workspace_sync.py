@@ -1,4 +1,4 @@
-"""#183: workspace sync plans clones of the live repos beside meta and writes the MCP config (setup only)."""
+"""workspace sync plans clones of the live repos beside meta and writes the MCP config (setup only)."""
 import json
 from pathlib import Path
 
@@ -45,7 +45,7 @@ def test_unreadable_repos_are_a_setup_gap(tmp_path, monkeypatch, capsys):
 
 
 def test_checkout_points_origin_head_at_the_integration_branch(tmp_path):
-    """#177: after init-client a clone's origin/HEAD follows the develop default, not main."""
+    """after init-client a clone's origin/HEAD follows the develop default, not main."""
     import subprocess
     from launchpad.commands.init_client import _checkout
     g = lambda *a, cwd: subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True, text=True).stdout

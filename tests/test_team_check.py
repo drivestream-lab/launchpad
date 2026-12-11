@@ -1,4 +1,4 @@
-"""Reviewer teams must exist on GitHub, have members and write access (Mandate L1)."""
+"""Reviewer teams must exist on GitHub, have members and write access."""
 
 from __future__ import annotations
 

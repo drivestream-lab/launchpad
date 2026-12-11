@@ -1,4 +1,4 @@
-"""#182: the service catalog on the Backstage entity model (setup only; the solution lane reads it)."""
+"""the service catalog on the Backstage entity model (setup only; the solution lane reads it)."""
 import pytest
 
 from launchpad.schema.catalog import CatalogSchema

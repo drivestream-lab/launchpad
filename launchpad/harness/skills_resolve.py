@@ -10,11 +10,7 @@ import yaml
 from launchpad.harness.paths import HARNESS_PROFILE_REL, PM_HARNESS_PROFILE
 from launchpad.schema.harness import HarnessProfile
 
-_SKILL_LIST_KEYS = {
-    PM_HARNESS_PROFILE: "requirements_skills",
-}
-
-FORGE_SKILLS_KEY = "forge_skills"
+SKILLS_KEY = "skills"   # a prayog profile's one list: every skill the repo mounts
 
 class HarnessResolveError(Exception):
     """Prayog profile or skill list could not be resolved at the pinned ref."""
@@ -134,21 +130,12 @@ def resolve_gate_resources(
     return labels, deciders
 
 
-def skill_list_key(harness_profile_name: str) -> str:
-    return _SKILL_LIST_KEYS.get(harness_profile_name, "development_skills")
-
-
 def _parse_skill_list_block(text: str, key: str) -> list[str]:
-    pattern = re.compile(rf"^{re.escape(key)}:\s*\n((?:[ \t]*-[ \t]*\S+[ \t]*\n?)+)", re.MULTILINE)
+    pattern = re.compile(rf"^{re.escape(key)}:[^\n]*\n((?:[ \t]*-[ \t]*\S+[ \t]*\n?)+)", re.MULTILINE)
     match = pattern.search(text)
     if not match:
         return []
     return re.findall(r"-\s*(\S+)", match.group(1))
-
-
-def parse_forge_skill_names(profile_path: Path) -> list[str]:
-    """Return forge_skills names from a prayog profile YAML path."""
-    return _parse_skill_list_block(profile_path.read_text(encoding="utf-8"), FORGE_SKILLS_KEY)
 
 
 def resolve_skill_names(
@@ -156,89 +143,33 @@ def resolve_skill_names(
     profile: HarnessProfile,
     harness_profile_name: str,
 ) -> list[str]:
-    """Return lane + forge skill directory names from prayog profiles/{name}.yaml.
-
-    Order is stable: lane skills first, then forge_skills (deduped, first wins).
-    ``forge_skills`` must be present and non-empty at the pinned ref.
-    Identity equality: harness profile name == profiles/{name}.yaml.
-    """
-    profile_file = harness_profile_name
-    profile_path = submodule_root / "profiles" / f"{profile_file}.yaml"
+    """The skills a repo mounts: prayog profiles/{name}.yaml `skills:` at the pinned ref, each one a package on
+    the pin (skills/{name}/ or skills/forge/{name}/). Identity equality: harness profile name ==
+    profiles/{name}.yaml."""
+    profile_path = submodule_root / "profiles" / f"{harness_profile_name}.yaml"
     if not profile_path.is_file():
-        hint = (
-            f"Stack key must equal profiles/{profile_file}.yaml at the pinned "
-            f"skills ref (no aliases)."
-        )
         raise HarnessResolveError(
-            f"prayog profile not found: profiles/{profile_file}.yaml "
-            f"in pinned prayog-skills submodule. {hint}"
+            f"prayog profile not found: profiles/{harness_profile_name}.yaml in the pinned prayog-skills "
+            f"submodule. Stack key must equal profiles/{harness_profile_name}.yaml at the pinned skills ref "
+            f"(no aliases)."
         )
-
-    text = profile_path.read_text(encoding="utf-8")
-    key = skill_list_key(harness_profile_name)
-    lane_names = _parse_skill_list_block(text, key)
-    if not lane_names:
+    names = list(dict.fromkeys(_parse_skill_list_block(profile_path.read_text(encoding="utf-8"), SKILLS_KEY)))
+    if not names:
         raise HarnessResolveError(
-            f"profiles/{profile_file}.yaml has no {key} list at the pinned prayog ref."
+            f"profiles/{harness_profile_name}.yaml has no {SKILLS_KEY}: list at the pinned prayog ref."
         )
-
-    forge_names = _parse_skill_list_block(text, FORGE_SKILLS_KEY)
-    if not forge_names:
+    missing = [n for n in names if find_skill_source_dir(submodule_root, n) is None]
+    if missing:
         raise HarnessResolveError(
-            f"profiles/{profile_file}.yaml has no {FORGE_SKILLS_KEY} list at the pinned "
-            f"prayog ref. Add a non-empty {FORGE_SKILLS_KEY} block "
-            f"(e.g. commit-workspace, open-pr, sync-board)."
+            f"profiles/{harness_profile_name}.yaml lists {', '.join(missing)}, which the pinned prayog-skills "
+            f"does not carry (skills/{{name}}/ or skills/forge/{{name}}/) — bump the pin or fix the profile"
         )
-
-    seen: set[str] = set()
-    names: list[str] = []
-    for name in lane_names + forge_names:
-        if name in seen:
-            continue
-        seen.add(name)
-        names.append(name)
-    return _v3_walking_skeleton_names(submodule_root, names)
+    return names
 
 
-def _v3_walking_skeleton_names(submodule_root: Path, names: list[str]) -> list[str]:
-    """On sdd-delivery/v3, the pin lists flat v3 packages and forge helpers only.
-
-    Frozen v0.5.x lanes are not on this pin. Profile YAML lists walking-skeleton
-    names only; this filter still drops anything without skills/{name}/ or
-    skills/forge/{name}/.
-    """
-    try:
-        raw = load_delivery_contract(submodule_root)
-    except HarnessResolveError:
-        return names
-    if str(raw.get("version")) != "3":
-        return names
-    kept: list[str] = []
-    for name in names:
-        flat = submodule_root / "skills" / name / "SKILL.md"
-        forge = submodule_root / "skills" / "forge" / name / "SKILL.md"
-        if flat.is_file() or forge.is_file():
-            kept.append(name)
-    if not kept:
-        raise HarnessResolveError(
-            "sdd-delivery/v3 pin resolved no walking-skeleton skills "
-            "(skills/{name}/ or skills/forge/{name}/)"
-        )
-    return kept
-
-
-def find_skill_source_dir(submodule_root: Path, skill_name: str, *, lane_key: str) -> Path | None:
-    """Locate a skill package inside the pinned prayog-skills tree.
-
-    v3: ``skills/{name}/`` then ``skills/forge/{name}/``.
-    v0.5.6: ``skills/{requirements|development|forge}/{name}/``.
-    """
-    flat = submodule_root / "skills" / skill_name
-    if (flat / "SKILL.md").is_file():
-        return flat
-    bucket = "requirements" if lane_key == "requirements_skills" else "development"
-    for area in (bucket, "forge"):
-        candidate = submodule_root / "skills" / area / skill_name
+def find_skill_source_dir(submodule_root: Path, skill_name: str) -> Path | None:
+    """A skill package on the pin: skills/{name}/, else skills/forge/{name}/."""
+    for candidate in (submodule_root / "skills" / skill_name, submodule_root / "skills" / "forge" / skill_name):
         if (candidate / "SKILL.md").is_file():
             return candidate
     return None

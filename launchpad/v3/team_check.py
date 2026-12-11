@@ -1,4 +1,4 @@
-"""Reviewer teams must exist on GitHub, have members and write access (Mandate L1).
+"""Reviewer teams must exist on GitHub, have members and write access.
 
 A blocking CODEOWNERS line whose team is missing, empty or cannot write to the
 repo blocks every merge on that path, and GitHub ignores an unknown owner

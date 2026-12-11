@@ -1,4 +1,4 @@
-"""#185: the board fields the contract declares are created (setup); /sync-board fills them."""
+"""the board fields the contract declares are created (setup); /sync-board fills them."""
 from launchpad.github_ops import board_field_plan, ensure_board_fields
 from launchpad.v3.contract import load_lock
 

@@ -1,4 +1,4 @@
-"""Generated policy checks: workflows, policy.json and Actions event policies (launchpad#125-#130, #140).
+"""Generated policy checks: workflows, policy.json and Actions event policies.
 
 prayog-skills decides the delivery: the branch roles and what each accepts,
 the gates and their deciders, the task-gate levels, independence, autonomy,
@@ -265,7 +265,7 @@ def policy_config(
         "branches": {
             **patterns,
             "match_order": match_order(patterns, names),
-            # rc.9: lanes whose papers go on {kind}/{id}-{lane} (meta lanes beside pm; the contract has its own)
+            # lanes whose papers go on {kind}/{id}-{lane} (meta lanes beside pm; the contract has its own)
             "lanes": list(b.get("lanes") or []),
             # the contract id pattern from the id convention (ids.artifact: three letters, a hyphen, two digits)
             "contract_id": next((rf"{p}-\d{{2,}}" for p, a in (lock.get("ids") or {}).get("artifact", {}).items()
@@ -787,7 +787,7 @@ def guard_note(lock: dict[str, Any], delivery_roles: dict[str, str]) -> str:
 
 
 def pr_needs(lock: dict[str, Any], gov: Any, repo: str, repo_role: str, delivery_roles: dict[str, str]) -> list[str]:
-    """What each kind of pull request into this repo needs before it merges (launchpad#126), one row each."""
+    """What each kind of pull request into this repo needs before it merges, one row each."""
     from launchpad.v3.governance_check import gate_applies
     names = branch_names(lock, gov.policy)
     b = lock["branches"]
@@ -881,7 +881,7 @@ def _describe(lock: dict[str, Any], repo_role: str, block: dict[str, Any], item:
 
 def harness_pr_approval(lock: dict[str, Any], gov: Any, delivery_roles: dict[str, str], paths: list[str]) -> str:
     """Who must approve the pull request that lands launchpad's changes (the pin move: the contract's kind for
-    launchpad changes and the gate on its path) — the NEXT hint after the pr command (launchpad#140)."""
+    launchpad changes and the gate on its path) — the NEXT hint after the pr command."""
     from launchpad.v3.policy_eval import path_matches
     from launchpad.v3.pr_hint import launchpad_kind
     kind = launchpad_kind(lock)

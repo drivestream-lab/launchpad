@@ -34,7 +34,7 @@ from launchpad.harness.paths import (
     PRAYOG_SKILLS_SUBMODULE_REL,
 )
 from launchpad.harness.pin_render import render_harness_pin
-from launchpad.harness.skills_materialize import lane_key_for_profile, materialize_skill_tree
+from launchpad.harness.skills_materialize import materialize_skill_tree
 from launchpad.harness.skills_ref import SkillsRefResolveError, resolve_skills_ref
 from launchpad.harness.skills_resolve import (
     HarnessResolveError,
@@ -378,7 +378,6 @@ _GITIGNORE_BLOCKS = (("gitignore.harness", _HARNESS_GITIGNORE_MARKER), ("gitigno
 _DELIVERY_WORKFLOW_TEMPLATES: tuple[str, ...] = (
     "github/workflows/ci.yml",
 )
-_V3_CONTRACT = "sdd-delivery/v3"
 
 
 def _resolve_v3_labels(
@@ -518,8 +517,6 @@ def _seed_v3_governed(
     team_checker=None,
     governance=None,
 ) -> None:
-    if delivery_contract != _V3_CONTRACT:
-        return
     if team_checker is not None:
         lock = load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL)
         if known_teams is not None:  # every decider, on every repo role, before REVIEWERS is rendered
@@ -587,7 +584,7 @@ def _refusal_next(message: str, meta: bool, target: str, org: str = "<org>") -> 
 
 
 def _github_team_checker(org: str, repo: str, delivery_roles: dict | None = None):
-    """Check blocking reviewer teams against GitHub (Mandate L1); no token is a problem, not a pass."""
+    """Check blocking reviewer teams against GitHub; no token is a problem, not a pass."""
     def check(entries) -> list[str]:
         if not (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")):
             return ["GITHUB_TOKEN is not set — launchpad cannot check the reviewer teams on GitHub"]
@@ -674,7 +671,6 @@ def _apply_harness_to_repo(
     prayog_submodule = repo_path / PRAYOG_SKILLS_SUBMODULE_REL
     skill_names: list[str] = []
     community_dirs = [spec.submodule_dir for spec in profile.community_skills]
-    lane_key = lane_key_for_profile(profile_name)
 
     try:
         skill_pins = _resolve_profile_skill_refs(profile, channel=channel)
@@ -786,7 +782,6 @@ def _apply_harness_to_repo(
                 prayog_submodule_rel=PRAYOG_SKILLS_SUBMODULE_REL,
                 skill_names=preview,
                 runtime_roots=profile.skill_runtimes,
-                lane_key=lane_key,
                 community_submodule_dirs=community_dirs,
                 apply=False,
             )
@@ -840,21 +835,20 @@ def _apply_harness_to_repo(
             apply=False,
         )
         v3_labels: list[dict[str, str]] = []
-        if delivery_contract == _V3_CONTRACT:
-            try:
-                resolved = _resolve_v3_labels(
-                    prayog_submodule, profile_name, apply=False
-                )
-            except HarnessResolveError as exc:
-                print(f"ERROR: {exc}", file=sys.stderr)
-                return 1
-            if resolved is None:
-                print(
-                    "    [dry-run] v3 labels  ← pinned delivery-contract.yaml "
-                    "after submodule pin"
-                )
-            else:
-                v3_labels = resolved
+        try:
+            resolved = _resolve_v3_labels(
+                prayog_submodule, profile_name, apply=False
+            )
+        except HarnessResolveError as exc:
+            print(f"ERROR: {exc}", file=sys.stderr)
+            return 1
+        if resolved is None:
+            print(
+                "    [dry-run] v3 labels  ← pinned delivery-contract.yaml "
+                "after submodule pin"
+            )
+        else:
+            v3_labels = resolved
         try:
             _seed_v3_governed(
                 repo_path,
@@ -923,7 +917,6 @@ def _apply_harness_to_repo(
         prayog_submodule_rel=PRAYOG_SKILLS_SUBMODULE_REL,
         skill_names=skill_names,
         runtime_roots=profile.skill_runtimes,
-        lane_key=lane_key,
         community_submodule_dirs=community_dirs,
         apply=True,
     )
@@ -990,13 +983,12 @@ def _apply_harness_to_repo(
         apply=True,
     )
     v3_labels: list[dict[str, str]] = []
-    if delivery_contract == _V3_CONTRACT:
-        try:
-            resolved = _resolve_v3_labels(prayog_submodule, profile_name, apply=True)
-        except HarnessResolveError as exc:
-            print(f"ERROR: {exc}", file=sys.stderr)
-            return 1
-        v3_labels = resolved or []
+    try:
+        resolved = _resolve_v3_labels(prayog_submodule, profile_name, apply=True)
+    except HarnessResolveError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 1
+    v3_labels = resolved or []
     try:
         _seed_v3_governed(
             repo_path,

@@ -168,7 +168,7 @@ def test_landing_changes_is_a_pull_request_into_integration(tmp_path) -> None:
     assert branch_name_verdict(branch, "develop", cfg)[0], branch  # the id matches the kind's id format
     assert "git add prayog-skills AGENTS.md" in cmd and "--base develop" in cmd and "<" not in cmd
     assert "git push -u origin " + branch in cmd
-    # the contract's harness kind (launchpad#140), the id from its id format (item_ids '*')
+    # the contract's harness kind, the id from its id format (item_ids '*')
     assert branch == "harness/HARNESS-SHOP-001"
 
 
@@ -239,7 +239,7 @@ def test_a_pin_is_a_tag_or_a_branch(monkeypatch) -> None:
 
 @pytest.mark.parametrize("carried", ["v9.9.9", "v9.9.9-rc.2"])
 def test_a_stable_programme_refuses_an_rc_and_names_the_fix(monkeypatch, carried) -> None:
-    """#131: ref v3.0.0-rc.8 with channel: stable is refused; the refusal says how to fix it."""
+    """ref v3.0.0-rc.8 with channel: stable is refused; the refusal says how to fix it."""
     from launchpad.harness.skills_ref import pin_ref_problem
     from launchpad.v3 import pin
 
@@ -262,7 +262,7 @@ def test_launchpad_code_names_no_prayog_branch() -> None:
 
 
 def test_a_reviewers_removal_is_never_silent() -> None:
-    """#139: a regeneration that drops REVIEWERS lines names each one and how to keep it."""
+    """a regeneration that drops REVIEWERS lines names each one and how to keep it."""
     from launchpad.v3.reviewers import removal_row, removed_lines
 
     old = "docs/prd/ @o/pm blocking\ndocs/prd/ @o-bot blocking\n"
@@ -273,7 +273,7 @@ def test_a_reviewers_removal_is_never_silent() -> None:
 
 
 def test_a_worktree_never_reaches_a_next(tmp_path) -> None:
-    """#139: a nested git worktree is not a change to land — never in a ✗ row, a NEXT or a git add."""
+    """a nested git worktree is not a change to land — never in a ✗ row, a NEXT or a git add."""
     import subprocess
 
     from launchpad.v3.pr_hint import dirty_paths
@@ -288,7 +288,7 @@ def test_a_worktree_never_reaches_a_next(tmp_path) -> None:
 
 
 def test_a_stale_forge_template_names_force_everywhere(tmp_path, capsys, monkeypatch) -> None:
-    """#139: the dry run and the apply say what status says — stale, and the --force that fixes it."""
+    """the dry run and the apply say what status says — stale, and the --force that fixes it."""
     from launchpad.commands.apply_forge_templates import run_apply_forge_templates
 
     monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
@@ -310,7 +310,7 @@ def test_a_stale_forge_template_names_force_everywhere(tmp_path, capsys, monkeyp
 
 
 def test_a_governance_refusal_names_the_fix_and_status_stops_on_it(tmp_path, capsys, monkeypatch) -> None:
-    """rc.8 governance: an invalid governance file is a refusal with its fix and a NEXT, never a silent ✗ row."""
+    """an invalid governance file is a refusal with its fix and a NEXT, never a silent ✗ row."""
     from launchpad.commands.status import run_status
 
     monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
@@ -392,7 +392,7 @@ def _rulesets_config(tmp_path, bypass: str) -> Path:
 
 
 def test_a_single_user_bypass_is_refused_with_the_fix(tmp_path, capsys, monkeypatch) -> None:
-    """launchpad#140: GitHub repo rulesets cannot exempt one user; the refusal says to use a team."""
+    """GitHub repo rulesets cannot exempt one user; the refusal says to use a team."""
     from launchpad.commands import apply_rulesets
 
     monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
@@ -585,7 +585,7 @@ def test_the_interview_next_points_at_doctor_and_the_one_sequence(tmp_path, monk
 
 
 def test_an_audit_finding_row_names_its_repair_or_a_second_human() -> None:
-    """launchpad#154 L1/L5: the status row and NEXT carry the filled-in repair command; when every decider who
+    """the status row and NEXT carry the filled-in repair command; when every decider who
     may sign the repair authored the change, the fix is a second human in the decider team."""
     import sys
     sys.path.insert(0, str(ROOT / "tests"))
@@ -614,7 +614,7 @@ def test_an_audit_finding_row_names_its_repair_or_a_second_human() -> None:
 
 
 def test_board_bind_apply_ends_with_a_next_box(tmp_path, monkeypatch, capsys) -> None:
-    """launchpad#154 L2."""
+    """"""
     import launchpad.commands.board_bind as bb
 
     cfg = tmp_path / "config"

@@ -11,7 +11,7 @@ from launchpad.harness.paths import (
     HARNESS_SKILLS_HUB_REL,
     PRAYOG_SKILLS_SUBMODULE_REL,
 )
-from launchpad.harness.skills_resolve import find_skill_source_dir, skill_list_key
+from launchpad.harness.skills_resolve import find_skill_source_dir
 
 _PRAYOG_SUBMODULE_NAME = "prayog-skills"
 
@@ -42,7 +42,6 @@ def materialize_skill_tree(
     prayog_submodule_rel: str,
     skill_names: list[str],
     runtime_roots: list[str],
-    lane_key: str,
     community_submodule_dirs: list[str],
     apply: bool,
 ) -> list[str]:
@@ -65,7 +64,7 @@ def materialize_skill_tree(
 
     if not apply:
         for name in skill_names:
-            src = find_skill_source_dir(submodule_root, name, lane_key=lane_key)
+            src = find_skill_source_dir(submodule_root, name)
             if src is None:
                 print(f"    [dry-run] hub skill: {HARNESS_SKILLS_HUB_REL}/{name}  (source not found)")
                 continue
@@ -84,10 +83,10 @@ def materialize_skill_tree(
     hub_root.mkdir(parents=True, exist_ok=True)
 
     for name in skill_names:
-        src = find_skill_source_dir(submodule_root, name, lane_key=lane_key)
+        src = find_skill_source_dir(submodule_root, name)
         if src is None:
             print(f"  ✗  hub skill: {name} not found in {prayog_submodule_rel} "
-                  f"(searched skills/{{requirements|development|forge}}/{name}/)",
+                  f"(searched skills/{name}/ and skills/forge/{name}/)",
                   file=sys.stderr)
             continue
 
@@ -288,6 +287,3 @@ def _stale_runtime_skills(runtime_root: Path, keep_names: list[str]) -> list[str
         stale.append(entry.name)
     return sorted(stale)
 
-
-def lane_key_for_profile(harness_profile_name: str) -> str:
-    return skill_list_key(harness_profile_name)

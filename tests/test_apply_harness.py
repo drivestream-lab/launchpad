@@ -26,13 +26,12 @@ def _profile_labels(profile: str) -> list[dict[str, str]]:
 def test_v2_workflow_seed_does_not_write_v3_files(tmp_path) -> None:
     _seed_delivery_workflows(
         tmp_path,
-        delivery_contract="sdd-delivery/v2",
+        delivery_contract="sdd-delivery/v3",
         profile_name="python-backend",
         apply=True,
     )
     workflows = tmp_path / ".github" / "workflows"
     assert (workflows / "ci.yml").is_file()
-    assert not (workflows / "mandate-verify.yml").is_file()
     assert not (tmp_path / "REVIEWERS").is_file()
 
 
@@ -112,7 +111,6 @@ def test_v3_seed_writes_governed_files(tmp_path) -> None:
     )
     assert (tmp_path / "REVIEWERS").is_file()
     assert (tmp_path / ".github" / "CODEOWNERS").is_file()
-    assert not (tmp_path / ".github" / "workflows" / "mandate-verify.yml").exists()
     assert not (tmp_path / ".github" / "workflows" / "deploy-stub.yml").exists()
     assert (tmp_path / ".harness-pin.yaml").is_file()
 
@@ -139,18 +137,6 @@ def test_v3_seed_writes_the_generated_policy_checks(tmp_path, monkeypatch) -> No
         assert (tmp_path / rel).is_file(), rel
     cfg = json.loads((tmp_path / ".github" / "prayog" / "policy.json").read_text(encoding="utf-8"))
     assert cfg["gates"]["integrate"]["deciders"] == ["owner"]  # declared members without a token
-
-
-def test_v3_seed_skipped_for_v2_contract(tmp_path) -> None:
-    _seed_v3_governed(
-        tmp_path,
-        delivery_contract="sdd-delivery/v2",
-        profile_name="python-backend",
-        role="service",
-        labels=[],
-        apply=True,
-    )
-    assert not (tmp_path / "REVIEWERS").is_file()
 
 
 def test_v3_seed_skips_nothing_on_meta_pm(tmp_path) -> None:
