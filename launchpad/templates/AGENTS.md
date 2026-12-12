@@ -10,7 +10,10 @@ Agent skills: **`prayog-skills/`** (git submodule at root, pinned at **{{AGENT_S
 Runtimes: {{SKILL_RUNTIMES}}.
 Open the **repo root**. Re-run `launchpad apply-harness --repo {{SERVICE_NAME}} --apply` after clone.
 
-**Do not edit** `.cursor/rules/`. Skill changes go upstream in prayog-skills.
+**Do not edit** `.cursor/rules/`.
+**Do not edit** `prayog-skills/`: it is the pinned harness. A defect in it (a wrong check, two scripts that
+disagree) is a stop, reported upstream in prayog-skills; every check refuses `harness-modified` until the
+pin is restored. Only `launchpad apply-harness` moves the pin.
 Pin record: [`.harness-pin.yaml`](.harness-pin.yaml) (`profile: {{PROFILE}}`).
 
 ### Delivery bootstrap

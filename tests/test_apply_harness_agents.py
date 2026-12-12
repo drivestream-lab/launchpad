@@ -97,3 +97,13 @@ def test_seed_claude_md_creates_once(tmp_path) -> None:
     (tmp_path / "CLAUDE.md").write_text("# team\n", encoding="utf-8")
     _seed_claude_md(tmp_path, apply=True)
     assert (tmp_path / "CLAUDE.md").read_text(encoding="utf-8") == "# team\n"
+
+
+def test_every_agents_guide_says_the_harness_is_read_only() -> None:
+    """An agent once patched prayog-skills/ in a programme repo because nothing said not to."""
+    from pathlib import Path
+    tpl = Path(__file__).resolve().parent.parent / "launchpad" / "templates"
+    for name in ("AGENTS.md", "AGENTS.meta.md"):
+        text = tpl.joinpath(name).read_text(encoding="utf-8")
+        block = text.split("<!-- launchpad:harness-start -->", 1)[1].split("<!-- launchpad:harness-end -->", 1)[0]
+        assert "**Do not edit** `prayog-skills/`" in block and "harness-modified" in block, name
