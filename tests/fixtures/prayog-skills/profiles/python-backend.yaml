@@ -38,7 +38,6 @@ skills:   # every skill this repo mounts; each skill's lane is the contract's
   - review-wave
   - sign-gate
   - check-stale
-  - eval-skill
   - review-learnings
   - setup-required-checks
   - write-contract

@@ -71,7 +71,6 @@
       "skills": [
         "triage-item",
         "check-stale",
-        "eval-skill",
         "review-learnings",
         "correct-course"
       ]
@@ -622,7 +621,6 @@
     "run-readiness": "judge",
     "review-spec": "judge",
     "check-stale": "judge",
-    "eval-skill": "judge",
     "review-learnings": "judge",
     "build-task": "code",
     "review-change": "review",
@@ -714,13 +712,6 @@
       "produces": [
         "ux"
       ]
-    },
-    "eval-skill": {
-      "lane": "ops",
-      "outcomes": {
-        "pass": "stop",
-        "failed": "stop"
-      }
     },
     "ground-prd": {
       "lane": "spec",
@@ -2018,18 +2009,6 @@
       }
     },
     "check-stale": {
-      "type": "skill",
-      "lane": "ops",
-      "profile": "app",
-      "outcomes": {
-        "pass": "stop",
-        "failed": "stop"
-      },
-      "forge": {
-        "commit_workspace": "optional"
-      }
-    },
-    "eval-skill": {
       "type": "skill",
       "lane": "ops",
       "profile": "app",
