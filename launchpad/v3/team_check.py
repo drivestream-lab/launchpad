@@ -1,4 +1,4 @@
-"""Reviewer teams must exist on GitHub, have members and write access.
+"""Code-owner teams must exist on GitHub, have members and write access.
 
 A code-owner team that is missing, empty or cannot write to the repo can never
 approve its paths at the code-owner task gate level, and GitHub ignores an
@@ -50,7 +50,7 @@ def team_problems(client: Rest, org: str, repo: str, team: str) -> list[str]:
     return problems
 
 
-def check_reviewer_teams(client: Rest, org: str, repo: str, entries: list[Any]) -> list[str]:
+def check_code_owner_teams(client: Rest, org: str, repo: str, entries: list[Any]) -> list[str]:
     """One line per problem with an owner team, naming the path it owns."""
     out: list[str] = []
     seen: dict[str, list[str]] = {}

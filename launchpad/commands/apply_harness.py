@@ -54,7 +54,7 @@ from launchpad.ui import print_next_box
 from launchpad.v3.contract import load_lock
 from launchpad.v3.codeowners import CodeOwnersError, parse_codeowners, removal_row, removed_lines, render_codeowners
 from launchpad.v3.scaffold import seed_governed_repo
-from launchpad.v3.team_check import check_decider_teams, check_reviewer_teams
+from launchpad.v3.team_check import check_decider_teams, check_code_owner_teams
 
 
 def _find_config(config_dir: Path, pattern: str) -> Path | None:
@@ -584,14 +584,14 @@ def _refusal_next(message: str, meta: bool, target: str, org: str = "<org>") -> 
 
 
 def _github_team_checker(org: str, repo: str, delivery_roles: dict | None = None):
-    """Check blocking reviewer teams against GitHub; no token is a problem, not a pass."""
+    """Check code-owner teams against GitHub; no token is a problem, not a pass."""
     def check(entries) -> list[str]:
         if not (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")):
-            return ["GITHUB_TOKEN is not set — launchpad cannot check the reviewer teams on GitHub"]
+            return ["GITHUB_TOKEN is not set — launchpad cannot check the code-owner teams on GitHub"]
         from launchpad.github_client import GitHubClient
         with GitHubClient(dry_run=False) as client:
             lock = load_lock()
-            problems = check_reviewer_teams(client, org, repo, entries)
+            problems = check_code_owner_teams(client, org, repo, entries)
             return problems + [p for p in check_decider_teams(client, org, repo, delivery_roles or {},
                                                                list(lock.get("deciders") or []))
                                if p.split(": ", 1)[-1] not in {q.split(": ", 1)[-1] for q in problems}]

@@ -518,10 +518,10 @@ def run_status(
         )
 
 
-def _print_reviewer_teams_check(repo_path: Path, org: str, repo: str, policy: dict) -> bool:
+def _print_code_owner_teams_check(repo_path: Path, org: str, repo: str, policy: dict) -> bool:
     """Code-owner teams exist, have members and write access; CODEOWNERS has no errors on GitHub."""
     from launchpad.v3.codeowners import CodeOwnersError, parse_codeowners
-    from launchpad.v3.team_check import check_reviewer_teams, codeowners_errors
+    from launchpad.v3.team_check import check_code_owner_teams, codeowners_errors
 
     _section("Code-owner teams")
     if not (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")):
@@ -534,7 +534,7 @@ def _print_reviewer_teams_check(repo_path: Path, org: str, repo: str, policy: di
         return True
     from launchpad.github_client import GitHubClient
     with GitHubClient(dry_run=False) as client:
-        problems = check_reviewer_teams(client, org, repo, entries)
+        problems = check_code_owner_teams(client, org, repo, entries)
         problems += codeowners_errors(client, org, repo, str(policy.get("integration_branch") or "develop"))
     if not problems:
         print("  [✔] every code-owner team exists, has members and can write; CODEOWNERS has no errors")
@@ -1177,11 +1177,11 @@ def _run_status(
             ):
                 drift_detected = True
                 gate_drift = True
-    reviewer_drift = False
+    code_owner_drift = False
     if clone_ok and (repo_path / ".github" / "CODEOWNERS").is_file():
-        if _print_reviewer_teams_check(repo_path, org, target, (gov.policy if gov else {}) or {}):
+        if _print_code_owner_teams_check(repo_path, org, target, (gov.policy if gov else {}) or {}):
             drift_detected = True
-            reviewer_drift = True
+            code_owner_drift = True
     gov_fix = ""
     policy_fix = ""
     if clone_ok and h and h.delivery_contract and gov:
@@ -1237,7 +1237,7 @@ def _run_status(
         next_cmd = board_fix
     elif gate_drift:
         next_cmd = f"launchpad {client_prefix}apply-gates {flag} --apply"
-    elif reviewer_drift:
+    elif code_owner_drift:
         next_cmd = f"launchpad {client_prefix}init-client --meta --apply  (teams and members), then apply-harness {flag} --apply"
     elif drift_detected:
         next_cmd = f"launchpad {client_prefix}apply-harness {flag} --apply"

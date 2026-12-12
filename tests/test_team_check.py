@@ -1,4 +1,4 @@
-"""Reviewer teams must exist on GitHub, have members and write access."""
+"""Code-owner teams must exist on GitHub, have members and write access."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import pytest
 
 from launchpad.commands.apply_harness import _seed_v3_governed
 from launchpad.v3.codeowners import CodeOwner, CodeOwnersError
-from launchpad.v3.team_check import check_reviewer_teams
+from launchpad.v3.team_check import check_code_owner_teams
 
 
 class FakeGitHub:
@@ -35,7 +35,7 @@ ENTRIES = [CodeOwner("docs/spec/", "@org/design"),
 def test_ready_teams_pass() -> None:
     gh = FakeGitHub({"design": {"members": ["a"], "perms": {"push": True}},
                      "release": {"members": ["b"], "perms": {"admin": True}}})
-    assert check_reviewer_teams(gh, "org", "svc", ENTRIES) == []
+    assert check_code_owner_teams(gh, "org", "svc", ENTRIES) == []
 
 
 @pytest.mark.parametrize("teams, want", [
@@ -45,7 +45,7 @@ def test_ready_teams_pass() -> None:
     ({"design": {"members": ["a"], "perms": None}, "release": {"members": ["b"], "perms": {"push": True}}}, "cannot write"),
 ])
 def test_unready_teams_are_named_with_the_fix(teams, want) -> None:
-    problems = check_reviewer_teams(FakeGitHub(teams), "org", "svc", ENTRIES)
+    problems = check_code_owner_teams(FakeGitHub(teams), "org", "svc", ENTRIES)
     assert any(want in p and p.endswith("(it owns docs/spec/)") for p in problems), problems
 
 

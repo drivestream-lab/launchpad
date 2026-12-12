@@ -1,7 +1,7 @@
 """The pinned prayog-skills delivery contract, as launchpad reads it.
 
 prayog-skills decides the delivery (roles, deciders, gates, artifacts, branch
-model, reviewer rules, rulesets, board, forge actions); launchpad only sets it
+model, code owners, rulesets, board, forge actions); launchpad only sets it
 up. Launchpad therefore never names a role, decider, path or rule itself: it
 reads them here.
 
