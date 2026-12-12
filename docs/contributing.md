@@ -44,7 +44,7 @@ that fail the suite:
   `example-org`, `example-api`.
 - `tests/test_friendly.py`: every command ends with a NEXT box naming the next
   command, every refusal names its fix, exit codes are honest.
-- `scripts/sync_contract_lock.py --check`: the shipped lock matches the pin decision.
+- `scripts/sync_contract_lock.py --check`: the shipped lock matches the pin decision. The shipped lock carries only the keys launchpad reads (`launchpad/v3/contract.py` `KEYS`): re-sync at a pin bump, or when launchpad starts reading a new key — never for an upstream change to anything else. `tests/fixtures/prayog-skills/` is launchpad's own stand-in pin, never synced with prayog-skills.
 
 ## Kit or programme?
 

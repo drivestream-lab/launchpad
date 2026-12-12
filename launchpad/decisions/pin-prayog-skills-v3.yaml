@@ -15,4 +15,4 @@ decision: >-
   (sdd-delivery/v3). launchpad doctor reads the pin and refuses an unrecorded change.
 lock_ref: contract-v3
 lock_commit: 3b11bbb7de4cfb272a24b822ca0d71209e8287ae
-lock_sha256: edf8a516823ab1265664aeab34527e0ebbc271295a5f434dca90160e30bc1aa2
+lock_sha256: b2a4b9874693666789d4c4e7dd711175521c91f0ca237191cad57447e4ef7379

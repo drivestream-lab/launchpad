@@ -220,7 +220,7 @@ def test_an_unsupported_pin_is_refused_before_anything_changes(monkeypatch) -> N
     monkeypatch.delenv("GH_TOKEN", raising=False)
     commit, lock, problem = contract.target_lock("o", "prayog-skills", "v0", None)
     assert commit == "a" * 40 and lock is None and problem == ""  # nothing to read offline: not a refusal
-    assert contract.missing_keys({"contract": 1}) and not contract.missing_keys({k: 1 for k in contract.REQUIRED_KEYS})
+    assert contract.missing_keys({"contract": 1}) and not contract.missing_keys({k: 1 for k in contract.KEYS})
 
 
 def test_a_pin_is_a_tag_or_a_branch(monkeypatch) -> None:

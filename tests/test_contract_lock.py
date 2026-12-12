@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from launchpad.v3.contract import SHIPPED_LOCK, ContractError, contract_id, deciders, load_lock, lock_path
+from launchpad.v3.contract import KEYS, SHIPPED_LOCK, ContractError, contract_id, deciders, load_lock, lock_path
 
 
 def test_shipped_lock_carries_what_launchpad_reads() -> None:
@@ -16,6 +16,11 @@ def test_shipped_lock_carries_what_launchpad_reads() -> None:
     assert deciders(lock) == ["intent-decider", "design-decider", "release-decider", "housekeeping-decider"]
     assert set(lock["repo_layout"]) == set(lock["repo_roles"])
     assert "sync_board" in lock["forge_actions"]
+
+
+def test_shipped_lock_carries_exactly_the_keys_launchpad_reads() -> None:
+    """Only what launchpad reads ships: an upstream change to anything else never changes launchpad."""
+    assert list(json.loads(SHIPPED_LOCK.read_text(encoding="utf-8"))) == list(KEYS)
 
 
 def test_pinned_submodule_lock_wins(tmp_path: Path) -> None:

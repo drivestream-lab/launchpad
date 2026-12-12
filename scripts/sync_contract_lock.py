@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy prayog-skills' delivery-contract.lock.json at a ref into launchpad.
+"""Copy the part of prayog-skills' delivery-contract.lock.json that launchpad reads (contract.KEYS) at a ref.
 
 Usage: sync_contract_lock.py REF            write launchpad/contract/delivery-contract.lock.json
                                             and record lock_ref / lock_commit / lock_sha256
@@ -9,8 +9,10 @@ Usage: sync_contract_lock.py REF            write launchpad/contract/delivery-co
                                                 (unpushed work; nothing is fetched from GitHub)
 
 Launchpad reads the delivery model from this lock before any repo carries
-the prayog-skills submodule (the onboarding interview, init-client). Run it at
-every pin bump; before a release REF is the tag the pin records.
+the prayog-skills submodule (the onboarding interview, init-client). It carries
+only the keys launchpad reads, so an upstream change to anything else never
+changes launchpad. Run it at every pin bump; before a release REF is the tag the
+pin records.
 """
 from __future__ import annotations
 
@@ -22,6 +24,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+from launchpad.v3.contract import KEYS  # noqa: E402
 LOCK = ROOT / "launchpad" / "contract" / "delivery-contract.lock.json"
 DECISION = ROOT / "decisions" / "pin-prayog-skills-v3.yaml"
 PACKAGED_DECISION = ROOT / "launchpad" / "decisions" / "pin-prayog-skills-v3.yaml"
@@ -44,6 +48,15 @@ def fetch(ref: str) -> tuple[bytes, str]:
     return raw, sha
 
 
+def subset(raw: bytes) -> bytes:
+    """The keys launchpad reads, in KEYS order; a lock that lacks one is refused."""
+    data = json.loads(raw)
+    gone = [k for k in KEYS if k not in data]
+    if gone:
+        raise SystemExit(f"FAIL  the prayog-skills lock lacks {gone}, which launchpad reads")
+    return (json.dumps({k: data[k] for k in KEYS}, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
 def record(field: str, value: str, text: str) -> str:
     line = f"{field}: {value}"
     if re.search(rf"^{field}:", text, re.M):
@@ -64,7 +77,7 @@ def main(argv: list[str]) -> int:
             return 1
         if len(argv) > 2:
             raw, _ = fetch(argv[2])
-            if raw != LOCK.read_bytes():
+            if subset(raw) != LOCK.read_bytes():
                 print(f"FAIL  shipped lock differs from prayog-skills@{argv[2]}; run sync_contract_lock.py {argv[2]}")
                 return 1
         print(f"PASS  shipped lock = recorded ({recorded('lock_ref')} @ {recorded('lock_commit')[:7]})")
@@ -78,7 +91,7 @@ def main(argv: list[str]) -> int:
         print(__doc__)
         return 2
     raw, sha = fetch_local(argv[1], local) if local else fetch(argv[1])
-    json.loads(raw)
+    raw = subset(raw)
     LOCK.parent.mkdir(parents=True, exist_ok=True)
     LOCK.write_bytes(raw)
     text = DECISION.read_text(encoding="utf-8")
