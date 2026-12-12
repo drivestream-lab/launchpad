@@ -89,14 +89,20 @@ def test_seed_agents_refreshes_only_harness_block(tmp_path) -> None:
     assert "prayog-skills/docs/guide.md" in text  # the walk comes from prayog, not launchpad
 
 
-def test_seed_claude_md_creates_once(tmp_path) -> None:
+def test_claude_md_imports_the_agent_guide(tmp_path) -> None:
+    """Claude Code reads CLAUDE.md, not AGENTS.md: the import is how it sees the harness rules."""
     _seed_claude_md(tmp_path, apply=True)
     text = (tmp_path / "CLAUDE.md").read_text(encoding="utf-8")
-    assert "/write-outline" in text
-    assert ".claude/skills/" in text
-    (tmp_path / "CLAUDE.md").write_text("# team\n", encoding="utf-8")
+    assert "@AGENTS.md" in text.splitlines()
+    assert "/write-outline" in text and ".claude/skills/" in text
+
+
+def test_an_existing_claude_md_keeps_its_text_and_gains_the_import(tmp_path) -> None:
+    (tmp_path / "CLAUDE.md").write_text("# team\n\nOur notes.\n", encoding="utf-8")
     _seed_claude_md(tmp_path, apply=True)
-    assert (tmp_path / "CLAUDE.md").read_text(encoding="utf-8") == "# team\n"
+    _seed_claude_md(tmp_path, apply=True)  # idempotent
+    text = (tmp_path / "CLAUDE.md").read_text(encoding="utf-8")
+    assert text == "# team\n\n@AGENTS.md\n\nOur notes.\n"
 
 
 def test_every_agents_guide_says_the_harness_is_read_only() -> None:

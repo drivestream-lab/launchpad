@@ -344,9 +344,13 @@ def _seed_agents_md(
     print("  ✔  AGENTS.md  (inserted launchpad harness block — team content kept)")
 
 
-_CLAUDE_MD = """# Claude Code
+_AGENTS_IMPORT = "@AGENTS.md"
+_CLAUDE_MD = f"""# Claude Code
 
-This programme uses the same v3 pin as `AGENTS.md`. Cursor is not required.
+{_AGENTS_IMPORT}
+
+`AGENTS.md` (imported above) is the agent guide for every runtime: Claude Code reads it through this import,
+Cursor and other agents read it directly. Cursor is not required.
 
 After `launchpad apply-harness --apply`, skills are at `.claude/skills/<name>/`.
 Invoke with `/skill-name` (for example `/write-outline`, `/sign-gate`, `/write-spec`).
@@ -355,19 +359,27 @@ Artifact paths are the contract paths under `docs/`.
 
 
 def _seed_claude_md(repo_path: Path, *, apply: bool) -> None:
-    """Seed CLAUDE.md once so Claude Code has a project instruction file."""
+    """CLAUDE.md imports AGENTS.md (`@AGENTS.md`), so Claude Code reads the same agent guide — the harness rules
+    included — as every other runtime: seeded when missing, the import added when an existing one lacks it."""
     dest = repo_path / "CLAUDE.md"
+    text = dest.read_text(encoding="utf-8") if dest.is_file() else None
+    has_import = text is not None and any(ln.strip() == _AGENTS_IMPORT for ln in text.splitlines())
     if not apply:
-        if dest.is_file():
-            print("    [dry-run] CLAUDE.md  (present)")
-        else:
-            print("    [dry-run] CLAUDE.md  ← seed Claude Code instructions")
+        print("    [dry-run] CLAUDE.md  " + ("(imports AGENTS.md)" if has_import else
+                                             "← add the AGENTS.md import" if text is not None else
+                                             "← seed, importing AGENTS.md"))
         return
-    if dest.is_file():
-        print("  –  CLAUDE.md  (exists)")
-        return
-    dest.write_text(_CLAUDE_MD, encoding="utf-8")
-    print("  ✔  CLAUDE.md  ← Claude Code instructions")
+    if text is None:
+        dest.write_text(_CLAUDE_MD, encoding="utf-8")
+        print("  ✔  CLAUDE.md  ← imports AGENTS.md")
+    elif not has_import:
+        lines = text.splitlines(keepends=True)
+        at = 1 if lines and lines[0].startswith("# ") else 0
+        dest.write_text("".join(lines[:at]) + f"\n{_AGENTS_IMPORT}\n\n" + "".join(lines[at:]).lstrip("\n"),
+                        encoding="utf-8")
+        print("  ✔  CLAUDE.md  ← AGENTS.md import added")
+    else:
+        print("  –  CLAUDE.md  (imports AGENTS.md)")
 
 
 _HARNESS_GITIGNORE_MARKER = "# launchpad harness — skill symlinks (apply-harness)"
