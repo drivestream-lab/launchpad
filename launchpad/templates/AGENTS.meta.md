@@ -16,9 +16,10 @@ Human walk: `prayog-skills/docs/guide.md`.
 
 Re-sync after clone: `launchpad apply-harness --meta --apply`
 
-**Do not edit** `prayog-skills/`: it is the pinned harness. A defect in it (a wrong check, two scripts that
-disagree) is a stop, reported upstream in prayog-skills; every check refuses `harness-modified` until the
-pin is restored. Only `launchpad apply-harness` moves the pin.
+**Do not edit** `prayog-skills/`, `.harness/` or `.cursor/rules/`: they are the harness launchpad sets up.
+A defect in it (a wrong check, two scripts that disagree, a wrong profile) is a stop, fixed through
+launchpad or upstream in prayog-skills; every check refuses `harness-modified` until it is restored. Only
+`launchpad apply-harness` changes it.
 
 ### Delivery bootstrap
 

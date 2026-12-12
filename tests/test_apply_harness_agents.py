@@ -112,4 +112,5 @@ def test_every_agents_guide_says_the_harness_is_read_only() -> None:
     for name in ("AGENTS.md", "AGENTS.meta.md"):
         text = tpl.joinpath(name).read_text(encoding="utf-8")
         block = text.split("<!-- launchpad:harness-start -->", 1)[1].split("<!-- launchpad:harness-end -->", 1)[0]
-        assert "**Do not edit** `prayog-skills/`" in block and "harness-modified" in block, name
+        assert "**Do not edit** `prayog-skills/`, `.harness/` or `.cursor/rules/`" in block, name
+        assert "harness-modified" in block, name
