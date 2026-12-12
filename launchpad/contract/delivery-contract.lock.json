@@ -439,10 +439,7 @@
       "confirm_stage": [
         "promote",
         "prd-gate",
-        "spike",
-        "ground-prd",
-        "spec",
-        "release"
+        "spike"
       ],
       "assumption_status": [
         "open",
