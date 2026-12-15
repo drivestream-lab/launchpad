@@ -111,7 +111,6 @@ def test_the_removal_row_names_each_line_and_the_fix(apply: bool) -> None:
 @pytest.mark.parametrize("apply", [False, True])
 def test_apply_harness_prints_the_removals(tmp_path: Path, capsys, apply: bool) -> None:
     from launchpad.commands.apply_harness import _seed_v3_governed
-    from launchpad.v3.pin import PIN_CONTRACT
     from launchpad.v3.contract import load_lock
 
     lock = load_lock()
@@ -119,7 +118,7 @@ def test_apply_harness_prints_the_removals(tmp_path: Path, capsys, apply: bool) 
     roles = {d: "team" for d in lock["deciders"]}
     (tmp_path / ".github").mkdir(exist_ok=True)
     (tmp_path / ".github" / "CODEOWNERS").write_text("docs/custom/ @acme-bot\n", encoding="utf-8")
-    _seed_v3_governed(tmp_path, delivery_contract=PIN_CONTRACT, profile_name="meta-pm", role=role,
+    _seed_v3_governed(tmp_path, delivery_contract="sdd-delivery/v3", profile_name="meta-pm", role=role, pin_ref="v3.0.0-rc.9",
                       labels=[{"name": "kind/feature"}], apply=apply,
                       org="acme", delivery_roles=roles)
     out = capsys.readouterr().out

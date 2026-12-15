@@ -23,7 +23,6 @@ a clone made from `examples/tenant-meta` ([join.md](join.md#2-register-the-progr
 | `launchpad/commands/` | One module per command |
 | `launchpad/schema/` | The five YAML kinds; governance keys are read from the contract lock |
 | `launchpad/v3/` | Contract-driven pieces: pin, rulesets, policy checks and evaluator, CODEOWNERS, issue forms |
-| `launchpad/contract/delivery-contract.lock.json` | The shipped lock, synced from the pinned prayog tag |
 | `launchpad/templates/` | Files seeded into repos ([README](../launchpad/templates/README.md)) |
 | `launchpad/onboarding/` | `onboard interview` |
 | `decisions/` | The recorded prayog pin (`pin-prayog-skills-v3.yaml`) |
@@ -33,7 +32,7 @@ a clone made from `examples/tenant-meta` ([join.md](join.md#2-register-the-progr
 
 ```bash
 python -m pytest -q        # in a worktree: PYTHONPATH=<worktree> python -m pytest -q
-bash scripts/prove.sh      # pin, lock sync, factory fixture, policy checks, forms, README names the pin
+bash scripts/prove.sh      # factory fixture, contract reads, policy checks, forms, no shipped lock
 ```
 
 CI runs both, plus a schema load of the example config. Guards
@@ -44,7 +43,7 @@ that fail the suite:
   `example-org`, `example-api`.
 - `tests/test_friendly.py`: every command ends with a NEXT box naming the next
   command, every refusal names its fix, exit codes are honest.
-- `scripts/sync_contract_lock.py --check`: the shipped lock matches the pin decision. The shipped lock carries only the keys launchpad reads (`launchpad/v3/contract.py` `KEYS`): re-sync at a pin bump, or when launchpad starts reading a new key — never for an upstream change to anything else. `tests/fixtures/prayog-skills/` is launchpad's own stand-in pin, never synced with prayog-skills.
+- `tests/test_contract_lock.py`: launchpad ships no contract lock and no prayog version. It reads the lock of the programme's pinned ref (the mounted `prayog-skills/` submodule, else GitHub, cached per commit) and sets up only the contracts in `SUPPORTED_CONTRACTS` at a lock schema in `LOCK_SCHEMAS` (`launchpad/v3/contract.py`). Tests read `tests/fixtures/prayog-skills-v3/delivery-contract.lock.json` as the programme's lock, offline (`tests/conftest.py`).
 
 ## Kit or programme?
 
@@ -84,29 +83,31 @@ with the same checks and exit code. Do not commit from the service host.
 
 ## Releasing (maintainers)
 
-Release prayog-skills first; a launchpad release pins that tag. Then
+Launchpad releases on its own line, whenever its setup code changes; it pins
+no prayog-skills release, so a prayog release never needs a launchpad one. The
+tie is the contract: `SUPPORTED_CONTRACTS` and `LOCK_SCHEMAS` in
+`launchpad/v3/contract.py`. Release with
 [`scripts/release.py`](../scripts/release.py): every step is a dry run that
 prints each action, `--apply` acts, and each run ends with a NEXT box.
 
 ```bash
-scripts/release.py 0.5.40-rc.8 prepare --prayog v3.0.0-rc.8 --apply
-#   release/v0.5.40-rc.8 from contract-v3: pyproject 0.5.40rc8, __version__,
-#   PIN_REF, both pin decisions, contract lock synced from the prayog tag;
-#   lists files still naming the old tags. Edit README + CHANGELOG, commit.
-scripts/release.py 0.5.40-rc.8 pr --apply        # checks versions, pin, lock, README, CHANGELOG; PR to contract-v3
+scripts/release.py 0.5.41-rc.1 prepare --apply
+#   release/v0.5.41-rc.1 from contract-v3: pyproject 0.5.41rc1 and __version__
+#   (kept when already set); lists files still naming the old tag. Edit CHANGELOG, commit.
+scripts/release.py 0.5.41-rc.1 pr --apply        # checks versions, README names the contracts, CHANGELOG; PR to contract-v3
 # PR reviewed and merged with a merge commit
-scripts/release.py 0.5.40-rc.8 tag --apply       # tags the verified merge commit
-scripts/release.py 0.5.40-rc.8 notes --notes rn.md --prayog v3.0.0-rc.8 --apply   # template; fill it
-scripts/release.py 0.5.40-rc.8 publish --notes rn.md --apply # --prerelease --latest=false
-scripts/release.py 0.5.40-rc.8 verify            # pre-release, Latest and main untouched, clean install
+scripts/release.py 0.5.41-rc.1 tag --apply       # tags the verified merge commit
+scripts/release.py 0.5.41-rc.1 notes --notes rn.md --apply   # template; fill it
+scripts/release.py 0.5.41-rc.1 publish --notes rn.md --apply # --prerelease --latest=false
+scripts/release.py 0.5.41-rc.1 verify            # pre-release, Latest and main untouched, clean install
 ```
 
 Guards: an rc comes only from `contract-v3` and is never Latest; `main` is
 never touched. A stable `N.N.N` is refused unless `--stable` is given; it then
-runs from `main` and must pin a stable prayog tag. The script refuses an
-existing tag, a dirty tree, a PR merged into another base or without a merge
-commit, versions that disagree with the tag, a pin whose prayog tag does not
-exist, a lock not synced from it, and notes that name a test programme
-(`tests/programme-terms.txt`, `tests/release-notes-terms.txt`) or still say
-TODO. Also bump `examples/tenant-meta/.launchpad-version` and the example
-harness pin. Tell programme operators the version and any re-run commands.
+runs from `main`. The script refuses an existing tag, a dirty tree, a PR merged
+into another base or without a merge commit, versions that disagree with the
+tag, a README or notes that do not name the supported contracts, and notes that
+name a test programme (`tests/programme-terms.txt`,
+`tests/release-notes-terms.txt`) or still say TODO. Also bump
+`examples/tenant-meta/.launchpad-version`. Tell programme operators the version
+and any re-run commands.

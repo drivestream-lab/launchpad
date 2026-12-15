@@ -52,7 +52,6 @@ check "scripts/prove_factory.py is executable" test -x scripts/prove_factory.py
 check "v3 factory fixture and ruleset defaults" "$PYTHON" scripts/prove_factory.py
 
 # launchpad reads the delivery model from the pinned contract
-check "shipped contract lock matches the recorded pin" "$PYTHON" scripts/sync_contract_lock.py --check
 check "code-owner teams are checked against GitHub" "$PYTHON" -m pytest -q tests/test_team_check.py tests/test_contract_lock.py
 check "policy checks, rulesets and event policies come from the contract" "$PYTHON" -m pytest -q tests/test_policies.py tests/test_policy_eval.py
 check "issue forms and board columns come from the contract" "$PYTHON" -m pytest -q tests/test_forms_board.py
@@ -63,8 +62,7 @@ check "v3human config" "$PYTHON" scripts/prove_v3human.py
 check "github_ops maps done to closed" grep -q "github_issue_state" launchpad/github_ops.py
 check "docs/bootstrap.md and docs/join.md exist" test -f docs/bootstrap.md -a -f docs/join.md
 check "no v2 migration doc (greenfield v3)" test ! -e docs/v2-to-v3.md
-PIN=$("$PYTHON" -c 'from launchpad.v3.pin import PIN_REF; print(PIN_REF)')
-check "README names the pin $PIN" grep -q "$PIN" README.md
+check "launchpad ships no contract lock and no prayog version" test ! -e launchpad/contract -a ! -e launchpad/decisions
 
 printf '\npassed=%s failed=%s\n' "$pass" "$fail"
 if [[ "$fail" -ne 0 ]]; then

@@ -198,7 +198,7 @@ def _print_foundation_section(sca: Any) -> None:
         latest = _latest_tag(org_slug, repo_slug)
         if latest is None:
             api_unavailable = True
-            print(f"  [?] {repo_slug:<38}  v{declared_ref}  (check unavailable — check the network and GITHUB_TOKEN, then re-run status)")
+            print(f"  [?] {repo_slug:<38}  v{declared_ref}  (check unavailable — check the network, then re-run status)")
         elif latest == declared_ref:
             print(f"  [✔] {repo_slug:<38}  v{declared_ref}  (up to date)")
         else:
@@ -228,27 +228,29 @@ def _print_governance_pins(h: Any) -> None:
 
 
 def _print_prayog_freshness(h: Any) -> None:
-    """Advisory: declared prayog-skills refs vs the pin this launchpad records (v3/pin.py). Names refs only;
-    whether the repo's pin is at the ref's tip is the Skills bundle row (_print_pin_freshness)."""
-    from launchpad.v3.pin import supported_pin
+    """Advisory: each declared prayog-skills ref vs the newest release on the programme's channel whose contract
+    this launchpad sets up. Names refs only; whether the repo's pin is at the ref's tip is the Skills bundle row
+    (_print_pin_freshness)."""
+    from launchpad.v3.pin import channel_pin, tag_order
 
     refs = sorted({(skill.ref or "").strip() for profile in h.profiles.values() for skill in profile.skills
                    if (skill.repo or "").split("/")[-1] == "prayog-skills" and (skill.ref or "").strip()})
     if not refs:
         return
     _section("Prayog skills pin")
-    recorded = supported_pin()
+    try:
+        newest, why = channel_pin(h.channel)
+    except Exception as exc:  # noqa: BLE001 — offline: the row says it could not look
+        newest, why = "", f"could not read prayog-skills releases ({exc})"
     for declared in refs:
-        if not recorded:
-            print(f"  [?] prayog-skills @{declared}  (this launchpad pins no prayog version — install launchpad from a release tag)")
-        elif not re.match(r"^v\d", declared):
-            same = "the branch whose contract this launchpad carries" if declared == recorded else \
-                f"this launchpad carries the contract of {recorded}"
-            print(f"  [→] prayog-skills @{declared}  (a branch, for pre-release use; {same})")
-        elif declared == recorded:
-            print(f"  [✔] prayog-skills @{declared}  (the version whose contract this launchpad carries)")
+        if tag_order(declared) is None:
+            print(f"  [→] prayog-skills @{declared}  (a branch, for pre-release use)")
+        elif not newest:
+            print(f"  [?] prayog-skills @{declared}  ({why})")
+        elif tag_order(declared) >= tag_order(newest):
+            print(f"  [✔] prayog-skills @{declared}  (the newest {h.channel} release)")
         else:
-            print(f"  [!] prayog-skills @{declared}  — this launchpad carries the contract of {recorded}; "
+            print(f"  [!] prayog-skills @{declared}  — {newest} is out on the {h.channel} channel; "
                   f"bump skills[].ref in the harness config when ready")
 
 
@@ -277,7 +279,7 @@ def _print_pin_freshness(*, section: str, repo_label: str, declared_ref: str, su
     tip = resolve_origin_tip_sha(sub_path, declared_ref)
     if not tip:
         print(f"  [?] pin:       {pin[:7]}; the origin tip of {declared_ref} was not checked (offline, or no access) — "
-              f"check the network and GITHUB_TOKEN, then re-run status")
+              f"check the network, then re-run status")
         return False, ""
     if pin == tip:
         print(f"  [✔] pin:       {pin[:7]} is the origin tip of {declared_ref} (checked)")
@@ -559,11 +561,8 @@ def _print_declared_ref_check(profile: Any, repo_path: Path, org: str, flag: str
             problem = target_lock(sk.org, sk.repo, sk.ref or "HEAD", repo_path / "prayog-skills")[2]
         if problem:
             _section("Prayog skills ref")
-            from launchpad.v3.pin import channel_pin
-            use = channel_pin(channel)
             change = (problem.split(" — ", 1)[1] if " — " in problem
-                      else f"set skills[].ref to {use} (the version whose contract this launchpad carries)" if use
-                      else "set skills[].ref to a release tag this launchpad pairs with")
+                      else "set skills[].ref to a prayog-skills release whose contract this launchpad sets up")
             fix = f"in config/harness-{org}.yaml: {change}; then: {lp}apply-harness {flag}"
             print(f"  [✗] {problem.split(' — ', 1)[0]} — do not commit this ref")
             print(f"      Fix: {fix}")
@@ -724,7 +723,7 @@ def _landed_lock(repo_path: Path, ref: str, h: Any, local: dict) -> tuple[dict |
     """(the contract lock at the prayog-skills gitlink of ref, a note naming that commit) — the contract the integration
     branch pins, read from its commit, not from the clone's checkout. The checkout's lock when ref pins the commit the
     checkout is at (or there is no ref); None, with why, when that commit's lock cannot be read."""
-    from launchpad.v3.contract import LOCK_NAME, file_at_commit, missing_keys
+    from launchpad.v3.contract import LOCK_NAME, compatibility_problem, file_at_commit
     sub = repo_path / PRAYOG_SKILLS_SUBMODULE_REL
     tree = _git_out(repo_path, "ls-tree", ref, PRAYOG_SKILLS_SUBMODULE_REL).split() if ref else []
     pinned = tree[2] if len(tree) >= 3 else ""
@@ -736,15 +735,14 @@ def _landed_lock(repo_path: Path, ref: str, h: Any, local: dict) -> tuple[dict |
     raw = file_at_commit(org, name, pinned, LOCK_NAME, sub)
     if raw is None:
         return None, (f"the contract lock at {pinned[:7]} (the prayog-skills pin on {ref}) could not be read — "
-                      f"check the network and GITHUB_TOKEN, then re-run status")
+                      f"check the network, then re-run status")
     try:
         data = json.loads(raw)
     except ValueError:
         return None, f"the contract lock at {pinned[:7]} (the prayog-skills pin on {ref}) is not valid JSON"
-    gone = missing_keys(data)
-    if gone:
-        return None, (f"prayog-skills at {pinned[:7]} (the pin on {ref}) is older than this launchpad reads "
-                      f"(its contract lock lacks {', '.join(gone)})")
+    problem = compatibility_problem(data)
+    if problem:
+        return None, f"prayog-skills at {pinned[:7]} (the pin on {ref}): {problem}"
     return data, f" pinned on {ref} ({pinned[:7]})"
 
 

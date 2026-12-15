@@ -66,7 +66,7 @@ def test_a_contract_key_launchpad_does_not_know_refuses_to_load() -> None:
     assert unknown_contract_keys(lock) == ["repo_visibility", "escalation_sla"]
     with pytest.raises(SchemaError, match="escalation_sla") as exc:
         _gov({"escalation_sla": 4}, lock=lock)
-    assert "launchpad release that pairs" in exc.value.hint
+    assert "install a newer launchpad release" in exc.value.hint
     assert unknown_contract_keys(LOCK) == []
 
 

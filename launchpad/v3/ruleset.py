@@ -83,8 +83,8 @@ def resolve_bypass(client: Any, org: str, bypass: list[dict[str, str]]) -> list[
                 raise BypassError(f"bypass: repository role {actor} does not exist on {org} — name one of "
                                   f"{', '.join(REPOSITORY_ROLE_IDS)} or a custom role under bypass: in governance-{org}.yaml")
         else:
-            raise BypassError(f"bypass: actor type {kind} is not supported — install the launchpad release that "
-                              f"pairs with the pinned prayog-skills")
+            raise BypassError(f"bypass: actor type {kind} is not supported — install a newer launchpad release, or "
+                              f"pin a prayog-skills release whose contract this one sets up")
         out.append({"actor_id": actor_id, "actor_type": kind, "bypass_mode": mode})
     return out
 

@@ -47,12 +47,16 @@ jobs:
       - name: Walking-skeleton v3 prove
         run: bash scripts/prove.sh
 
-      - name: Schema smoke — example config validates
+      - name: Schema smoke — example config validates against the prayog release it pins
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           python -c "
           from launchpad.schema import load_programme, load_governance, load_harness, load_scaffold, load_catalog
+          from launchpad.v3.contract import use_config_dir
           from pathlib import Path
           cfg = Path('examples/tenant-meta/config')
+          use_config_dir(cfg)
           load_programme(cfg / 'programme.yaml')
           load_governance(cfg / 'governance-example-org.yaml')
           load_harness(cfg / 'harness-example-org.yaml')

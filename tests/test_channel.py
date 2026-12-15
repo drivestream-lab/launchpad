@@ -1,8 +1,9 @@
 """The channel option and the stable guard.
 
 `channel: stable | pre-release` in harness-<org>.yaml. A stable programme never moves to an rc by
-accident: the interview, apply-harness and status refuse it and name the fix; doctor checks that the
-launchpad build and the pinned prayog-skills build are a pair. Refs come from the pin decision.
+accident: the interview, apply-harness and status refuse it and name the fix. The ref the interview offers
+is prayog's newest release on the channel whose contract this launchpad sets up; doctor checks that each pinned
+ref carries such a contract. Launchpad itself records no prayog version.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from launchpad.v3 import pin
 
 BASE = {"apiVersion": "launchpad/v1", "kind": "HarnessConfig", "org": "acme",
         "delivery_contract": "sdd-delivery/v3",
-        "profiles": {"meta-pm": {"skills": [{"repo": "prayog-skills", "ref": "v3.0.0-rc.8"}]}}}
+        "profiles": {"meta-pm": {"skills": [{"repo": "prayog-skills", "ref": "v3.0.0-rc.9"}]}}}
 
 
 def _harness(**over) -> HarnessSchema:
@@ -42,11 +43,35 @@ def test_a_release_tag_is_stable_an_rc_or_a_branch_is_not() -> None:
         assert not pin.is_release(ref)
 
 
-def test_the_channel_pin_comes_from_the_pin_decision(monkeypatch) -> None:
-    monkeypatch.setattr(pin, "supported_pin", lambda: "v3.0.0-rc.8")
-    assert pin.channel_pin("pre-release") == "v3.0.0-rc.8" and pin.channel_pin("stable") == ""
-    monkeypatch.setattr(pin, "supported_pin", lambda: "v3.0.0")
-    assert pin.channel_pin("stable") == "v3.0.0" == pin.channel_pin("pre-release")
+RELEASES = [{"tag_name": t} for t in ("v0.5.5", "v3.0.0-rc.9", "v3.0.0-rc.9.1", "v3.0.0-rc.8", "nightly")] + \
+    [{"tag_name": "v3.0.0-rc.10", "draft": True}]
+
+
+def _supported(*tags):
+    from launchpad.v3.contract import ContractError
+
+    def lock_at_ref(org, repo, ref):
+        if ref not in tags:
+            raise ContractError(f"its contract is sdd-delivery/v2; this launchpad sets up sdd-delivery/v3")
+        return {}
+    return lock_at_ref
+
+
+def test_rc_n_m_sorts_between_rc_n_and_the_next_rc() -> None:
+    order = sorted(["v3.0.0", "v3.0.0-rc.10", "v3.0.0-rc.9.1", "v3.0.0-rc.9", "v3.0.0-rc.9.2"], key=pin.tag_order)
+    assert order == ["v3.0.0-rc.9", "v3.0.0-rc.9.1", "v3.0.0-rc.9.2", "v3.0.0-rc.10", "v3.0.0"]
+    assert pin.tag_order("nightly") is None
+
+
+def test_the_channel_offers_prayogs_newest_release_whose_contract_launchpad_sets_up(monkeypatch) -> None:
+    from launchpad.v3 import contract
+    monkeypatch.setattr(pin, "_releases", lambda org, repo: [r for r in RELEASES if not r.get("draft")])
+    monkeypatch.setattr(contract, "lock_at_ref", _supported("v3.0.0-rc.9", "v3.0.0-rc.9.1", "v3.0.0-rc.8"))
+    assert pin.channel_tags("pre-release")[:2] == ["v3.0.0-rc.9.1", "v3.0.0-rc.9"]
+    assert pin.channel_pin("pre-release") == ("v3.0.0-rc.9.1", "")
+    tag, why = pin.channel_pin("stable")  # Latest is v0.5.5, a v2 release: no stable v3 release yet
+    assert tag == "" and "no stable prayog-skills release has a contract this launchpad sets up" in why
+    assert "v0.5.5: its contract is sdd-delivery/v2" in why
 
 
 def test_apply_harness_refuses_an_rc_on_stable_before_anything_changes(tmp_path: Path, capsys) -> None:
@@ -79,17 +104,23 @@ def _doctor(channel: str, ref: str) -> SimpleNamespace:
 
 
 @pytest.mark.parametrize("channel,ref,version,want", [
-    ("pre-release", "v3.0.0-rc.8", "0.5.40rc8", []),                      # the pair, on pre-release
-    ("pre-release", "some-branch", "0.5.40rc8", []),                      # a branch: work in progress
-    ("pre-release", "v3.0.0-rc.7", "0.5.40rc8", ["not the build"]),       # an older prayog tag
-    ("stable", "v3.0.0-rc.8", "0.5.40rc8", ["pre-release build", "channel is stable"]),
-    ("stable", "v3.0.0", "0.5.40", ["not the build"]),
+    ("pre-release", "v3.0.0-rc.9", "0.5.41rc1", []),                       # a supported contract, on pre-release
+    ("pre-release", "some-branch", "0.5.41rc1", []),                       # a branch: work in progress
+    ("pre-release", "v0.5.5", "0.5.41rc1", ["its contract is sdd-delivery/v2"]),  # a contract launchpad can't set up
+    ("stable", "v3.0.0-rc.9", "0.5.41rc1", ["pre-release build", "channel is stable"]),
+    ("stable", "v3.0.0", "0.5.41", []),
 ])
-def test_doctor_checks_the_pair(monkeypatch, capsys, channel, ref, version, want) -> None:
-    from launchpad.doctor import pair_problems
+def test_doctor_checks_each_pin_carries_a_contract_launchpad_sets_up(monkeypatch, capsys, channel, ref, version,
+                                                                      want) -> None:
+    from launchpad.doctor import pin_problems
+    from launchpad.v3 import contract
 
-    monkeypatch.setattr(pin, "supported_pin", lambda: "v3.0.0-rc.8")
-    problems = pair_problems(_doctor(channel, ref), version)
+    def target_lock(org, repo, r, submodule=None):
+        bad = r == "v0.5.5"
+        return "c" * 40, {}, (f"prayog-skills {r} (ccccccc): its contract is sdd-delivery/v2; this launchpad sets up "
+                              "sdd-delivery/v3 — install a launchpad release that supports sdd-delivery/v2" if bad else "")
+    monkeypatch.setattr(contract, "target_lock", target_lock)
+    problems = pin_problems(_doctor(channel, ref), version)
     assert f"channel: {channel}" in capsys.readouterr().out
     joined = "\n".join(problems)
     assert len(problems) == len(want), joined

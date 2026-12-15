@@ -86,6 +86,14 @@ def _values(lock: dict[str, Any], spec: dict[str, Any]) -> list[Any] | None:
     return list(values) if isinstance(values, list) else None
 
 
+def choice_keys(lock: dict[str, Any]) -> dict[str, list[Any]]:
+    """Programme governance keys whose values the contract lists literally (e.g. [true, false]): launchpad asks,
+    checks and carries each one with no code of its own — the interview from the key's `ask:` text, policy.json
+    wherever the contract's policy_json.shape says `governance <key>`."""
+    return {k: list(spec["values"]) for k, spec in (lock.get("governance") or {}).items()
+            if isinstance(spec.get("values"), list) and spec.get("scope") == "programme"}
+
+
 def contract_default(lock: dict[str, Any], key: str) -> Any:
     """A governance key's default: a lock path (`autonomy.default`) resolves; anything else is literal."""
     default = (lock.get("governance") or {}).get(key, {}).get("default")
@@ -473,7 +481,7 @@ def _validate_key(lock: dict[str, Any], key: str, spec: dict[str, Any], value: A
     if check is None:  # the contract declares a key this launchpad cannot check
         raise SchemaError(f"the delivery contract declares governance key {key!r} (shape {spec.get('shape')!r}), "
                           f"which this launchpad does not know", path=path,
-                          hint="install the launchpad release that pairs with the pinned prayog-skills")
+                          hint="install a newer launchpad release, or pin a prayog-skills release whose contract this one sets up")
     return check(lock, key, spec, value, where=where, path=path, teams=teams, **extra)
 
 
@@ -522,7 +530,7 @@ def _bypass(lock, key, spec, value, *, where, path, teams, agents=()):
             raise SchemaError(f"{w}.mode={mode!r} is invalid", path=path, hint=f"use one of: {', '.join(modes)}")
         if kind not in BYPASS_ACTOR_TYPES:
             raise SchemaError(f"{w}: this launchpad cannot write bypass type {kind!r}", path=path,
-                              hint="install the launchpad release that pairs with the pinned prayog-skills")
+                              hint="install a newer launchpad release, or pin a prayog-skills release whose contract this one sets up")
         if kind == "org-admin":
             if actor:
                 raise SchemaError(f"{w}: org-admin takes no actor", path=path, hint="drop actor:")
@@ -899,10 +907,6 @@ class GovernanceSchema:
     def verify_independent(self) -> bool:
         return bool(self.setting("verify_independent"))
 
-    @property
-    def gate_self_sign(self) -> bool:
-        """A gate's decider may sign papers they authored (a one-person team); the attestation says self-signed."""
-        return bool(self.setting("gate_self_sign"))
 
     @property
     def verifiers(self) -> str:

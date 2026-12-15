@@ -162,6 +162,21 @@ def autonomy_table(lock: dict[str, Any], gov: Any) -> dict[str, Any]:
     return out
 
 
+def governance_fields(lock: dict[str, Any], gov: Any) -> dict[str, Any]:
+    """policy.json fields the contract's policy_json.shape sources from a choice governance key
+    (`"independent": "governance verify_independent"`), with the programme's answer: a key the contract adds
+    reaches the evaluator with no launchpad change."""
+    import re
+    from launchpad.schema.governance import choice_keys
+    keys = choice_keys(lock)
+    out: dict[str, Any] = {}
+    for field, source in (lock["policy_json"].get("shape") or {}).items():
+        m = re.match(r"governance (\w+)\b", str(source))
+        if m and m.group(1) in keys:
+            out[field] = gov.setting(m.group(1))
+    return out
+
+
 def policy_config(
     lock: dict[str, Any],
     gov: Any,
@@ -233,8 +248,7 @@ def policy_config(
         "repo_role": repo_role,
         "task_gate": gov.task_gate(repo),
         "task_gate_needs": gov.task_gate_needs(repo),
-        "independent": gov.verify_independent,
-        "gate_self_sign": gov.gate_self_sign,
+        **governance_fields(lock, gov),
         "merge_commits": str(lock["independence"].get("merge_commits") or "count"),
         "merge_exempt_committers": list(lock["independence"].get("merge_exempt_committers") or []),
         # a merge counts as GitHub's only with a signature GitHub verified (fail closed until the lock says so)

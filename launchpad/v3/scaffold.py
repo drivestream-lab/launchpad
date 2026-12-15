@@ -10,7 +10,8 @@ from pathlib import Path
 import yaml
 
 from launchpad.v3.folders import seed_artifact_folders
-from launchpad.v3.pin import PIN_CONTRACT, PIN_REF, render_v3_harness_pin
+from launchpad.v3.contract import contract_id
+from launchpad.v3.pin import render_v3_harness_pin
 from launchpad.v3.codeowners import render_codeowners
 from launchpad.v3.ruleset import ruleset_payload
 
@@ -32,9 +33,13 @@ def seed_governed_repo(
     org: str = "",
     delivery_roles: dict[str, str] | None = None,
     known_teams: set[str] | None = None,
-    pin_ref: str | None = None,
+    pin_ref: str = "",
 ) -> dict[str, str]:
-    """Write walking-skeleton v3 factory files. Returns relative paths written."""
+    """Write walking-skeleton v3 factory files. Returns relative paths written.
+
+    pin_ref is the prayog-skills ref the programme pins (harness-<org>.yaml); launchpad carries none of its own."""
+    if not (pin_ref or "").strip():
+        raise ValueError("no prayog-skills ref to pin — set skills[].ref in the harness config (harness-<org>.yaml)")
     from launchpad.harness.paths import PRAYOG_SKILLS_SUBMODULE_REL
     from launchpad.v3.contract import load_lock
     lock = load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL)
@@ -49,11 +54,7 @@ def seed_governed_repo(
     pin_profile = stack_profile or ("meta-pm" if role == "meta" else "python-backend")
     pin_path = repo_path / ".harness-pin.yaml"
     keep_existing_pin = pin_path.is_file()
-    pin_text = render_v3_harness_pin(
-        profile=pin_profile,
-        role=role,
-        ref=pin_ref,
-    )
+    pin_text = render_v3_harness_pin(profile=pin_profile, role=role, ref=pin_ref, contract=contract_id(lock))
     names: list[str] = []
     for item in labels:
         if isinstance(item, dict):
@@ -100,8 +101,8 @@ def seed_governed_repo(
     seed_artifact_folders(repo_path, role, apply=True, lock=lock)
     record = {
         "role": role,
-        "delivery_contract": PIN_CONTRACT,
-        "pin": pin_ref or PIN_REF,
+        "delivery_contract": contract_id(lock),
+        "pin": pin_ref,
     }
     _write(
         repo_path / ".launchpad" / "record.json",

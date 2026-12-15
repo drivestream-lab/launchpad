@@ -1,4 +1,4 @@
-"""status compares the prayog pin with the pin this launchpad records, and checks the pin's freshness with one rule
+"""status compares the prayog pin with prayog's newest release on the programme's channel, and checks the pin's freshness with one rule
 for the meta repo and every service repo."""
 
 from __future__ import annotations
@@ -11,26 +11,28 @@ import pytest
 
 from launchpad.commands import status as status_mod
 from launchpad.commands.status import _print_prayog_freshness, _print_skills_drift, run_status
-from launchpad.v3.pin import supported_pin
-from launchpad.v3.contract import SHIPPED_LOCK, missing_keys
 
 
-def _h(ref: str):
+def _h(ref: str, channel: str = "pre-release"):
     skill = SimpleNamespace(repo="prayog-skills", org="drivestream-lab", ref=ref)
-    return SimpleNamespace(profiles={"meta-pm": SimpleNamespace(skills=[skill])})
+    return SimpleNamespace(channel=channel, profiles={"meta-pm": SimpleNamespace(skills=[skill])})
 
 
-def test_status_recommends_only_the_pin_whose_contract_it_carries(capsys) -> None:
-    """GR3-04: never recommend a pin this launchpad cannot read."""
-    import json
-
-    supported = supported_pin()
-    assert supported and not missing_keys(json.loads(SHIPPED_LOCK.read_text(encoding="utf-8")))
-    _print_prayog_freshness(_h(supported))
-    assert "whose contract this launchpad carries" in capsys.readouterr().out
-    _print_prayog_freshness(_h("v3.0.0-rc.1"))
-    out = capsys.readouterr().out
-    assert f"carries the contract of {supported}" in out and "available on GitHub" not in out
+def test_status_names_a_newer_release_on_the_programmes_channel(capsys, monkeypatch) -> None:
+    """The pin is compared with prayog's releases on the channel, never with a version launchpad carries."""
+    from launchpad.v3 import pin
+    monkeypatch.setattr(pin, "channel_pin", lambda channel, *a: ("v3.0.0-rc.9.1", ""))
+    _print_prayog_freshness(_h("v3.0.0-rc.9.1"))
+    assert "[✔] prayog-skills @v3.0.0-rc.9.1  (the newest pre-release release)" in capsys.readouterr().out
+    _print_prayog_freshness(_h("v3.0.0-rc.9"))
+    assert "[!] prayog-skills @v3.0.0-rc.9  — v3.0.0-rc.9.1 is out on the pre-release channel" in \
+        capsys.readouterr().out
+    _print_prayog_freshness(_h("a-branch"))
+    assert "[→] prayog-skills @a-branch  (a branch, for pre-release use)" in capsys.readouterr().out
+    monkeypatch.setattr(pin, "channel_pin", lambda channel, *a: ("", "no stable prayog-skills release has a "
+                                                                    "contract this launchpad sets up"))
+    _print_prayog_freshness(_h("v3.0.0", "stable"))
+    assert "[?] prayog-skills @v3.0.0  (no stable prayog-skills release" in capsys.readouterr().out
 
 
 def _git(cwd: Path, *args: str) -> str:

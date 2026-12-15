@@ -42,19 +42,16 @@ def same_version(pin: str, installed: str) -> bool:
         return pin == installed
 
 
-def pair_problems(harness, version: str) -> list[str]:
-    """The launchpad build and the declared prayog-skills refs match, on the programme's channel.
-
-    A stable programme runs a stable launchpad and pins release tags only; every tag pinned is the
-    one this launchpad build carries the contract of (the pin decision). Prints the pair."""
+def pin_problems(harness, version: str) -> list[str]:
+    """The declared prayog-skills refs are valid pins on the programme's channel, and this launchpad can set up
+    the contract each one carries. A stable programme runs a stable launchpad. Prints the channel."""
     from packaging.version import InvalidVersion, Version
 
     from launchpad.harness.skills_ref import pin_ref_problem
-    from launchpad.v3.pin import supported_pin
+    from launchpad.v3.contract import target_lock
 
     cfg = f"config/harness-{harness.org}.yaml"
-    pair = supported_pin()
-    print(f"channel: {harness.channel}  (launchpad v{version} pairs with prayog-skills {pair or 'none'})")
+    print(f"channel: {harness.channel}  (launchpad v{version})")
     problems: list[str] = []
     try:
         pre = Version(version).is_prerelease
@@ -73,10 +70,11 @@ def pair_problems(harness, version: str) -> list[str]:
             if problem:
                 head, _, fix = problem.partition(" — ")
                 problems.append(f"{head} (profile {pname})\n  Fix in {cfg}: {fix}")
-            elif pair and ref.startswith("v") and ref != pair:
-                problems.append(f"prayog-skills @{ref} (profile {pname}) is not the build launchpad v{version} "
-                                f"pairs with ({pair})\n  Set skills[].ref to {pair} in {cfg}, or install the "
-                                f"launchpad release that pairs with {ref}.")
+                continue
+            unsupported = target_lock(sk.org, sk.repo, ref)[2]
+            if unsupported:
+                head, _, fix = unsupported.partition(" — ")
+                problems.append(f"{head} (profile {pname})\n  Fix: {fix}")
     return problems
 
 
@@ -175,7 +173,7 @@ def run(*, verbose: bool = False) -> int:
                 from launchpad.schema.harness import load_harness
 
                 harness = load_harness(harness_matches[0])
-                pair_errors = pair_problems(harness, __version__)
+                pair_errors = pin_problems(harness, __version__)
                 errors.extend(pair_errors)
                 if harness.delivery_contract:
                     print(f"delivery_contract: {harness.delivery_contract}")
