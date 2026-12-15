@@ -34,6 +34,11 @@ prayog-skills v0.5.x. `main` and the Latest release are unchanged.
   kind, domain, providesApis, consumesApis and dependsOn, validated.
 - **Who drives a lane:** governance `autonomy.authorize` per lane (`'*'`
   allowed) is validated and resolved.
+- **Self-signed gates:** governance `gate_self_sign` (off by default) from the
+  rc.9 contract. A one-person team's decider may sign papers they authored; the
+  interview asks it, `policy.json` carries it, and `policy-gate` accepts an
+  author's attestation only when the programme allows it and the attestation
+  says `self-signed: true`.
 
 ### Changed
 
