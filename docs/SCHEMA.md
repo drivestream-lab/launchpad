@@ -139,7 +139,7 @@ The pinned delivery contract declares the governance keys in its lock
 programme), its values or shape, and its default. launchpad validates the file
 against that block and lists none of the delivery keys itself: a key the
 contract adds is read from the lock, and a contract key this launchpad cannot
-check refuses to load (install the launchpad release that pairs with the pin).
+check refuses to load (install a newer launchpad release).
 Unknown keys are refused with the list of keys launchpad reads. A repo key at
 programme level is refused with "move it under repos.<name>".
 
@@ -302,9 +302,11 @@ ship `delivery-contract.yaml` whose `{id}/v{version}` matches.
 stable programme pins release tags only (`vX.Y.Z`); launchpad refuses an rc tag
 or a branch on it (the onboarding interview, `apply-harness` before anything
 changes, and `status`), and the refusal names the fix. `pre-release` opts into
-rc tags and branches to try work in progress. `launchpad doctor` checks the
-pair: a stable programme runs a stable launchpad build, and every prayog tag
-pinned is the one this launchpad carries the contract of (its pin decision).
+rc tags and branches to try work in progress. The interview offers prayog's
+newest release on the channel whose contract this launchpad sets up, and
+`status` says when a newer one is out. `launchpad doctor` checks that a stable
+programme runs a stable launchpad build, and that every prayog ref pinned
+carries a contract this launchpad sets up (contract id and lock schema).
 
 **Identity equality:** skill names resolve from prayog `profiles/{stack_key}.yaml`
 (same string as the harness profile name). Profile aliases are **rejected**.

@@ -34,6 +34,4 @@ launchpad = [
   "py.typed",
   "templates/*",
   "templates/**/*",
-  "decisions/*.yaml",
-  "contract/*.json",
 ]

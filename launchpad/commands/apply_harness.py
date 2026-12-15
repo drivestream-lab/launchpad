@@ -525,7 +525,7 @@ def _seed_v3_governed(
     org: str = "",
     delivery_roles: dict[str, str] | None = None,
     known_teams: set[str] | None = None,
-    pin_ref: str | None = None,
+    pin_ref: str = "",
     team_checker=None,
     governance=None,
 ) -> None:
@@ -705,12 +705,9 @@ def _apply_harness_to_repo(
         if problem:
             flag = "--meta" if target == meta_repo else f"--repo {target}"
             print(f"ERROR: {problem} — nothing was changed.", file=sys.stderr)
-            from launchpad.v3.pin import supported_pin
-            use = supported_pin()
             print_next_box([f"set the prayog-skills ref for profile {profile_name} in config/harness-{org}.yaml to "
-                            + (f"{use} (the version whose contract this launchpad carries)" if use
-                               else "the release tag this launchpad pairs with")
-                            + f", then: launchpad apply-harness {flag}"])
+                            "a release whose contract this launchpad sets up (launchpad doctor lists the newest), "
+                            f"then: launchpad apply-harness {flag}"])
             return 1
     # Community pins are checked against the registry of the prayog-skills the core pin lands on.
     community_pins: list[str] = []
@@ -873,7 +870,7 @@ def _apply_harness_to_repo(
                 org=org,
                 delivery_roles=delivery_roles,
                 known_teams=known_teams,
-                pin_ref=agent_skills_ref or None,
+                pin_ref=agent_skills_ref,
                 team_checker=_github_team_checker(org, target, delivery_roles),
                 governance=governance,
             )
@@ -1013,7 +1010,7 @@ def _apply_harness_to_repo(
             org=org,
             delivery_roles=delivery_roles,
             known_teams=known_teams,
-            pin_ref=agent_skills_ref or None,
+            pin_ref=agent_skills_ref,
             team_checker=_github_team_checker(org, target, delivery_roles),
             governance=governance,
         )

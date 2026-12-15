@@ -23,7 +23,6 @@ a clone made from `examples/tenant-meta` ([join.md](join.md#2-register-the-progr
 | `launchpad/commands/` | One module per command |
 | `launchpad/schema/` | The five YAML kinds; governance keys are read from the contract lock |
 | `launchpad/v3/` | Contract-driven pieces: pin, rulesets, policy checks and evaluator, CODEOWNERS, issue forms |
-| `launchpad/contract/delivery-contract.lock.json` | The shipped lock, synced from the pinned prayog tag |
 | `launchpad/templates/` | Files seeded into repos ([README](../launchpad/templates/README.md)) |
 | `launchpad/onboarding/` | `onboard interview` |
 | `decisions/` | The recorded prayog pin (`pin-prayog-skills-v3.yaml`) |
@@ -33,7 +32,7 @@ a clone made from `examples/tenant-meta` ([join.md](join.md#2-register-the-progr
 
 ```bash
 python -m pytest -q        # in a worktree: PYTHONPATH=<worktree> python -m pytest -q
-bash scripts/prove.sh      # pin, lock sync, factory fixture, policy checks, forms, README names the pin
+bash scripts/prove.sh      # factory fixture, contract reads, policy checks, forms, no shipped lock
 ```
 
 CI runs both, plus a schema load of the example config. Guards
@@ -44,7 +43,7 @@ that fail the suite:
   `example-org`, `example-api`.
 - `tests/test_friendly.py`: every command ends with a NEXT box naming the next
   command, every refusal names its fix, exit codes are honest.
-- `scripts/sync_contract_lock.py --check`: the shipped lock matches the pin decision. The shipped lock carries only the keys launchpad reads (`launchpad/v3/contract.py` `KEYS`): re-sync at a pin bump, or when launchpad starts reading a new key — never for an upstream change to anything else. `tests/fixtures/prayog-skills/` is launchpad's own stand-in pin, never synced with prayog-skills.
+- `tests/test_contract_lock.py`: launchpad ships no contract lock and no prayog version. It reads the lock of the programme's pinned ref (the mounted `prayog-skills/` submodule, else GitHub, cached per commit) and sets up only the contracts in `SUPPORTED_CONTRACTS` at a lock schema in `LOCK_SCHEMAS` (`launchpad/v3/contract.py`). Tests read `tests/fixtures/prayog-skills-v3/delivery-contract.lock.json` as the programme's lock, offline (`tests/conftest.py`).
 
 ## Kit or programme?
 

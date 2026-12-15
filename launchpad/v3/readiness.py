@@ -9,7 +9,8 @@ import yaml
 
 from launchpad.v3.contract import load_lock
 from launchpad.v3.folders import artifact_layout
-from launchpad.v3.pin import PIN_CONTRACT, recorded_pin_ref
+from launchpad.v3.contract import SUPPORTED_CONTRACTS
+from launchpad.v3.pin import is_commit
 from launchpad.v3.policies import BRANCH_CHECKS, EVALUATOR_PATH
 from launchpad.v3.codeowners import CodeOwnersError, parse_codeowners
 from launchpad.v3.ruleset import ruleset_payload
@@ -63,14 +64,14 @@ def check_governed_readiness(
         _missing("v3 pin", errors)
     else:
         pin = yaml.safe_load(pin_path.read_text(encoding="utf-8")) or {}
-        if pin.get("delivery_contract") != PIN_CONTRACT:
+        if pin.get("delivery_contract") not in SUPPORTED_CONTRACTS:
             _missing("v3 pin (delivery_contract)", errors)
         skills = pin.get("agent_skills") or {}
         ref = str(skills.get("ref") or "").strip()
         if not ref:
             _missing("v3 pin (ref)", errors)
-        elif not recorded_pin_ref(ref):
-            _missing("v3 pin (ref must be the recorded tag or local_sha)", errors)
+        elif ref.lower() == "latest" or is_commit(ref):
+            _missing("v3 pin (ref must be a release tag or, on pre-release, a branch)", errors)
 
     if not labels_path.is_file():
         _missing("labels", errors)

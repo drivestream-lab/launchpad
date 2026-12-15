@@ -13,7 +13,6 @@ from launchpad.commands.apply_harness import (
 )
 from launchpad.harness.paths import PM_HARNESS_PROFILE
 from launchpad.harness.skills_resolve import HarnessResolveError, resolve_gate_resources
-from launchpad.v3.pin import PIN_REF
 
 V3 = Path(__file__).resolve().parent / "fixtures" / "prayog-skills-v3"
 
@@ -62,8 +61,7 @@ def test_v3_seed_keeps_applied_pin_ref(tmp_path) -> None:
         pin_ref="contract-v3",
     )
     text = pin.read_text(encoding="utf-8")
-    assert "ref: contract-v3" in text
-    assert PIN_REF not in text
+    assert "ref: contract-v3" in text and "delivery_contract: sdd-delivery/v3" in text
 
 
 def test_seed_binds_code_owners_to_org_teams(tmp_path) -> None:
@@ -82,6 +80,7 @@ def test_seed_binds_code_owners_to_org_teams(tmp_path) -> None:
             "housekeeping-decider": "v3live-owners",
         },
         known_teams={"v3live-owners"},
+        pin_ref="v3.0.0-rc.9",
     )
     codeowners = (tmp_path / ".github" / "CODEOWNERS").read_text(encoding="utf-8")
     assert "* @drivestream-lab/v3live-owners" in codeowners
@@ -104,6 +103,7 @@ def test_v3_seed_writes_governed_files(tmp_path) -> None:
             "housekeeping-decider": "v3live-owners",
         },
         known_teams={"v3live-owners"},
+        pin_ref="v3.0.0-rc.9",
     )
     assert (tmp_path / ".github" / "CODEOWNERS").is_file()
     assert not (tmp_path / ".github" / "workflows" / "deploy-stub.yml").exists()
@@ -122,7 +122,7 @@ def test_v3_seed_writes_the_generated_policy_checks(tmp_path, monkeypatch) -> No
     roles = {d: "v3live-owners" for d in ("intent-decider", "design-decider", "release-decider", "housekeeping-decider")}
     kwargs = dict(delivery_contract="sdd-delivery/v3", profile_name="python-backend", role="service",
                   labels=_profile_labels("python-backend"), org="drivestream-lab", delivery_roles=roles,
-                  known_teams={"v3live-owners"}, governance=gov)
+                  known_teams={"v3live-owners"}, governance=gov, pin_ref="v3.0.0-rc.9")
     _seed_v3_governed(tmp_path, apply=False, **kwargs)
     assert not (tmp_path / ".github" / "workflows" / "policy.yml").exists()  # the dry run writes nothing
     _seed_v3_governed(tmp_path, apply=True, **kwargs)
@@ -150,6 +150,7 @@ def test_v3_seed_skips_nothing_on_meta_pm(tmp_path) -> None:
             "housekeeping-decider": "v3live-owners",
         },
         known_teams={"v3live-owners"},
+        pin_ref="v3.0.0-rc.9",
     )
     assert (tmp_path / "docs" / "prd").is_dir()
     seeded = (tmp_path / ".launchpad" / "labels.yaml").read_text(encoding="utf-8")
@@ -178,6 +179,7 @@ def test_seed_renders_programme_code_owners_after_the_contract(tmp_path) -> None
         labels=_profile_labels("python-backend"), apply=True, org="drivestream-lab", delivery_roles=roles,
         known_teams={"v3live-owners"},
         code_owners_extra=["src/payments/ @drivestream-lab/payments", "* @someone"],
+        pin_ref="v3.0.0-rc.9",
     )
     codeowners = (tmp_path / ".github" / "CODEOWNERS").read_text(encoding="utf-8")
     contract, programme = codeowners.split("# programme", 1)

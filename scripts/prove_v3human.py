@@ -28,7 +28,13 @@ def main() -> int:
     from launchpad.schema.harness import load_harness
     from launchpad.schema.programme import load_programme
     from launchpad.v3.ruleset import github_rulesets
+    import json
+
+    from launchpad.v3 import contract
     from launchpad.v3.contract import load_lock
+    # the recorded programme pins prayog-skills; its lock is the test fixture's (offline, no shipped copy)
+    contract._PROGRAMME_LOCK = json.loads((ROOT / "tests" / "fixtures" / "prayog-skills-v3" / contract.LOCK_NAME)
+                                          .read_text(encoding="utf-8"))
     from launchpad.v3.policies import branch_names
 
     programme_path = FIXTURE / "programme.yaml"

@@ -473,7 +473,7 @@ def _validate_key(lock: dict[str, Any], key: str, spec: dict[str, Any], value: A
     if check is None:  # the contract declares a key this launchpad cannot check
         raise SchemaError(f"the delivery contract declares governance key {key!r} (shape {spec.get('shape')!r}), "
                           f"which this launchpad does not know", path=path,
-                          hint="install the launchpad release that pairs with the pinned prayog-skills")
+                          hint="install a newer launchpad release, or pin a prayog-skills release whose contract this one sets up")
     return check(lock, key, spec, value, where=where, path=path, teams=teams, **extra)
 
 
@@ -522,7 +522,7 @@ def _bypass(lock, key, spec, value, *, where, path, teams, agents=()):
             raise SchemaError(f"{w}.mode={mode!r} is invalid", path=path, hint=f"use one of: {', '.join(modes)}")
         if kind not in BYPASS_ACTOR_TYPES:
             raise SchemaError(f"{w}: this launchpad cannot write bypass type {kind!r}", path=path,
-                              hint="install the launchpad release that pairs with the pinned prayog-skills")
+                              hint="install a newer launchpad release, or pin a prayog-skills release whose contract this one sets up")
         if kind == "org-admin":
             if actor:
                 raise SchemaError(f"{w}: org-admin takes no actor", path=path, hint="drop actor:")

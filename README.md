@@ -8,8 +8,11 @@ the prayog-skills delivery contract and skills into every repo, for Cursor and
 Claude Code. The pinned contract owns the delivery rules; launchpad applies
 them and checks that GitHub matches.
 
-**v3 (this branch):** pin prayog-skills **`v3.0.0-rc.9`**. Kit tag
-**`v0.5.40-rc.9`**. An rc pin needs `channel: pre-release` in `harness-<org>.yaml`.
+**v3 (this branch):** sets up any prayog-skills release whose contract is
+**`sdd-delivery/v3`**; launchpad carries no prayog version of its own. The
+onboarding interview offers the newest prayog release on the programme's
+channel; an rc pin needs `channel: pre-release` in `harness-<org>.yaml`.
+Launchpad releases on its own line, not paired with prayog-skills releases.
 
 ---
 

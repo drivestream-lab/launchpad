@@ -427,7 +427,8 @@ def ask_governance(lock: dict[str, Any], *, teams: list[str], org: str, slug: st
     gone = unknown_contract_keys(lock)
     if gone:
         raise SystemExit(f"the pinned contract declares governance keys this launchpad does not know "
-                         f"({', '.join(gone)}) — install the launchpad release that pairs with it")
+                         f"({', '.join(gone)}) — install a newer launchpad release, or pin a prayog-skills release "
+                         f"whose contract this one sets up")
     spec = lock.get("governance") or {}
     programme: dict[str, Any] = {}
     meta: dict[str, Any] = {}
@@ -695,30 +696,47 @@ def run_interview(
     out.write("\n  Parent directory where your meta repo will live.\n")
     workspace = _ask("Workspace path", default_ws, input_fn=input_fn, out=out)
 
-    from launchpad.v3.contract import contract_id, deciders, load_lock
-    from launchpad.v3.pin import CHANNELS, channel_pin, supported_pin
+    from launchpad.harness.skills_ref import pin_ref_problem
+    from launchpad.v3.contract import ContractError, contract_id, deciders, use_ref
+    from launchpad.v3.pin import CHANNELS, PRAYOG_ORG, PRAYOG_REPO, channel_pin
 
-    lock = load_lock()
-    contract = contract_id(lock)
     out.write("\n  Channel: stable pins release tags only (a production programme); pre-release\n")
     out.write("  opts into rc tags and branches, to try work in progress.\n")
-    if not channel_pin("stable"):
-        out.write(f"  This launchpad build carries {supported_pin() or 'no prayog release'}, a pre-release — a stable\n")
-        out.write("  programme needs a stable launchpad release.\n")
-    default_channel = "stable" if channel_pin("stable") else "pre-release"
+    stable, _ = channel_pin("stable")
+    if not stable:
+        out.write("  prayog-skills has no stable release this launchpad can set up yet — choose pre-release.\n")
     while True:
-        channel = _ask(f"Channel ({' | '.join(CHANNELS)})", default_channel, input_fn=input_fn, out=out)
+        channel = _ask(f"Channel ({' | '.join(CHANNELS)})", "stable" if stable else "pre-release",
+                       input_fn=input_fn, out=out)
         if channel in CHANNELS:
             break
         out.write(f"    One of: {', '.join(CHANNELS)}\n")
-    pinned = channel_pin(channel)
-    out.write(f"\n  prayog-skills defines the delivery ({contract}). Pin a release tag; on the\n")
-    out.write("  pre-release channel an rc tag or a branch (never a bare commit).\n")
-    from launchpad.harness.skills_ref import pin_ref_problem
-    ref = _ask("prayog-skills ref", pinned, input_fn=input_fn, out=out)
-    while pin_ref_problem(org, "prayog-skills", ref, channel=channel):
-        out.write(f"  {pin_ref_problem(org, 'prayog-skills', ref, channel=channel)}\n")
-        ref = _ask("prayog-skills ref", pinned, input_fn=input_fn, out=out)
+    offered, why = (stable, "") if channel == "stable" and stable else channel_pin(channel)
+    out.write(f"\n  prayog-skills defines the delivery. Pin a release tag; on the pre-release\n")
+    out.write("  channel an rc tag or a branch (never a bare commit).\n")
+    if offered:
+        out.write(f"  Newest on {channel} that this launchpad sets up: {offered}\n")
+    else:
+        out.write(f"  {why}\n")
+
+    def pick_problem(ref: str) -> str:
+        problem = pin_ref_problem(PRAYOG_ORG, PRAYOG_REPO, ref, channel=channel)
+        if problem:
+            return problem
+        try:
+            use_ref(PRAYOG_ORG, PRAYOG_REPO, ref)
+        except ContractError as exc:
+            return str(exc)
+        return ""
+
+    ref = _ask("prayog-skills ref", offered, input_fn=input_fn, out=out)
+    while problem := pick_problem(ref):
+        out.write(f"  {problem}\n")
+        ref = _ask("prayog-skills ref", offered, input_fn=input_fn, out=out)
+    from launchpad.v3.contract import load_lock
+    lock = load_lock()
+    contract = contract_id(lock)
+    out.write(f"  prayog-skills {ref}: {contract}\n")
 
     out.write("\n  One team signs each decider's gates (one team may sign several).\n")
     delivery_roles: dict[str, str] = {}

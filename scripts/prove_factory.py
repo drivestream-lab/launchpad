@@ -49,7 +49,12 @@ def main() -> int:
         if needed not in names:
             fail(f"missing label {needed}", errors)
 
+    import json
+
+    from launchpad.v3 import contract as _contract
     from launchpad.v3.contract import load_lock as _load_lock
+    # the fixture stands in for the programme's pinned prayog-skills (launchpad ships no lock of its own)
+    _contract._PROGRAMME_LOCK = json.loads((FIXTURE / _contract.LOCK_NAME).read_text(encoding="utf-8"))
     from launchpad.v3.ruleset import ruleset_payload
     for role in _load_lock()["rulesets"]["roles"]:
         payload = ruleset_payload(role)
@@ -59,30 +64,6 @@ def main() -> int:
             fail(f"{role} ruleset bypass must be empty by default (contract rulesets.common)", errors)
         if payload.get("enforcement") != "active":
             fail(f"{role} ruleset enforcement must be active", errors)
-
-    pin_decision = ROOT / "decisions" / "pin-prayog-skills-v3.yaml"
-    packaged_pin = ROOT / "launchpad" / "decisions" / "pin-prayog-skills-v3.yaml"
-    for path, label in (
-        (pin_decision, "pin decision"),
-        (packaged_pin, "packaged pin decision"),
-    ):
-        if not path.is_file():
-            fail(f"missing {label}: {path.relative_to(ROOT)}", errors)
-
-    if pin_decision.is_file() and packaged_pin.is_file():
-        if pin_decision.read_text(encoding="utf-8") != packaged_pin.read_text(
-            encoding="utf-8"
-        ):
-            fail("packaged pin decision must match decisions/pin-prayog-skills-v3.yaml", errors)
-    if pin_decision.is_file():
-        pin = yaml.safe_load(pin_decision.read_text(encoding="utf-8")) or {}
-        from launchpad.v3.pin import PIN_REF
-        if pin.get("ref") != PIN_REF:
-            fail(f"pin ref is {pin.get('ref')!r}, want {PIN_REF} (launchpad/v3/pin.py)", errors)
-        if pin.get("delivery_contract") != "sdd-delivery/v3":
-            fail("pin delivery_contract must be sdd-delivery/v3", errors)
-        if pin.get("ticket") != 96:
-            fail("pin ticket must be 96", errors)
 
     try:
         from launchpad.harness.skills_resolve import resolve_gate_resources
@@ -156,6 +137,7 @@ def main() -> int:
                     "housekeeping-decider": "v3live-owners",
                 },
                 known_teams={"v3live-owners"},
+                pin_ref="v3.0.0-rc.9",
             )
             gov = GovernanceSchema({"org": "drivestream-lab", "programme_code": "DL", "stack_profiles": {profile: "p"},
                                     "teams": [{"name": "v3live-owners", "members": ["owner"]}]})
@@ -197,8 +179,6 @@ def main() -> int:
     print("PASS  v3 fixture contract is sdd-delivery/v3 with 32 labels")
     print("PASS  readiness expects profile-scoped labels, not 32 on every repo")
     print("PASS  ruleset per branch role: merge-commit-only, empty bypass, policy checks pinned")
-    from launchpad.v3.pin import PIN_REF
-    print(f"PASS  pin decision records {PIN_REF} as sdd-delivery/v3")
     print("PASS  CODEOWNERS, folders, generated policy checks, readiness")
     return 0
 

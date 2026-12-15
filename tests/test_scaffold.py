@@ -11,7 +11,6 @@ from launchpad.harness.skills_resolve import resolve_gate_resources
 from launchpad.schema.governance import GovernanceSchema, SchemaError
 from launchpad.v3.contract import load_lock
 from launchpad.v3.folders import artifact_layout, seed_artifact_folders
-from launchpad.v3.pin import PIN_CONTRACT, PIN_REF, load_pin_decision
 from launchpad.v3.readiness import check_governed_readiness
 from launchpad.v3.codeowners import (
     CodeOwnersError,
@@ -23,7 +22,6 @@ from launchpad.v3.scaffold import seed_governed_repo
 
 V3 = Path(__file__).resolve().parent / "fixtures" / "prayog-skills-v3"
 REPO_ROOT = Path(__file__).resolve().parents[1]
-PIN_FILE = REPO_ROOT / "decisions" / "pin-prayog-skills-v3.yaml"
 TRACKER = {"kind": "github", "project": "Programme board"}
 SEED_ROLES = {
     "intent-decider": "v3live-owners",
@@ -48,6 +46,7 @@ def _ready(tmp_path: Path, role: str = "service") -> Path:
         org="drivestream-lab",
         delivery_roles=SEED_ROLES,
         known_teams={"v3live-owners"},
+        pin_ref="v3.0.0-rc.9",
     )
     _write_policy_files(tmp_path, role)
     return tmp_path
@@ -69,22 +68,10 @@ def _write_policy_files(repo: Path, role: str) -> None:
         (repo / rel).write_text(body, encoding="utf-8")
 
 
-PACKAGED_PIN_FILE = REPO_ROOT / "launchpad" / "decisions" / "pin-prayog-skills-v3.yaml"
-
-
-def test_pin_decision_records_v3_tag():
-    decision = load_pin_decision(PIN_FILE)
-    assert decision["ref"] == PIN_REF
-    assert decision["delivery_contract"] == PIN_CONTRACT
-    assert decision["ticket"] == 96
-
-
-def test_packaged_pin_decision_matches_repo_root_copy():
-    assert PIN_FILE.is_file()
-    assert PACKAGED_PIN_FILE.is_file()
-    assert PIN_FILE.read_text(encoding="utf-8") == PACKAGED_PIN_FILE.read_text(
-        encoding="utf-8"
-    )
+def test_the_scaffold_pins_only_the_ref_the_programme_chose(tmp_path):
+    """Launchpad carries no prayog version: with no ref, the scaffold refuses and names where to set it."""
+    with pytest.raises(ValueError, match="skills\\[\\].ref"):
+        seed_governed_repo(tmp_path, role="service", labels=["kind/feature"], pin_ref="")
 
 
 def test_a_line_is_path_and_owner_only():
@@ -150,6 +137,7 @@ def test_seed_without_labels_fails_closed(tmp_path: Path):
             org="drivestream-lab",
             delivery_roles=SEED_ROLES,
             known_teams={"v3live-owners"},
+            pin_ref="v3.0.0-rc.9",
         )
 
 
@@ -170,7 +158,8 @@ def test_seeded_github_service_repo_is_ready(tmp_path: Path):
     assert not (repo / ".github/workflows/deploy-stub.yml").exists()
 
 
-def test_readiness_rejects_branch_pin(tmp_path: Path):
+@pytest.mark.parametrize("ref, ready", [("contract-v3", True), ("latest", False)])
+def test_readiness_takes_a_branch_pin_and_refuses_a_floating_one(tmp_path: Path, ref: str, ready: bool):
     repo = _ready(tmp_path, "service")
     pin = repo / ".harness-pin.yaml"
     pin.write_text(
@@ -179,7 +168,7 @@ def test_readiness_rejects_branch_pin(tmp_path: Path):
         "role: service\n"
         "agent_skills:\n"
         "  repo: drivestream-lab/prayog-skills\n"
-        "  ref: contract-v3\n",
+        f"  ref: {ref}\n",
         encoding="utf-8",
     )
     errors = check_governed_readiness(
@@ -190,7 +179,7 @@ def test_readiness_rejects_branch_pin(tmp_path: Path):
         declared_role="service",
         stack_profile="python-backend",
     )
-    assert any("recorded tag or local_sha" in item for item in errors)
+    assert any("ref must be a release tag" in item for item in errors) != ready
 
 
 def test_seeded_meta_repo_has_meta_folders(tmp_path: Path):
@@ -317,7 +306,7 @@ def test_readiness_names_a_missing_contract_check(tmp_path: Path):
     assert any("integration: checks" in item and "policy-gate" in item for item in errors)
 
 
-def test_readiness_rejects_sha_other_than_local_sha(tmp_path: Path):
+def test_readiness_rejects_a_commit_pin(tmp_path: Path):
     repo = _ready(tmp_path, "service")
     pin = repo / ".harness-pin.yaml"
     pin.write_text(
@@ -337,7 +326,7 @@ def test_readiness_rejects_sha_other_than_local_sha(tmp_path: Path):
         declared_role="service",
         stack_profile="python-backend",
     )
-    assert any("recorded tag or local_sha" in item for item in errors)
+    assert any("ref must be a release tag or, on pre-release, a branch" in item for item in errors)
 
 
 def test_governance_rejects_star_role():

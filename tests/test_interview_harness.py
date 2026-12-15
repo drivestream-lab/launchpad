@@ -51,7 +51,7 @@ def test_render_catalog_teams() -> None:
     assert raw["services"]["acme-meta"]["teams"] == ["acme-product", "acme-eng"]
 
 
-def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypatch) -> None:
+def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypatch, prayog_releases) -> None:
     from launchpad.schema import load_governance, load_harness
     from launchpad.v3.contract import deciders, load_lock
 
@@ -144,13 +144,13 @@ def test_resolve_skills_ref_refuses_latest() -> None:
             resolve_skills_ref("drivestream-lab", "prayog-skills", token, channel="pre-release")
 
 
-def test_a_stable_interview_refuses_an_rc_and_names_the_fix(tmp_path, monkeypatch) -> None:
-    from launchpad.v3 import pin
-
-    monkeypatch.setattr(pin, "supported_pin", lambda: "v9.9.9")
+def test_a_stable_interview_refuses_an_rc_and_names_the_fix(tmp_path, monkeypatch, prayog_releases) -> None:
+    """It offers prayog's newest stable release it can set up; an rc, and a release of a contract launchpad
+    does not set up (v0.5.5, sdd-delivery/v2), are refused with the reason."""
+    prayog_releases.insert(0, {"tag_name": "v9.9.9"})  # a stable release of a contract launchpad sets up
     answers = iter(["demo", "", "demo-org", str(tmp_path / "ws"),
-                    "",  # channel: accept stable (this build carries a stable release)
-                    "v9.9.9-rc.1", "",  # an rc is refused; then accept the stable default
+                    "",  # channel: accept stable (prayog has a stable release launchpad sets up)
+                    "v9.9.9-rc.1", "v0.5.5", "",  # an rc, then a v2 release, are refused; then the offer
                     "", "", "", "", "", "ana", "raj", "raj", "raj", *[""] * 21])
     out = StringIO()
     monkeypatch.setattr("launchpad.onboarding.interview.CLIENTS_FILE", tmp_path / "clients.yaml")
@@ -159,10 +159,13 @@ def test_a_stable_interview_refuses_an_rc_and_names_the_fix(tmp_path, monkeypatc
     run_interview(input_fn=lambda prompt: next(answers), out=out)
     harness = yaml.safe_load((tmp_path / "ws" / "demo-meta" / "config" / "harness-demo-org.yaml").read_text())
     assert harness["channel"] == "stable" and harness["profiles"]["meta-pm"]["skills"][0]["ref"] == "v9.9.9"
-    assert "channel is stable — set skills[].ref to the stable release v9.9.9" in out.getvalue()
+    said = out.getvalue()
+    assert "Newest on stable that this launchpad sets up: v9.9.9" in said
+    assert "channel is stable — set skills[].ref to a stable release tag" in said
+    assert "v0.5.5: its contract is sdd-delivery/v2" in said
 
 
-def test_the_interview_asks_sign_per_gate(tmp_path, monkeypatch) -> None:
+def test_the_interview_asks_sign_per_gate(tmp_path, monkeypatch, prayog_releases) -> None:
     from launchpad.schema import load_governance
     from launchpad.schema.governance import signed_gates
     from launchpad.v3.contract import load_lock

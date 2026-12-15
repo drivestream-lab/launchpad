@@ -477,6 +477,15 @@ def build_parser() -> argparse.ArgumentParser:
 _CLIENT_EXEMPT_COMMANDS = {"doctor", "clients", "whoami", "onboard"}
 
 
+def _use_programme(args: argparse.Namespace) -> None:
+    """Contract reads with no mounted prayog-skills use the active programme's pinned ref."""
+    from launchpad.v3.contract import use_config_dir
+    try:
+        use_config_dir(_config_dir(args))
+    except ClientRegistryError:
+        use_config_dir(None)  # no programme yet (the interview chooses the ref itself)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     raw_argv = list(argv) if argv is not None else sys.argv[1:]
@@ -514,6 +523,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         # Ignore leftover LAUNCHPAD_CLIENT from the parent environment.
         os.environ.pop("LAUNCHPAD_CLIENT", None)
+        _use_programme(args)
         try:
             return args.func(args)
         except GitHubError as exc:
@@ -558,6 +568,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     from launchpad.ui import client_output
+    _use_programme(args)
     try:
         with client_output():
             return args.func(args)
