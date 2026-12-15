@@ -23,7 +23,7 @@ profiles:
   meta-pm:
     skills:
       - repo: prayog-skills
-        ref: v3.0.0-rc.8
+        ref: v3.0.0-rc.9
     skill_runtimes:
       - .agents/skills
       - .claude/skills
@@ -34,7 +34,7 @@ profiles:
       ref: v2.1.0
     skills:
       - repo: prayog-skills
-        ref: v3.0.0-rc.8
+        ref: v3.0.0-rc.9
 
   terraform-iac:
     constitution:
@@ -42,7 +42,7 @@ profiles:
       ref: v0.1.2
     skills:
       - repo: prayog-skills
-        ref: v3.0.0-rc.8
+        ref: v3.0.0-rc.9
 
   # More stacks follow the same shape (constitution + skills), e.g.
   # nextjs-frontend (nextjs-bff-rules), flink (data-platform-rules),
