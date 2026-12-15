@@ -83,29 +83,31 @@ with the same checks and exit code. Do not commit from the service host.
 
 ## Releasing (maintainers)
 
-Release prayog-skills first; a launchpad release pins that tag. Then
+Launchpad releases on its own line, whenever its setup code changes; it pins
+no prayog-skills release, so a prayog release never needs a launchpad one. The
+tie is the contract: `SUPPORTED_CONTRACTS` and `LOCK_SCHEMAS` in
+`launchpad/v3/contract.py`. Release with
 [`scripts/release.py`](../scripts/release.py): every step is a dry run that
 prints each action, `--apply` acts, and each run ends with a NEXT box.
 
 ```bash
-scripts/release.py 0.5.40-rc.8 prepare --prayog v3.0.0-rc.8 --apply
-#   release/v0.5.40-rc.8 from contract-v3: pyproject 0.5.40rc8, __version__,
-#   PIN_REF, both pin decisions, contract lock synced from the prayog tag;
-#   lists files still naming the old tags. Edit README + CHANGELOG, commit.
-scripts/release.py 0.5.40-rc.8 pr --apply        # checks versions, pin, lock, README, CHANGELOG; PR to contract-v3
+scripts/release.py 0.5.41-rc.1 prepare --apply
+#   release/v0.5.41-rc.1 from contract-v3: pyproject 0.5.41rc1 and __version__
+#   (kept when already set); lists files still naming the old tag. Edit CHANGELOG, commit.
+scripts/release.py 0.5.41-rc.1 pr --apply        # checks versions, README names the contracts, CHANGELOG; PR to contract-v3
 # PR reviewed and merged with a merge commit
-scripts/release.py 0.5.40-rc.8 tag --apply       # tags the verified merge commit
-scripts/release.py 0.5.40-rc.8 notes --notes rn.md --prayog v3.0.0-rc.8 --apply   # template; fill it
-scripts/release.py 0.5.40-rc.8 publish --notes rn.md --apply # --prerelease --latest=false
-scripts/release.py 0.5.40-rc.8 verify            # pre-release, Latest and main untouched, clean install
+scripts/release.py 0.5.41-rc.1 tag --apply       # tags the verified merge commit
+scripts/release.py 0.5.41-rc.1 notes --notes rn.md --apply   # template; fill it
+scripts/release.py 0.5.41-rc.1 publish --notes rn.md --apply # --prerelease --latest=false
+scripts/release.py 0.5.41-rc.1 verify            # pre-release, Latest and main untouched, clean install
 ```
 
 Guards: an rc comes only from `contract-v3` and is never Latest; `main` is
 never touched. A stable `N.N.N` is refused unless `--stable` is given; it then
-runs from `main` and must pin a stable prayog tag. The script refuses an
-existing tag, a dirty tree, a PR merged into another base or without a merge
-commit, versions that disagree with the tag, a pin whose prayog tag does not
-exist, a lock not synced from it, and notes that name a test programme
-(`tests/programme-terms.txt`, `tests/release-notes-terms.txt`) or still say
-TODO. Also bump `examples/tenant-meta/.launchpad-version` and the example
-harness pin. Tell programme operators the version and any re-run commands.
+runs from `main`. The script refuses an existing tag, a dirty tree, a PR merged
+into another base or without a merge commit, versions that disagree with the
+tag, a README or notes that do not name the supported contracts, and notes that
+name a test programme (`tests/programme-terms.txt`,
+`tests/release-notes-terms.txt`) or still say TODO. Also bump
+`examples/tenant-meta/.launchpad-version`. Tell programme operators the version
+and any re-run commands.
