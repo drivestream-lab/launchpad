@@ -13,6 +13,50 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+## [0.5.40-rc.9] — 2026-12-15
+
+Pre-release on `contract-v3` (not `main`) for v3 programmes only
+(sdd-delivery/v3). Pins prayog-skills **`v3.0.0-rc.9`**; the shipped contract
+lock is synced from that tag. Programmes on v2 stay on launchpad v0.5.38 with
+prayog-skills v0.5.x. `main` and the Latest release are unchanged.
+
+### Added — many repos, coordinated
+
+- **Lane branches and gates** (#184): lane and per-contract branches are
+  classified and accepted by the guardrails; a lane pull request routes to its
+  own lane's gate, and the contract gate to its contract branch. One decider per
+  gate: the consumer-signer model is dropped, authority comes from the contract.
+- **Board fields** (#185): the board gets the fields the contract declares
+  (Lane, Contract), created at init-client and board-bind.
+- **Code access** (#183): `launchpad workspace sync` makes shallow clones of
+  every live repo beside meta and checks read access per repo.
+- **Service catalogue on the Backstage entity model** (#182): owner, type,
+  kind, domain, providesApis, consumesApis and dependsOn, validated.
+- **Who drives a lane:** governance `autonomy.authorize` per lane (`'*'`
+  allowed) is validated and resolved.
+
+### Changed
+
+- **CODEOWNERS replaces REVIEWERS:** `.github/CODEOWNERS` is rendered from the
+  contract's `github.code_owners`; status checks code-owner teams.
+- **The harness is read-only in a programme repo:** both agent guides say
+  `prayog-skills/`, `.harness/` and `.cursor/rules/` are set up by launchpad and
+  never edited there; `CLAUDE.md` imports `AGENTS.md`, so every runtime reads one
+  guide.
+- **The shipped lock carries only what launchpad reads** (37 top-level keys);
+  an upstream change to anything else no longer changes launchpad.
+- **status is setup-only** (#189).
+
+### Fixed
+
+- **Independence fails closed on the forge** (#178): policy-review and
+  policy-gate refuse a commit whose git author has no GitHub login.
+- Setup minors (#177).
+
+### Removed
+
+- No v2 paths, no legacy attestation grace: skill resolution reads a profile's
+  one `skills:` list; attestations get no grace for an older stamp.
 ## [0.5.40-rc.8] — 2026-12-09
 
 Pre-release on `contract-v3` (not `main`) for v3 programmes only
