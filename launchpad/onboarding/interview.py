@@ -416,14 +416,30 @@ def _ask_item_ids(lock: dict[str, Any], spec: dict[str, Any], *, slug: str, meta
     return programme, meta, app
 
 
+def _ask_contract_choice(lock: dict[str, Any], key: str, values: list[Any], *, input_fn=None,
+                         out: TextIO = sys.stdout) -> Any:
+    """A governance key the contract lists values for, asked in the contract's words: `ask:` (the question),
+    `explain:` (what it means), `recommend:` (why the default). Without them, the key's name is the question."""
+    from launchpad.schema.governance import contract_default
+    spec = (lock.get("governance") or {}).get(key) or {}
+    shown = {(str(v).lower() if isinstance(v, bool) else str(v)): v for v in values}
+    default = contract_default(lock, key)
+    rec = str(default).lower() if isinstance(default, bool) else str(default)
+    question = str(spec.get("ask") or key.replace("_", " ").capitalize())
+    out.write(f"\n  {question} ({key})" + (f" — {spec['explain']}" if spec.get("explain") else "") + "\n")
+    out.write(f"  Recommended: {rec}" + (f" ({spec['recommend']})" if spec.get("recommend") else "") + ".\n")
+    return shown[_ask_choice(question, list(shown), rec if rec in shown else next(iter(shown)), input_fn=input_fn,
+                             out=out)]
+
+
 def ask_governance(lock: dict[str, Any], *, teams: list[str], org: str, slug: str = "", meta_repo: str = "",
                    input_fn=None, out: TextIO = sys.stdout) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
     """Ask every governance key the contract declares, with its options and a recommendation.
 
     Returns (programme keys, meta repo keys, app repo keys). Nothing is applied silently: each answer
     is asked, and written to the governance file even when it equals the contract default."""
-    from launchpad.schema.governance import (DECIDER_SOURCES, contract_default, contract_keys, gate_keyed,
-                                             signed_gates, unknown_contract_keys)
+    from launchpad.schema.governance import (DECIDER_SOURCES, choice_keys, contract_default, contract_keys,
+                                             gate_keyed, signed_gates, unknown_contract_keys)
     gone = unknown_contract_keys(lock)
     if gone:
         raise SystemExit(f"the pinned contract declares governance keys this launchpad does not know "
@@ -514,22 +530,8 @@ def ask_governance(lock: dict[str, Any], *, teams: list[str], org: str, slug: st
                   "  the owning teams may. Recommended: none, unless a QA team verifies.\n")
         programme["verifiers"] = _ask_choice("Verifier team", ["none", *teams], "none", input_fn=input_fn, out=out)
 
-    if "verify_independent" in spec:
-        default = contract_default(lock, "verify_independent")
-        out.write("\n  Independence (verify_independent) — the verifier is never an author of the task (the reviewer never is).\n"
-                  f"  Recommended: {str(default).lower()}.\n")
-        programme["verify_independent"] = _ask_choice(
-            "Verifier must not be an author", ["true", "false"], str(default).lower(), input_fn=input_fn,
-            out=out) == "true"
-
-    if "gate_self_sign" in spec:
-        default = contract_default(lock, "gate_self_sign")
-        out.write("\n  Self-signed gates (gate_self_sign) — a gate's decider may sign papers they authored: a one-person\n"
-                  "  team, the owner who reviewed and edited the PRD also signs its gate. The attestation says so.\n"
-                  f"  Recommended: {str(default).lower()} (keep it off once a second decider joins).\n")
-        programme["gate_self_sign"] = _ask_choice(
-            "A decider may sign their own papers", ["true", "false"], str(default).lower(), input_fn=input_fn,
-            out=out) == "true"
+    for key, values in choice_keys(lock).items():
+        programme[key] = _ask_contract_choice(lock, key, values, input_fn=input_fn, out=out)
 
     if "kind_flows" in spec:
         flows = lock.get("kind_flows") or {}

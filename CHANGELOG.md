@@ -13,6 +13,28 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+Launchpad is decoupled from prayog-skills releases: it sets up whichever
+harness version the programme pins, and releases on its own line.
+
+- **The channel offers the harness** (#192): the interview offers prayog's
+  newest release on the programme's channel whose contract launchpad sets up
+  (`stable`: vX.Y.Z; `pre-release`: rc tags too, `rc.N.M` included), and
+  writes that tag into `harness-<org>.yaml`. `status` names a newer release on
+  the channel. Launchpad records no prayog version of its own.
+- **No shipped lock** (#193): with no mounted `prayog-skills/`, launchpad
+  reads the lock of the programme's pinned ref from GitHub, cached per commit.
+  A release without a lock (it predates v3), an unreachable GitHub and a rate
+  limit are refusals that name their fix.
+- **Compatibility by contract** (#194): launchpad sets up the contracts in
+  `SUPPORTED_CONTRACTS` at a lock schema in `LOCK_SCHEMAS`; `doctor` and the
+  interview refuse any other with the reason.
+- **Choice keys need no launchpad code** (#195): a governance key whose
+  values the contract lists is asked in the contract's words, checked, and
+  carried into `policy.json` where the contract's shape names it.
+- **Own release line** (#197): `scripts/release.py` takes no `--prayog`; a
+  release names the contracts it sets up. `prepare` keeps a version already
+  set on the base.
+
 ## [0.5.40-rc.9] — 2026-12-15
 
 Pre-release on `contract-v3` (not `main`) for v3 programmes only

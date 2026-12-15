@@ -167,6 +167,12 @@ recommendation, and writes each answer, even one equal to the default.
 | `programme_code` | a code matching `item_id.code_pattern` | none | `{prog}` in the item id formats. Required once an effective format names `{prog}` (the defaults do). The interview recommends the programme's initials (`shop-search` → SS). |
 | `verifiers` | a team from `teams:`, or none | none | A team that verifies task PRs. |
 | `verify_independent` | true, false | true | The verifier is never an author of the task. |
+| `gate_self_sign` | true, false | false | A gate's decider may sign papers they authored (a one-person team); the attestation says `self-signed: true`. |
+
+A programme key whose values the contract lists literally (`verify_independent`, `gate_self_sign`, and any the
+contract adds) needs no launchpad code: the interview asks it with the contract's `ask:` / `explain:` /
+`recommend:` text (the key's name when there is none), governance checks it against those values, and
+`policy.json` carries it in every field the contract's `policy_json.shape` sources from `governance <key>`.
 | `kind_flows` | `{kind: {flow, integrate_decider}}` | `kind_flows` | Override the flow (feature, shortcut, shortcut-if-single-task) or the integrate decider per building kind. Kinds that build nothing (flow none) cannot be overridden; the integrate gate always stays. |
 | `bypass` | `[{actor, type: team\|repository-role\|integration\|org-admin, mode: always\|pull-request}]` (types and modes from the contract's shape) | [] | Declared ruleset bypass actors that `apply-rulesets` resolves to actor ids, writes on every run and never drops. A team must be declared; org-admin takes no actor; an agent identity is refused. GitHub repo rulesets take no single user, so a user entry is refused with the fix (use a team). Launchpad's own pin move needs none: it goes through the `harness` gate as a work branch `harness/<id>`, the id the next free one of the harness kind's id format (e.g. `harness/HARNESS-SHOP-004`), counted over the programme's repos; `apply-harness --apply` creates that branch locally at once, so another repo applied before anyone pushes takes the next id. |
 | `repo_visibility` | — (`preflight: launchpad`) | required | Not a setting: launchpad checks the requirement (public-repo-or-paid-plan) in `init-client`, `apply-rulesets` and `status`. |
