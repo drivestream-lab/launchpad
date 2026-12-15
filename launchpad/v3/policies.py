@@ -234,6 +234,7 @@ def policy_config(
         "task_gate": gov.task_gate(repo),
         "task_gate_needs": gov.task_gate_needs(repo),
         "independent": gov.verify_independent,
+        "gate_self_sign": gov.gate_self_sign,
         "merge_commits": str(lock["independence"].get("merge_commits") or "count"),
         "merge_exempt_committers": list(lock["independence"].get("merge_exempt_committers") or []),
         # a merge counts as GitHub's only with a signature GitHub verified (fail closed until the lock says so)

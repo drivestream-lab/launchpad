@@ -233,18 +233,18 @@ def test_a_pin_is_a_tag_or_a_branch(monkeypatch) -> None:
         for bad in ("latest", "f6e912657b56c2e7da8d8581f0710ab5a52ebdc9", "f6e9126"):
             msg = pin_ref_problem("o", "prayog-skills", bad, channel=channel)
             assert msg and "v9.9.9" in msg and _has_fix(msg), bad
-    for ok in ("v3.0.0-rc.8", "some-branch", "v3.0.0"):
+    for ok in ("v3.0.0-rc.9", "some-branch", "v3.0.0"):
         assert pin_ref_problem("o", "prayog-skills", ok, channel="pre-release") == ""
 
 
 @pytest.mark.parametrize("carried", ["v9.9.9", "v9.9.9-rc.2"])
 def test_a_stable_programme_refuses_an_rc_and_names_the_fix(monkeypatch, carried) -> None:
-    """ref v3.0.0-rc.8 with channel: stable is refused; the refusal says how to fix it."""
+    """ref v3.0.0-rc.9 with channel: stable is refused; the refusal says how to fix it."""
     from launchpad.harness.skills_ref import pin_ref_problem
     from launchpad.v3 import pin
 
     monkeypatch.setattr(pin, "supported_pin", lambda: carried)
-    for rc in ("v3.0.0-rc.8", "some-branch"):
+    for rc in ("v3.0.0-rc.9", "some-branch"):
         msg = pin_ref_problem("o", "prayog-skills", rc, channel="stable")
         assert "channel is stable" in msg and "channel: pre-release" in msg and _has_fix(msg), msg
         assert (f"stable release {carried}" in msg) == (carried == "v9.9.9"), msg
@@ -570,7 +570,7 @@ def test_the_interview_next_points_at_doctor_and_the_one_sequence(tmp_path, monk
     from launchpad.onboarding.interview import run_interview
 
     answers = iter(["demo", "", "demo-org", str(tmp_path / "ws"), "pre-release", "a-branch",
-                    "", "", "", "", "", "ana", "raj", "raj", "raj", *[""] * 20])
+                    "", "", "", "", "", "ana", "raj", "raj", "raj", *[""] * 21])
     out = StringIO()
     monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
     monkeypatch.setattr("launchpad.onboarding.interview.CLIENTS_FILE", tmp_path / "clients.yaml")

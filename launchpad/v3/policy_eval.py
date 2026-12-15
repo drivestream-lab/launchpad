@@ -673,6 +673,12 @@ def head_item(cfg: dict[str, Any], f: Facts) -> str:
     return (classify(f.head_ref, cfg) or {}).get("id", "")
 
 
+def self_signed(cfg: dict[str, Any], fields: dict[str, Any]) -> bool:
+    """governance gate_self_sign: an author who is the gate's decider may sign, when the programme allows it and the
+    attestation says so (self-signed: true, written by prayog's attest.py) — never silently."""
+    return bool(cfg.get("gate_self_sign")) and str(fields.get("self-signed", "")).strip().lower() == "true"
+
+
 def accepted_attestations(cfg: dict[str, Any], f: Facts, gates: list[str], kind: str) -> tuple[list[str], list[str]]:
     """(attesters, why-ignored) for attestations that pass records.attestation.accept: gate, item, head,
     signer (a decider of the gate, or an agent identity, that autonomy.sign lets sign it for this kind),
@@ -696,7 +702,7 @@ def accepted_attestations(cfg: dict[str, Any], f: Facts, gates: list[str], kind:
                else f"{who} is not a {rule['decider_team'] or gate} decider" if who not in rule["deciders"]
                and who not in rule["attesters"]
                else f"edited by {note['editor']}" if note.get("editor") and note["editor"] != who
-               else f"{who} is an author" if not independent(cfg, f, who)
+               else f"{who} is an author" if not independent(cfg, f, who) and not self_signed(cfg, fields)
                else digest_problem(cfg, f, fields, gate, item or named_item) if signs(cfg, gate)
                else "")
         if why:

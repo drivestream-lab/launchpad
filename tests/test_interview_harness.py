@@ -38,11 +38,11 @@ def test_hex_like_logins_stay_strings() -> None:
 
 def test_render_harness_is_v3_and_pinned() -> None:
     raw = yaml.safe_load(_render_harness("acme", contract="sdd-delivery/v3", delivery_roles=ROLES,
-                                         ref="v3.0.0-rc.8", meta_repo="acme-meta", channel="pre-release"))
+                                         ref="v3.0.0-rc.9", meta_repo="acme-meta", channel="pre-release"))
     assert raw["delivery_contract"] == "sdd-delivery/v3"
     assert raw["channel"] == "pre-release"
     assert raw["delivery_roles"] == ROLES
-    assert raw["profiles"]["meta-pm"]["skills"][0]["ref"] == "v3.0.0-rc.8"
+    assert raw["profiles"]["meta-pm"]["skills"][0]["ref"] == "v3.0.0-rc.9"
     assert raw["repos"] == {"acme-meta": "meta-pm"}
 
 
@@ -76,6 +76,7 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
             "", "", "", "agent", "",  # autonomy: same signer for every gate, sign, review, verify (agent), accept
             "",  # verifiers: none
             "",  # verify independent: true
+            "",  # gate self-sign: false
             "",  # keep the contract's kind flows
             "no",  # item id formats: change them, one per contract format
             "", "",  # initiative, enhancement: keep
@@ -150,7 +151,7 @@ def test_a_stable_interview_refuses_an_rc_and_names_the_fix(tmp_path, monkeypatc
     answers = iter(["demo", "", "demo-org", str(tmp_path / "ws"),
                     "",  # channel: accept stable (this build carries a stable release)
                     "v9.9.9-rc.1", "",  # an rc is refused; then accept the stable default
-                    "", "", "", "", "", "ana", "raj", "raj", "raj", *[""] * 20])
+                    "", "", "", "", "", "ana", "raj", "raj", "raj", *[""] * 21])
     out = StringIO()
     monkeypatch.setattr("launchpad.onboarding.interview.CLIENTS_FILE", tmp_path / "clients.yaml")
     monkeypatch.setattr("launchpad.onboarding.interview.CONFIG_DIR", tmp_path)
@@ -173,7 +174,7 @@ def test_the_interview_asks_sign_per_gate(tmp_path, monkeypatch) -> None:
                     "", "", "", "", "", "",  # task gate, wave sign-off, required checks (3)
                     "bot:machine-user:m1",  # agents
                     "no", *per_gate, "", "", "",  # sign per gate, then review, verify, accept
-                    *[""] * 9])
+                    *[""] * 10])
     out = StringIO()
     monkeypatch.setattr("launchpad.onboarding.interview.CLIENTS_FILE", tmp_path / "clients.yaml")
     monkeypatch.setattr("launchpad.onboarding.interview.CONFIG_DIR", tmp_path)
