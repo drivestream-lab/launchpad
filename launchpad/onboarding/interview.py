@@ -521,6 +521,15 @@ def ask_governance(lock: dict[str, Any], *, teams: list[str], org: str, slug: st
             "Verifier must not be an author", ["true", "false"], str(default).lower(), input_fn=input_fn,
             out=out) == "true"
 
+    if "gate_self_sign" in spec:
+        default = contract_default(lock, "gate_self_sign")
+        out.write("\n  Self-signed gates (gate_self_sign) — a gate's decider may sign papers they authored: a one-person\n"
+                  "  team, the owner who reviewed and edited the PRD also signs its gate. The attestation says so.\n"
+                  f"  Recommended: {str(default).lower()} (keep it off once a second decider joins).\n")
+        programme["gate_self_sign"] = _ask_choice(
+            "A decider may sign their own papers", ["true", "false"], str(default).lower(), input_fn=input_fn,
+            out=out) == "true"
+
     if "kind_flows" in spec:
         flows = lock.get("kind_flows") or {}
         building = [k for k, f in flows.items() if f.get("integrate_decider")]

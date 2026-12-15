@@ -646,6 +646,22 @@ def test_a_valid_attestation_signs_the_prd_gate() -> None:
     assert v.ok and v.why == "prd: signed by pat (human, attestation)"
 
 
+def test_a_decider_signs_their_own_papers_only_when_the_programme_allows_it_and_says_so() -> None:
+    """governance gate_self_sign (prayog 0b6d454): a one-person team's owner signs the gate on papers they wrote; the
+    attestation says self-signed: true. Off, or unsaid, the author is refused as before."""
+    def run(allow: bool, said: bool) -> pe.Verdict:
+        note = signed("prd", "pat", PRD)
+        if said:
+            note["body"] = note["body"].replace("  digest-algorithm:", "  self-signed: true\n  digest-algorithm:")
+        cfg = cfg_for({"gate_self_sign": allow}, name="shop-meta", role="meta")
+        return verdicts(cfg, facts(META_WORK, "develop", files=PRD_FILES, opener="pat",
+                                   commits=[{"author": "pat", "parents": ["x"]}], notes=[note],
+                                   contents=at_head(PRD)))["policy-gate"]
+    assert run(allow=True, said=True).ok
+    assert "pat is an author" in run(allow=False, said=True).why
+    assert "pat is an author" in run(allow=True, said=False).why
+
+
 def test_a_digest_mismatch_fails_the_gate() -> None:
     changed = {HEAD: {PRD: pe.content_digest(b"edited after signing")}}
     v = _prd(notes=[signed("prd", "pat", PRD)], contents=changed)

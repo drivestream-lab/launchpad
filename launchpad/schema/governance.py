@@ -900,6 +900,11 @@ class GovernanceSchema:
         return bool(self.setting("verify_independent"))
 
     @property
+    def gate_self_sign(self) -> bool:
+        """A gate's decider may sign papers they authored (a one-person team); the attestation says self-signed."""
+        return bool(self.setting("gate_self_sign"))
+
+    @property
     def verifiers(self) -> str:
         """The verifier team, or "none" (no separate verifier team)."""
         return str(self.setting("verifiers") or "none")
