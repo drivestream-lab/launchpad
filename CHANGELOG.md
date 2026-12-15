@@ -13,6 +13,12 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+## [0.5.41-rc.1] — 2026-12-15
+
+Pre-release on `contract-v3` (not `main`). Sets up any prayog-skills release
+whose contract is `sdd-delivery/v3`. `main` and the Latest release are
+unchanged.
+
 Launchpad is decoupled from prayog-skills releases: it sets up whichever
 harness version the programme pins, and releases on its own line.
 
