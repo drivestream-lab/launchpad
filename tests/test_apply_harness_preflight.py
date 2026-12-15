@@ -1,5 +1,5 @@
 """apply-harness checks the integration branch before it writes anything, and its plan names every write
-(launchpad#172 LP-8)."""
+."""
 
 from __future__ import annotations
 

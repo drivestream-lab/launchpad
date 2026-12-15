@@ -112,11 +112,12 @@ def run_board_bind(
             board_id = forge.ensure_project_board(org, binding.name)
 
         if binding.number is not None:
-            from launchpad.github_ops import ensure_board_columns
+            from launchpad.github_ops import ensure_board_columns, ensure_board_fields
             from launchpad.v3.contract import load_lock
 
             with GitHubClient(dry_run=False) as client:
                 ensure_board_columns(client, org, binding.number, load_lock()["board"]["states"])
+                ensure_board_fields(client, org, binding.number, load_lock())
 
         for target_repo in targets:
             if target_repo not in governance.repos:

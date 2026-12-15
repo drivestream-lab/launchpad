@@ -1,9 +1,9 @@
-"""Reviewer teams must exist on GitHub, have members and write access (Mandate L1).
+"""Code-owner teams must exist on GitHub, have members and write access.
 
-A blocking CODEOWNERS line whose team is missing, empty or cannot write to the
-repo blocks every merge on that path, and GitHub ignores an unknown owner
-silently. So launchpad refuses to write REVIEWERS / CODEOWNERS it cannot
-satisfy, and `status` re-checks them, naming the exact fix.
+A code-owner team that is missing, empty or cannot write to the repo can never
+approve its paths at the code-owner task gate level, and GitHub ignores an
+unknown owner silently. So launchpad refuses to write a CODEOWNERS it cannot
+satisfy, and `status` re-checks it, naming the exact fix.
 """
 
 from __future__ import annotations
@@ -50,13 +50,11 @@ def team_problems(client: Rest, org: str, repo: str, team: str) -> list[str]:
     return problems
 
 
-def check_reviewer_teams(client: Rest, org: str, repo: str, entries: list[Any]) -> list[str]:
-    """One line per problem with a blocking owner team, naming the path it blocks."""
+def check_code_owner_teams(client: Rest, org: str, repo: str, entries: list[Any]) -> list[str]:
+    """One line per problem with an owner team, naming the path it owns."""
     out: list[str] = []
     seen: dict[str, list[str]] = {}
     for e in entries:
-        if getattr(e, "mode", "") != "blocking":
-            continue
         owner = str(getattr(e, "owner", "")).lstrip("@")
         if "/" not in owner:
             out.append(f"{e.path}: owner @{owner} is not an @org/team")
@@ -64,14 +62,14 @@ def check_reviewer_teams(client: Rest, org: str, repo: str, entries: list[Any]) 
         o, team = owner.split("/", 1)
         if team not in seen:
             seen[team] = team_problems(client, o or org, repo, team)
-        out += [f"{p} (it reviews {e.path})" for p in seen[team]]
+        out += [f"{p} (it owns {e.path})" for p in seen[team]]
     return out
 
 
 def check_decider_teams(client: Rest, org: str, repo: str, delivery_roles: dict[str, str],
                         deciders: list[str]) -> list[str]:
-    """Every decider in the contract is bound to a team that can sign — not only those with
-    blocking REVIEWERS lines (an empty closure team would surface only at closure). policy-gate
+    """Every decider in the contract is bound to a team that can sign — not only the code owners
+    (an empty closure team would surface only at closure). policy-gate
     counts an approval only from a member of the decider's team, so the team needs members and
     write access."""
     out: list[str] = []

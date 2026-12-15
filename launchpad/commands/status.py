@@ -152,8 +152,10 @@ def _latest_tag(org: str, repo: str) -> str | None:
         r = httpx.get(
             f"https://api.github.com/repos/{org}/{repo}/tags",
             timeout=_API_TIMEOUT,
-            headers={"Accept": "application/vnd.github+json"},
-        )
+            headers={"Accept": "application/vnd.github+json",
+                     **({"Authorization": f"Bearer {tok}"} if (tok := os.environ.get("GITHUB_TOKEN")
+                                                              or os.environ.get("GH_TOKEN")) else {})},
+        )  # the token: foundation templates are often private (unauthenticated: 404 → "check unavailable")
         if r.status_code == 200:
             tags = r.json()
             if tags:
@@ -312,15 +314,6 @@ def _print_skills_drift(profile: Any, repo_path: Path, fix: str) -> tuple[bool, 
         return False, ""
 
     failed, warn = False, ""
-    legacy_nested = repo_path / ".agents" / "skills" / "prayog-skills"
-    if legacy_nested.is_dir() and not (repo_path / PRAYOG_SKILLS_SUBMODULE_REL).is_dir():
-        _section("Skills bundle  (prayog-skills)")
-        print(
-            "  [✗] local:     nested .agents/skills/prayog-skills/ "
-            f"(expected {PRAYOG_SKILLS_SUBMODULE_REL}/ at repo root — re-run apply-harness)"
-        )
-        failed = True
-
     for skill in profile.skills:
         f, w = _print_pin_freshness(section=f"Skills bundle  ({skill.repo})", repo_label=f"{skill.org}/{skill.repo}",
                                     declared_ref=skill.ref or "HEAD", submodule_rel=PRAYOG_SKILLS_SUBMODULE_REL,
@@ -412,7 +405,7 @@ def _print_delivery_contract_check(repo_path: Path, expected: str) -> bool:
         print(f"  [✗] {exc}")
         print(
             "      Bump skills[].ref to a GitHub release that ships "
-            "delivery-contract.yaml, or omit delivery_contract for a legacy pin"
+            "delivery-contract.yaml"
         )
         return True
     if actual == expected:
@@ -525,26 +518,26 @@ def run_status(
         )
 
 
-def _print_reviewer_teams_check(repo_path: Path, org: str, repo: str, policy: dict) -> bool:
-    """Blocking reviewer teams exist, have members and write access; CODEOWNERS has no errors on GitHub."""
-    from launchpad.v3.reviewers import ReviewersError, parse_reviewers
-    from launchpad.v3.team_check import check_reviewer_teams, codeowners_errors
+def _print_code_owner_teams_check(repo_path: Path, org: str, repo: str, policy: dict) -> bool:
+    """Code-owner teams exist, have members and write access; CODEOWNERS has no errors on GitHub."""
+    from launchpad.v3.codeowners import CodeOwnersError, parse_codeowners
+    from launchpad.v3.team_check import check_code_owner_teams, codeowners_errors
 
-    _section("Reviewer teams")
+    _section("Code-owner teams")
     if not (os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")):
         print("  [!] not checked  (GITHUB_TOKEN not set)")
         return True
     try:
-        entries = parse_reviewers((repo_path / "REVIEWERS").read_text(encoding="utf-8"))
-    except ReviewersError as exc:
-        print(f"  [✗] REVIEWERS  ({exc})")
+        entries = parse_codeowners((repo_path / ".github" / "CODEOWNERS").read_text(encoding="utf-8"))
+    except CodeOwnersError as exc:
+        print(f"  [✗] CODEOWNERS  ({exc})")
         return True
     from launchpad.github_client import GitHubClient
     with GitHubClient(dry_run=False) as client:
-        problems = check_reviewer_teams(client, org, repo, entries)
+        problems = check_code_owner_teams(client, org, repo, entries)
         problems += codeowners_errors(client, org, repo, str(policy.get("integration_branch") or "develop"))
     if not problems:
-        print("  [✔] every blocking team exists, has members and can write; CODEOWNERS has no errors")
+        print("  [✔] every code-owner team exists, has members and can write; CODEOWNERS has no errors")
         return False
     for p in problems:
         print(f"  [✗] {p}")
@@ -596,24 +589,6 @@ def _print_work_branch_note(repo_path: Path, gov: Any) -> None:
     _section("Work branch")
     print(f"  [→] on {branch}, not {integration}{pending}. After the pull request merges: "
           f"git switch {integration} && git pull --ff-only && git branch -d {branch}")
-
-
-def _item_trees(repo_path: Path, lock: dict, gov: Any) -> tuple[dict[str, str], dict[str, list[str]]]:
-    """(the programme's branch names, branch → file paths at its remote tip) for the integration branch and
-    every feature branch on the remote: what item_steps reads to tell which gates each item has passed."""
-    from launchpad.v3.policies import branch_names
-    names = branch_names(lock, gov.policy if gov else {})
-    try:
-        subprocess.run(["git", "-C", str(repo_path), "fetch", "--quiet", "--prune", "origin"], capture_output=True,
-                       timeout=60)
-    except subprocess.TimeoutExpired:
-        pass  # offline: read the remote-tracking refs as they are
-    feature = re.compile(re.escape(names.get("feature", "")).replace(re.escape("{id}"), ".+"))
-    refs = _git_out(repo_path, "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin/").splitlines()
-    branches = [names.get("integration", "")] + [r.removeprefix("origin/") for r in refs
-                                                 if feature.fullmatch(r.removeprefix("origin/"))]
-    trees = {b: _git_out(repo_path, "ls-tree", "-r", "--name-only", f"origin/{b}").splitlines() for b in branches if b}
-    return names, trees
 
 
 def _git_out(cwd: Path, *args: str) -> str:
@@ -774,7 +749,7 @@ def _landed_lock(repo_path: Path, ref: str, h: Any, local: dict) -> tuple[dict |
 
 
 def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any, flag: str) -> str:
-    """The generated policy checks (#125-#130, #140): what each pull request needs, whether the generated
+    """The generated policy checks: what each pull request needs, whether the generated
     files and policy.json's decider lists match the contract, governance and the teams, and on GitHub the
     rulesets' checks / pins / bypass actors, the Actions event policies and bypassed pushes. Returns the
     command that fixes the first problem ("" when none)."""
@@ -782,11 +757,11 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
     from launchpad.v3.contract import load_lock
     from launchpad.v3.policies import (actions_event_policies, audit_finding_rows, branch_names, decider_drift, default_branch_problems,
                                        drift, event_policy_problems, generated_files, list_event_policies,
-                                       has_task_prs, held_rows, independence_warning, integration_ref, open_audit_findings,
-                                       open_pr_policy_rows, read_file,
-                                       policy_config, pr_needs, stale_feature_rows, team_members,
+                                       has_task_prs, independence_warning, integration_ref, open_audit_findings,
+                                       read_file,
+                                       policy_config, pr_needs, team_members,
                                        unlisted_bots)
-    from launchpad.v3.reviewers import ReviewersError, render_reviewers
+    from launchpad.v3.codeowners import CodeOwnersError, render_codeowners
     from launchpad.v3.ruleset import (RULESET_NAME, BypassError, github_rulesets, resolve_bypass, resolve_check_apps,
                                       ruleset_drift)
 
@@ -816,13 +791,13 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
         written, paths = None, []
     else:
         try:
-            reviewers_text = render_reviewers(landed, role, org=org, delivery_roles=roles,
-                                              known_teams=set(gov.team_names), extra=gov.reviewers_extra(repo))
-        except ReviewersError as exc:
+            codeowners_text = render_codeowners(landed, role, org=org, delivery_roles=roles,
+                                              known_teams=set(gov.team_names), extra=gov.code_owners_extra(repo))
+        except CodeOwnersError as exc:
             print(f"  [✗] policy.json not checked: {exc}")
             return harness
         config = policy_config(landed, gov, repo, repo_role=role, delivery_roles=roles,
-                               reviewers_text=reviewers_text, members=team_members(gov, client))
+                               codeowners_text=codeowners_text, members=team_members(gov, client))
         lonely = independence_warning(config, flag, has_task_prs(landed, role))
         if lonely:
             print(f"  [!] {lonely}")
@@ -893,13 +868,8 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
         except GitHubError as exc:
             print(f"  [?] Actions event policies not checked ({exc.status})")
         try:
-            for row in open_pr_policy_rows(client, org, repo, list(lock["generated_workflows"]["policy"]["posts"])):
-                print(f"  [→] {row}")
-            for row in held_rows(client, org, repo, config["hold_label"]):
-                print(f"  [‖] {row}")
-            names = branch_names(lock, gov.policy)
-            for row in stale_feature_rows(client, org, repo, names["integration"], names["feature"], paths):
-                print(f"  [!] {row}")
+            # launchpad is the factory: item progress — open pull requests, held items, feature
+            # branches — is delivery; the skills' NEXT box and the board show it, never status
             gov_file = f"governance-{org}.yaml"
             for login, acts in unlisted_bots(client, org, repo, list(gov.agent_logins),
                                              lock["policy_json"]["shape"]["verified_label"]).items():
@@ -907,7 +877,7 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
                       f"{gov_file}, so the policy checks count it as a person — list it under agents: (login, "
                       f"type, model) in {gov_file} and run {harness}, or remove its access to {repo}")
         except GitHubError as exc:
-            print(f"  [?] open pull requests not checked ({exc.status})")
+            print(f"  [?] bots not checked ({exc.status})")
         client.close()
     else:
         print("  [?] rulesets, bypass and Actions event policies not checked on GitHub (GITHUB_TOKEN not set)")
@@ -1057,7 +1027,7 @@ def _run_status(
     print(f"  [{_mark(board_ok if not board_neutral else None, neutral=board_neutral)}] Programme board          ({board_detail})")
 
     # Clone path comes from clients.yaml (resolve_programme_workspace), never
-    # from a committed programme.yaml workspace field (#66).
+    # from a committed programme.yaml workspace field.
     repo_path = Path(ws).expanduser().resolve() / target
     clone_ok = (repo_path / ".git").is_dir()
     clone_detail = str(repo_path) if clone_ok else (
@@ -1195,12 +1165,8 @@ def _run_status(
     # ── PM view: constitution pins + foundation freshness ────────────────────
     gate_drift = False
     if profile and clone_ok and h:
-        if not h.delivery_contract:
-            _section("Delivery contract")
-            print("  [–] not declared  (legacy Prayog pin; gate checks skipped)")
-        else:
-            if _print_delivery_contract_check(repo_path, h.delivery_contract):
-                drift_detected = True
+        if _print_delivery_contract_check(repo_path, h.delivery_contract):
+            drift_detected = True
             if _print_delivery_gates_check(
                 repo_path,
                 profile_name,
@@ -1211,11 +1177,11 @@ def _run_status(
             ):
                 drift_detected = True
                 gate_drift = True
-    reviewer_drift = False
-    if clone_ok and (repo_path / "REVIEWERS").is_file():
-        if _print_reviewer_teams_check(repo_path, org, target, (gov.policy if gov else {}) or {}):
+    code_owner_drift = False
+    if clone_ok and (repo_path / ".github" / "CODEOWNERS").is_file():
+        if _print_code_owner_teams_check(repo_path, org, target, (gov.policy if gov else {}) or {}):
             drift_detected = True
-            reviewer_drift = True
+            code_owner_drift = True
     gov_fix = ""
     policy_fix = ""
     if clone_ok and h and h.delivery_contract and gov:
@@ -1271,19 +1237,16 @@ def _run_status(
         next_cmd = board_fix
     elif gate_drift:
         next_cmd = f"launchpad {client_prefix}apply-gates {flag} --apply"
-    elif reviewer_drift:
+    elif code_owner_drift:
         next_cmd = f"launchpad {client_prefix}init-client --meta --apply  (teams and members), then apply-harness {flag} --apply"
     elif drift_detected:
         next_cmd = f"launchpad {client_prefix}apply-harness {flag} --apply"
     elif pin_warn:  # a warning, not a failure: exit 0
         next_cmd = f"{pin_warn}   (the pinned branch moved on; then land the pin through a pull request)"
     else:
-        from launchpad.v3.contract import load_lock
-        from launchpad.v3.policies import delivery_next, item_steps
-        role = gov.repos[target].role if gov and target in gov.repos else ("meta" if meta else "service")
-        lock = load_lock()
-        items = item_steps(lock, role, *_item_trees(repo_path, lock, gov)) if clone_ok else []
-        next_cmd = ("all checks pass; next delivery step: " + ("; ".join(items) if items else delivery_next(lock, role)))
+        # setup is complete; where an item stands is the skills' business (the NEXT box, the board) — #189
+        next_cmd = ("setup is complete — delivery starts with /triage-item in "
+                    + ("this meta repo" if meta else "the meta repo (or this repo for a bug or chore)"))
 
     print_next_box([next_cmd.strip()])
 

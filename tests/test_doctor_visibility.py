@@ -1,4 +1,4 @@
-"""doctor checks repo visibility against the org's plan, like init-client does (launchpad#172 LP-9)."""
+"""doctor checks repo visibility against the org's plan, like init-client does."""
 
 from __future__ import annotations
 

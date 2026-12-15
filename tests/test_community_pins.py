@@ -1,4 +1,4 @@
-"""Community skill pins are checked against prayog-skills' registry before anything changes (#144)."""
+"""Community skill pins are checked against prayog-skills' registry before anything changes."""
 
 from __future__ import annotations
 

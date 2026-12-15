@@ -1,4 +1,4 @@
-"""Pin generator, CODEOWNERS families, legacy shim, and pressure fixtures."""
+"""Pin generator, CODEOWNERS families and pressure fixtures."""
 
 from __future__ import annotations
 
@@ -49,7 +49,7 @@ def test_seed_generates_the_pin(tmp_path: Path) -> None:
         profile,
         "python-backend",
         ["ground-spec"],
-        "sdd-delivery/v2",
+        "sdd-delivery/v3",
         apply=True,
         agent_skills_ref="v0.5.1",
     )
@@ -67,7 +67,7 @@ def test_constitution_rewrite_is_generalized(tmp_path: Path) -> None:
                 "org": "acme-org",
                 "ref": "v0.1.0",
             },
-            "skills": [{"repo": "prayog-skills", "ref": "d3bd94e"}],
+            "skills": [{"repo": "prayog-skills", "ref": "contract-v3"}],
         },
     )
     _seed_harness_pin(
@@ -75,9 +75,9 @@ def test_constitution_rewrite_is_generalized(tmp_path: Path) -> None:
         profile,
         "edge-agent",
         ["ground-spec"],
-        "sdd-delivery/v2",
+        "sdd-delivery/v3",
         apply=True,
-        agent_skills_ref="d3bd94e",
+        agent_skills_ref="contract-v3",
     )
     pin = (tmp_path / ".harness-pin.yaml").read_text(encoding="utf-8")
     assert "repo: acme-org/edge-agent-rules" in pin
@@ -98,7 +98,7 @@ def test_pin_identity_nextjs() -> None:
         profile,
         "nextjs-frontend",
         skill_names=["spec-draft"],
-        delivery_contract="sdd-delivery/v2",
+        delivery_contract="sdd-delivery/v3",
         agent_skills_ref="v0.5.1",
     )
     assert "profile: nextjs-frontend" in text

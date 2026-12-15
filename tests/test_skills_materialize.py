@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -18,7 +19,6 @@ from launchpad.harness.skills_materialize import (
     runtime_skill_present,
 )
 from launchpad.harness.skills_resolve import (
-    FORGE_SKILLS_KEY,
     HarnessResolveError,
     find_skill_source_dir,
     resolve_delivery_contract,
@@ -30,18 +30,14 @@ from launchpad.schema.harness import HarnessProfile
 FIXTURES = Path(__file__).parent / "fixtures" / "prayog-skills"
 RUNTIMES = [".agents/skills", ".claude/skills"]
 
-_FORGE_SKILLS = [
-    "commit-workspace",
-    "open-draft-pr",
-    "create-board-tickets",
-]
+_FORGE_SKILLS = ["commit-workspace", "open-pr", "sync-board"]
 
 
 def _meta_profile() -> HarnessProfile:
     return HarnessProfile(
         "meta-pm",
         {
-            "skills": [{"repo": "prayog-skills", "ref": "d3bd94e"}],
+            "skills": [{"repo": "prayog-skills", "ref": "contract-v3"}],
             "skill_runtimes": RUNTIMES,
         },
     )
@@ -51,7 +47,7 @@ def _meta_profile_with_community() -> HarnessProfile:
     return HarnessProfile(
         "meta-pm",
         {
-            "skills": [{"repo": "prayog-skills", "ref": "d3bd94e"}],
+            "skills": [{"repo": "prayog-skills", "ref": "contract-v3"}],
             "community_skills": [
                 {"source": "github/awesome-copilot", "ref": "v1.0.0", "skill": "legacy-skill"}
             ],
@@ -64,7 +60,7 @@ def _python_profile() -> HarnessProfile:
     return HarnessProfile(
         "python-backend",
         {
-            "skills": [{"repo": "prayog-skills", "ref": "d3bd94e"}],
+            "skills": [{"repo": "prayog-skills", "ref": "contract-v3"}],
             "skill_runtimes": RUNTIMES,
         },
     )
@@ -74,7 +70,7 @@ def _terraform_profile() -> HarnessProfile:
     return HarnessProfile(
         "terraform-iac",
         {
-            "skills": [{"repo": "prayog-skills", "ref": "d3bd94e"}],
+            "skills": [{"repo": "prayog-skills", "ref": "contract-v3"}],
             "skill_runtimes": RUNTIMES,
         },
     )
@@ -84,7 +80,7 @@ def _nextjs_profile() -> HarnessProfile:
     return HarnessProfile(
         "nextjs-frontend",
         {
-            "skills": [{"repo": "prayog-skills", "ref": "d3bd94e"}],
+            "skills": [{"repo": "prayog-skills", "ref": "contract-v3"}],
             "skill_runtimes": RUNTIMES,
         },
     )
@@ -94,7 +90,7 @@ def _flink_profile() -> HarnessProfile:
     return HarnessProfile(
         "flink",
         {
-            "skills": [{"repo": "prayog-skills", "ref": "d3bd94e"}],
+            "skills": [{"repo": "prayog-skills", "ref": "contract-v3"}],
             "skill_runtimes": RUNTIMES,
         },
     )
@@ -104,120 +100,54 @@ def _edge_agent_profile() -> HarnessProfile:
     return HarnessProfile(
         "edge-agent",
         {
-            "skills": [{"repo": "prayog-skills", "ref": "d3bd94e"}],
+            "skills": [{"repo": "prayog-skills", "ref": "contract-v3"}],
             "skill_runtimes": RUNTIMES,
         },
     )
 
 
-_APP_DEV_SKILLS = [
-    "spec-draft",
-    "initiative-feasibility",
-    "spec-technical-review",
-    "spec-implementation-plan",
-    "pre-implement",
-    "loop-spec",
-    "learning-extract",
-    "ground-spec",
-    "purge-initiative-artifacts-app",
-]
+
+
+def listed(profile: str) -> list[str]:
+    """The skills a fixture profile lists, in order."""
+    text = (FIXTURES / "profiles" / f"{profile}.yaml").read_text(encoding="utf-8")
+    block = re.search(r"^skills:[^\n]*\n((?:[ \t]*-[ \t]*\S+[ \t]*\n?)+)", text, re.M).group(1)
+    return re.findall(r"-\s*(\S+)", block)
 
 
 class TestResolveSkillNames:
-    def test_meta_pm_from_profile_yaml(self):
-        names = resolve_skill_names(FIXTURES, _meta_profile(), "meta-pm")
-        assert names == [
-            "prd-think",
-            "prd-quality",
-            "validate-requirements",
-            "review-findings",
-            "update-documents",
-            "prd-impact-map",
-            "purge-initiative-artifacts-meta",
-            *_FORGE_SKILLS,
-        ]
+    @pytest.mark.parametrize("profile,harness", [
+        ("meta-pm", _meta_profile), ("python-backend", _python_profile), ("terraform-iac", _terraform_profile),
+        ("nextjs-frontend", _nextjs_profile), ("flink", _flink_profile), ("edge-agent", _edge_agent_profile)])
+    def test_a_profile_mounts_its_skills_list(self, profile, harness):
+        names = resolve_skill_names(FIXTURES, harness(), profile)
+        assert names == listed(profile) and set(_FORGE_SKILLS) <= set(names)
 
-    def test_python_backend_from_profile_yaml(self):
-        names = resolve_skill_names(FIXTURES, _python_profile(), "python-backend")
-        assert names == [
-            *_APP_DEV_SKILLS,
-            *_FORGE_SKILLS,
-        ]
+    def test_a_listed_skill_the_pin_does_not_carry_is_refused(self, tmp_path: Path):
+        (tmp_path / "profiles").mkdir()
+        (tmp_path / "profiles" / "meta-pm.yaml").write_text("profile: meta-pm\nskills:\n  - write-prd\n",
+                                                            encoding="utf-8")
+        with pytest.raises(HarnessResolveError, match="does not carry"):
+            resolve_skill_names(tmp_path, _meta_profile(), "meta-pm")
 
-    def test_v3_pin_omits_frozen_v2_lane_skills(self, tmp_path: Path):
-        (tmp_path / "delivery-contract.yaml").write_text(
-            "id: sdd-delivery\nversion: 3\nworkflow: workflow.yaml\n",
-            encoding="utf-8",
-        )
-        (tmp_path / "workflow.yaml").write_text("id: initiative\n", encoding="utf-8")
-        profile = tmp_path / "profiles" / "meta-pm.yaml"
-        profile.parent.mkdir(parents=True)
-        profile.write_text(
-            "profile: meta-pm\n"
-            "requirements_skills:\n"
-            "  - write-outline\n"
-            "  - write-prd\n"
-            "  - prd-think\n"
-            "forge_skills:\n"
-            "  - open-draft-pr\n",
-            encoding="utf-8",
-        )
-        for name in ("write-outline", "write-prd"):
-            skill = tmp_path / "skills" / name
-            skill.mkdir(parents=True)
-            (skill / "SKILL.md").write_text(f"# {name}\n", encoding="utf-8")
-        forge = tmp_path / "skills" / "forge" / "open-draft-pr"
-        forge.mkdir(parents=True)
-        (forge / "SKILL.md").write_text("# open-draft-pr\n", encoding="utf-8")
-        v2 = tmp_path / "skills" / "requirements" / "prd-think"
-        v2.mkdir(parents=True)
-        (v2 / "SKILL.md").write_text("# prd-think\n", encoding="utf-8")
-        names = resolve_skill_names(tmp_path, _meta_profile(), "meta-pm")
-        assert names == ["write-outline", "write-prd", "open-draft-pr"]
-        assert "prd-think" not in names
+    def test_a_profile_without_a_skills_list_is_refused(self, tmp_path: Path):
+        (tmp_path / "profiles").mkdir()
+        (tmp_path / "profiles" / "meta-pm.yaml").write_text("profile: meta-pm\n", encoding="utf-8")
+        with pytest.raises(HarnessResolveError, match="no skills: list"):
+            resolve_skill_names(tmp_path, _meta_profile(), "meta-pm")
 
     def test_delivery_contract_from_pinned_fixture(self):
-        assert resolve_delivery_contract(FIXTURES) == "sdd-delivery/v2"
+        assert resolve_delivery_contract(FIXTURES) == "sdd-delivery/v3"
 
     def test_delivery_contract_requires_workflow(self, tmp_path: Path):
         (tmp_path / "delivery-contract.yaml").write_text(
-            "id: sdd-delivery\nversion: 2\nworkflow: workflow.yaml\n",
-            encoding="utf-8",
-        )
+            "id: sdd-delivery\nversion: 3\nworkflow: workflow.yaml\n", encoding="utf-8")
         with pytest.raises(HarnessResolveError, match="workflow.yaml"):
             resolve_delivery_contract(tmp_path)
 
     def test_delivery_contract_mismatch_fails_before_materialization(self):
         with pytest.raises(HarnessResolveError, match="mismatch"):
             _verify_delivery_contract(FIXTURES, "sdd-delivery/v1")
-
-    def test_terraform_iac_from_profile_yaml(self):
-        names = resolve_skill_names(FIXTURES, _terraform_profile(), "terraform-iac")
-        assert names == [
-            *_APP_DEV_SKILLS,
-            *_FORGE_SKILLS,
-        ]
-
-    def test_nextjs_frontend_from_profile_yaml(self):
-        names = resolve_skill_names(FIXTURES, _nextjs_profile(), "nextjs-frontend")
-        assert names == [
-            *_APP_DEV_SKILLS,
-            *_FORGE_SKILLS,
-        ]
-
-    def test_flink_from_profile_yaml(self):
-        names = resolve_skill_names(FIXTURES, _flink_profile(), "flink")
-        assert names == [
-            *_APP_DEV_SKILLS,
-            *_FORGE_SKILLS,
-        ]
-
-    def test_edge_agent_from_profile_yaml(self):
-        names = resolve_skill_names(FIXTURES, _edge_agent_profile(), "edge-agent")
-        assert names == [
-            *_APP_DEV_SKILLS,
-            *_FORGE_SKILLS,
-        ]
 
     def test_missing_profile_hints_identity_equality(self, tmp_path: Path):
         with pytest.raises(HarnessResolveError, match="no aliases"):
@@ -227,51 +157,16 @@ class TestResolveSkillNames:
         with pytest.raises(HarnessResolveError, match="profiles/meta-pm.yaml"):
             resolve_skill_names(tmp_path, _meta_profile(), "meta-pm")
 
-    def test_missing_forge_skills_raises(self, tmp_path: Path):
-        profiles = tmp_path / "profiles"
-        profiles.mkdir()
-        (profiles / "meta-pm.yaml").write_text(
-            "profile: meta-pm\n\nrequirements_skills:\n  - validate-requirements\n",
-            encoding="utf-8",
-        )
-        with pytest.raises(HarnessResolveError, match=FORGE_SKILLS_KEY):
-            resolve_skill_names(tmp_path, _meta_profile(), "meta-pm")
-
-    def test_empty_forge_skills_raises(self, tmp_path: Path):
-        profiles = tmp_path / "profiles"
-        profiles.mkdir()
-        (profiles / "meta-pm.yaml").write_text(
-            "profile: meta-pm\n\nrequirements_skills:\n  - validate-requirements\n\n"
-            "forge_skills:\n",
-            encoding="utf-8",
-        )
-        with pytest.raises(HarnessResolveError, match=FORGE_SKILLS_KEY):
-            resolve_skill_names(tmp_path, _meta_profile(), "meta-pm")
-
 
 class TestFindSkillSourceDir:
-    def test_finds_requirements_skill(self):
-        src = find_skill_source_dir(FIXTURES, "validate-requirements", lane_key="requirements_skills")
-        assert src == FIXTURES / "skills" / "requirements" / "validate-requirements"
+    def test_finds_a_skill_package(self):
+        assert find_skill_source_dir(FIXTURES, "write-prd") == FIXTURES / "skills" / "write-prd"
 
-    def test_finds_development_skill(self):
-        src = find_skill_source_dir(FIXTURES, "pre-implement", lane_key="development_skills")
-        assert src == FIXTURES / "skills" / "development" / "pre-implement"
+    def test_finds_a_forge_skill(self):
+        assert find_skill_source_dir(FIXTURES, "commit-workspace") == FIXTURES / "skills" / "forge" / "commit-workspace"
 
-    def test_finds_forge_skill_with_development_lane(self):
-        src = find_skill_source_dir(FIXTURES, "open-draft-pr", lane_key="development_skills")
-        assert src == FIXTURES / "skills" / "forge" / "open-draft-pr"
-
-    def test_finds_forge_skill_with_requirements_lane(self):
-        src = find_skill_source_dir(FIXTURES, "commit-workspace", lane_key="requirements_skills")
-        assert src == FIXTURES / "skills" / "forge" / "commit-workspace"
-
-    def test_finds_v3_flat_skill_tree(self, tmp_path: Path):
-        skill = tmp_path / "skills" / "write-outline"
-        skill.mkdir(parents=True)
-        (skill / "SKILL.md").write_text("# write-outline\n", encoding="utf-8")
-        src = find_skill_source_dir(tmp_path, "write-outline", lane_key="requirements_skills")
-        assert src == skill
+    def test_none_when_the_pin_does_not_carry_it(self):
+        assert find_skill_source_dir(FIXTURES, "no-such-skill") is None
 
 
 class TestMaterializeSkillTree:
@@ -303,7 +198,6 @@ class TestMaterializeSkillTree:
             prayog_submodule_rel=PRAYOG_SKILLS_SUBMODULE_REL,
             skill_names=names,
             runtime_roots=profile.skill_runtimes,
-            lane_key="requirements_skills",
             community_submodule_dirs=[],
             apply=True,
         )
@@ -328,7 +222,6 @@ class TestMaterializeSkillTree:
             prayog_submodule_rel=PRAYOG_SKILLS_SUBMODULE_REL,
             skill_names=names,
             runtime_roots=profile.skill_runtimes,
-            lane_key="development_skills",
             community_submodule_dirs=[],
             apply=True,
         )
@@ -346,7 +239,6 @@ class TestMaterializeSkillTree:
             prayog_submodule_rel=PRAYOG_SKILLS_SUBMODULE_REL,
             skill_names=names + [missing_name],
             runtime_roots=profile.skill_runtimes,
-            lane_key="requirements_skills",
             community_submodule_dirs=[],
             apply=True,
         )
@@ -367,7 +259,6 @@ class TestMaterializeSkillTree:
             prayog_submodule_rel=PRAYOG_SKILLS_SUBMODULE_REL,
             skill_names=names,
             runtime_roots=profile.skill_runtimes,
-            lane_key="requirements_skills",
             community_submodule_dirs=[],
             apply=True,
         )
@@ -390,7 +281,6 @@ class TestMaterializeSkillTree:
             prayog_submodule_rel=PRAYOG_SKILLS_SUBMODULE_REL,
             skill_names=names,
             runtime_roots=profile.skill_runtimes,
-            lane_key="requirements_skills",
             community_submodule_dirs=[],
             apply=True,
         )

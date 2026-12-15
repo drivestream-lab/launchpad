@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""rc.2 slice 1: v3human recorded config (no Mandate); rc.8 governance read from the contract."""
+"""v3human: a recorded programme config; governance read from the contract."""
 
 from __future__ import annotations
 
@@ -88,8 +88,6 @@ def main() -> int:
             fail(f"{body['name']}: native approvals must be 0 (policy-review / policy-gate decide)", errors)
         if body.get("bypass_actors"):
             fail("bypass must be empty", errors)
-        if "mandate/gate-decision" in str(body):
-            fail(f"{body['name']} must not require mandate/gate-decision", errors)
     feature = bodies.get("sdd-governed-feature") or {}
     checks = [c["context"] for r in feature.get("rules") or [] if r["type"] == "required_status_checks"
               for c in r["parameters"]["required_status_checks"]]
@@ -101,7 +99,7 @@ def main() -> int:
         for item in errors:
             print(f"  {item}")
         return 1
-    print("PASS  v3human is public, platform-engineer, task gate reviewed, people verify, no Mandate check")
+    print("PASS  v3human is public, platform-engineer, task gate reviewed, people verify")
     return 0
 
 

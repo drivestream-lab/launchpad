@@ -329,7 +329,7 @@ def test_status_default_format_stays_human_tty(
 def test_status_client_uses_clients_yaml_workspace(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """#66: clone check follows clients.yaml, not another machine's layout."""
+    """clone check follows clients.yaml, not another machine's layout."""
     laptop_ws = tmp_path / "this-laptop"
     stale_ws = tmp_path / "other-machine"
     meta = laptop_ws / "example-meta"

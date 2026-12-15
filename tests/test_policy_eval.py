@@ -1,4 +1,4 @@
-"""The generated policy checks' evaluator, offline (#125-#130, #140): every verdict from facts."""
+"""The generated policy checks' evaluator, offline: every verdict from facts."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import pytest
 
 from launchpad.v3 import policy_eval as pe
 from launchpad.v3.policy_eval import Facts
-from test_v3_policies import LOCK as LOCK_FOR_FILES, _config, _gov
+from test_policies import LOCK as LOCK_FOR_FILES, _config, _gov
 
 HEAD = "a" * 40
 OLD = "b" * 40
@@ -335,7 +335,7 @@ def test_a_spec_repair_pr_needs_the_spec_attestation_not_a_plain_approval() -> N
     v = verdicts(cfg, facts(WORK, "develop", notes=[note], contents=contents, **repair))["policy-gate"]
     assert v.ok and v.why.startswith("spec: signed by ana (human, attestation)")
     untitled = verdicts(cfg, facts(WORK, "develop", reviews=[approve("ops")], ancestors={HEAD}))["policy-gate"]
-    assert not untitled.ok and "cannot tell which gate (spec or closure)" in untitled.why
+    assert not untitled.ok and "cannot tell which gate (spec or closure)" in untitled.why  # the contract gate has its own branch
     assert "repair: <gate> INIT-SHOP-012" in untitled.needs[0]
 
 
@@ -626,7 +626,7 @@ def test_the_audit_accepts_the_bootstrap_merge_a_decider_approved(tmp_path, monk
     assert "/sign-gate harness HARNESS-SHOP-001 --repair" in issue["body"] and "{gate}" not in issue["body"]
 
 
-# ── signing gates need an attestation whose digests match the head (launchpad#154 L4) ──
+# ── signing gates need an attestation whose digests match the head ──
 
 META_WORK = "initiative/INIT-SHOP-012"
 PRD_FILES = [{"filename": PRD, "status": "added"}]
@@ -786,7 +786,7 @@ def test_a_missing_approval_names_who_approves_on_which_head() -> None:
     assert v.why.startswith(f"harness: needs an approval by a member of shop-ops on {HEAD[:7]}")
 
 
-# ── an audit finding nobody may repair (launchpad#154 L1) ──────────────────────
+# ── an audit finding nobody may repair ──────────────────────
 
 
 def test_the_audit_next_names_a_second_human_when_every_decider_is_an_author() -> None:
@@ -813,7 +813,7 @@ def test_facts_head_ancestry_comes_from_the_compare_api() -> None:
     assert gh.is_ancestor(HEAD, HEAD) and gh.is_ancestor(OLD, HEAD) and not gh.is_ancestor("c" * 40, HEAD)
 
 
-# ── the integrate branch (launchpad#160): {kind}/{id}-integrate carries the integrate gate ──────────────
+# ── the integrate branch: {kind}/{id}-integrate carries the integrate gate ──────────────
 
 
 CONTAINS = [
@@ -845,9 +845,9 @@ def test_the_branch_kinds_order_and_containment_come_from_the_lock() -> None:
     lock["branches"]["integrate"] = "land/{kind}/{id}"
     lock["gates"]["integrate"]["contains"]["refuses"] = "{head} lacks {sha} — merge feature/{id}"
     gov = _gov(AGENTS)
-    from test_v3_policies import ROLES, MEMBERS
+    from test_policies import ROLES, MEMBERS
     from launchpad.v3.policies import policy_config
-    cfg = policy_config(lock, gov, "shop-api", repo_role="service", delivery_roles=ROLES, reviewers_text="",
+    cfg = policy_config(lock, gov, "shop-api", repo_role="service", delivery_roles=ROLES, codeowners_text="",
                         members=lambda t: MEMBERS.get(t, []))
     assert cfg["branches"]["integrate"] == "land/{kind}/{id}" and cfg["branches"]["match_order"][-1] == "work"
     head = "land/initiative/INIT-SHOP-012"
@@ -857,7 +857,7 @@ def test_the_branch_kinds_order_and_containment_come_from_the_lock() -> None:
     assert not ok and why == f"{head} lacks {OLD[:7]} — merge {FEATURE}"
     assert pe.route(cfg, facts(head, "develop"), "integration", pe.classify(head, cfg))[0] == ["integrate"]
     del lock["gates"]["integrate"]["contains"]
-    cfg = policy_config(lock, gov, "shop-api", repo_role="service", delivery_roles=ROLES, reviewers_text="",
+    cfg = policy_config(lock, gov, "shop-api", repo_role="service", delivery_roles=ROLES, codeowners_text="",
                         members=lambda t: MEMBERS.get(t, []))
     assert pe.merge_source_verdict(head, "develop", cfg, {FEATURE: (OLD, False)})[0]
 
@@ -935,7 +935,7 @@ def test_a_shortcut_task_pr_carries_the_integrate_gate_of_its_kind() -> None:
 
 
 def test_the_integrate_refusal_lists_every_unmet_need_at_once() -> None:
-    """The .github/ guard and the attestation in one refusal (launchpad#160 LB4), each naming who acts."""
+    """The .github/ guard and the attestation in one refusal, each naming who acts."""
     files = [{"filename": ".github/workflows/ci.yml", "status": "modified"},
              {"filename": "src/app.py", "status": "modified"}]
     v = verdicts(cfg_for(), facts(INTEGRATE, "develop", files=files))["policy-gate"]
@@ -951,7 +951,7 @@ def test_the_integrate_refusal_lists_every_unmet_need_at_once() -> None:
     assert not review.ok and review.why.startswith("open: needs a shop-rel approval")
 
 
-# ── independence: openers and commit authors / committers, never Co-Authored-By (launchpad#160) ─────────
+# ── independence: openers and commit authors / committers, never Co-Authored-By ─────────
 
 
 def test_independence_counts_openers_authors_and_committers_never_co_authors() -> None:
@@ -967,12 +967,13 @@ def test_independence_counts_openers_authors_and_committers_never_co_authors() -
     f.commits.pop()
     signed_by_coauthor = facts(INTEGRATE, "develop", opener=BOT, commits=commits[:1], reviews=[approve("rel")],
                                notes=[signed("integrate", "rel", CLOSEOUT)], contents=at_head(CLOSEOUT))
-    assert verdicts(cfg_for(), signed_by_coauthor)["policy-gate"].ok
+    agents_integrate = cfg_for({"autonomy": {"authorize": {"integrate": "agent"}}})  # the agent drives integrate
+    assert verdicts(agents_integrate, signed_by_coauthor)["policy-gate"].ok
 
 
 def test_a_conflict_resolution_in_a_merge_commit_makes_its_author_an_author() -> None:
     """A person who merges by hand (and resolves a conflict) wrote code: their verify and approval are refused,
-    and the description names who may still act, never an author (launchpad#170 LK-N1)."""
+    and the description names who may still act, never an author."""
     cfg = cfg_for()
     commits = [{"author": BOT, "committer": BOT, "parents": ["x"]},
                {"author": "quinn", "committer": "quinn", "parents": ["x", "y"]}]  # quinn resolved a conflict
@@ -999,7 +1000,7 @@ def test_the_merge_exemption_is_read_from_the_contract_not_a_constant() -> None:
 
 def test_policy_gate_never_names_an_author_as_able_to_sign() -> None:
     """LK-N3: the agent may attest integrate (autonomy), but it opened the pull request, so it is not named."""
-    cfg = cfg_for({"autonomy": {"sign": {"integrate": {"*": "agent"}}}})
+    cfg = cfg_for({"autonomy": {"sign": {"integrate": {"*": "agent"}}, "authorize": {"integrate": "agent"}}})
     v = verdicts(cfg, facts(INTEGRATE, "develop", opener=BOT, commits=[{"author": BOT, "parents": ["x"]}]))
     why = v["policy-gate"].why
     assert not v["policy-gate"].ok and BOT not in why and "(who may act: rel)" in why
@@ -1023,7 +1024,7 @@ def test_policy_gate_refuses_when_the_feature_branch_moved_after_the_pull_reques
     assert not v.ok and f"to contain the tip of {FEATURE} ({OLD[:7]}): merge {FEATURE} into {INTEGRATE}" in v.why
 
 
-# ── item id formats (#162): the branch-name check reads policy.json item_ids ──
+# ── item id formats: the branch-name check reads policy.json item_ids ──
 
 
 @pytest.mark.parametrize("head, base, ok", [
@@ -1079,7 +1080,7 @@ def test_without_formats_in_policy_json_only_the_outer_rule_applies() -> None:
     assert pe.branch_name_verdict("initiative/anything-goes", "develop", cfg)[0]
 
 
-# ── launchpad#164: version skew, failure statuses, branch-check descriptions ─
+# ── version skew, failure statuses, branch-check descriptions ─
 
 
 def _write(tmp_path, cfg) -> str:
@@ -1182,7 +1183,7 @@ def test_a_branch_check_pass_names_the_pr_too(capsys) -> None:
     assert f"::notice title=policy-merge-source::#25 {INTEGRATE} → develop" in capsys.readouterr().out
 
 
-# ── a shortcut task PR carries the task gate too (launchpad#167 LK1) ───────────
+# ── a shortcut task PR carries the task gate too ───────────
 
 SHORTCUT = "incident-fix/INC-API-13-TSK-W1-01"
 SHORTCUT_CLOSEOUT = "docs/spec/INC-API-13/closeout/W1.md"
@@ -1222,7 +1223,7 @@ def test_a_task_branch_of_a_feature_kind_into_develop_still_has_no_gate() -> Non
     assert not v["policy-gate"].ok and "n/a" in v["policy-review"].why
 
 
-# ── hold, enforced by the forge (launchpad#167) ───────────────────────────────
+# ── hold, enforced by the forge ───────────────────────────────
 
 
 def _held_pr() -> dict:
@@ -1325,7 +1326,7 @@ def pe_files() -> dict[str, str]:
     return generated_files(LOCK_FOR_FILES, gov, cfg_for())
 
 
-# ── who may act, and the way out when nobody independent is left (launchpad#167 LK2, LK3) ───
+# ── who may act, and the way out when nobody independent is left ───
 
 
 def test_the_description_leads_with_what_is_missing_and_who_may_act() -> None:
@@ -1368,34 +1369,22 @@ def test_when_every_verifier_is_an_author_the_description_names_the_fix() -> Non
 
 
 def test_when_every_signer_is_an_author_policy_gate_names_the_fix() -> None:
-    cfg = _two_identities()
+    cfg = _two_identities({"autonomy": {"authorize": {"integrate": "agent"}}})
     v = verdicts(cfg, facts(INTEGRATE, "develop", opener=BOT, commits=[{"author": "nik", "parents": ["x"]}]))
     assert pe.description(v["policy-gate"].why).startswith(
         "integrate: no independent signer left (authors: nik, shop-bot) — add a signer to shop-rel, or the agent "
         "redoes the change in a new PR")
 
 
-# ── attestations under stamp.since; upstream-heads naming an intake issue (prayog#176) ─────────
+# ── upstream-heads naming an intake issue ─────────
 
 
-def _without_algorithm(version: str) -> dict:
-    note = signed("prd", "pat", PRD)
-    body = note["body"].replace("  digest-algorithm: sha256\n", "").replace(
-        "    act: sign\n", f"    act: sign\n    skill-version: {version}\n")
-    return {**note, "body": body}
-
-
-def test_an_attestation_stamped_before_digest_algorithm_was_required_uses_the_contracts() -> None:
+def test_an_attestation_without_digest_algorithm_is_refused() -> None:
     cfg = cfg_for(name="shop-meta", role="meta")
-    since = cfg["attestation_since"]["digest-algorithm"]
+    note = signed("prd", "pat", PRD)
+    note = {**note, "body": note["body"].replace("  digest-algorithm: sha256\n", "")}
     prd = [{"filename": PRD, "status": "added"}]
-    old = facts("initiative/INIT-SHOP-012", "develop", files=prd, contents=at_head(PRD),
-                notes=[_without_algorithm("3.0.0-rc.7")])
-    assert pe.version_key("3.0.0-rc.7") < pe.version_key(since)
-    assert verdicts(cfg, old)["policy-gate"].ok
-    new = facts("initiative/INIT-SHOP-012", "develop", files=prd, contents=at_head(PRD),
-                notes=[_without_algorithm(since)])
-    v = verdicts(cfg, new)["policy-gate"]
+    v = verdicts(cfg, facts("initiative/INIT-SHOP-012", "develop", files=prd, contents=at_head(PRD), notes=[note]))["policy-gate"]
     assert not v.ok and "lacks digest-algorithm" in v.why
 
 
@@ -1413,7 +1402,7 @@ def test_upstream_heads_may_name_an_intake_issue() -> None:
                                notes=[note]))["policy-gate"].ok
 
 
-# ── rc.8 forge gate (launchpad#172) ─────────────────────────────────────────
+# ── forge gate: merge authors, signers, drops ─────────────────────────────────────────
 
 
 def test_policy_gate_refuses_while_the_gates_papers_are_not_dropped() -> None:
@@ -1455,7 +1444,8 @@ def test_both_branch_checks_name_the_same_accepted_heads() -> None:
     """LP-12: policy-branch-name and policy-merge-source list one set of heads for a base."""
     cfg = cfg_for()
     heads = pe.accepted_heads(cfg, "integration")
-    assert heads == ("{kind}/{id}, {kind}/{id}-integrate; {kind}/{id}-{task} for a shortcut kind: bug, incident-fix, "
+    assert heads == ("{kind}/{id}, {kind}/{id}-integrate, {kind}/{id}-{lane}, {kind}/{id}-contract-{contract}; "
+                     "{kind}/{id}-{task} for a shortcut kind: bug, incident-fix, "
                      "chore")
     _, name = pe.branch_name_verdict("hotfix", "develop", cfg)
     _, source = pe.merge_source_verdict("hotfix", "develop", cfg)
@@ -1466,7 +1456,7 @@ def test_a_merge_github_made_is_exempt_by_its_noreply_email_too() -> None:
     """PK-1: GitHub's merge commit names no committer login through some APIs; its git committer email (GitHub's
     noreply identity) is in the exempt list, so the person who clicked merge is not counted."""
     cfg = cfg_for()
-    assert "noreply@github.com" in cfg["merge_exempt_committers"]  # from the lock (prayog#179)
+    assert "noreply@github.com" in cfg["merge_exempt_committers"]  # from the lock
     assert cfg["merge_exempt_requires"] == "github-signature"
     merge = [{"author": "quinn", "committer": None, "committer_email": "NoReply@GitHub.com", "github_signed": True,
               "parents": ["x", "y"]}]
@@ -1486,3 +1476,46 @@ def test_a_merge_github_made_is_exempt_by_its_noreply_email_too() -> None:
     assert got["committer_email"] == "noreply@github.com" and got["github_signed"] is True
     api["commit"]["verification"] = {"verified": False, "reason": "unsigned"}
     assert pe.commit_facts(api)["github_signed"] is False
+
+
+def test_a_commit_with_no_github_author_fails_closed() -> None:
+    """an unlinked git author could be anyone, the signer included — the checks refuse, naming the fix."""
+    cfg = cfg_for()
+    lost = [{"sha": "d" * 40, "author": None, "parents": ["x"]}]
+    repair = {"title": "repair: spec INIT-SHOP-012", "ancestors": {HEAD, "c" * 40}}
+    v = verdicts(cfg, facts(WORK, "develop", reviews=[approve("ana")], commits=lost, **repair))["policy-gate"]
+    assert not v.ok and "unattributed commits ddddddd:" in v.why and "user.email" in v.why
+    ok = verdicts(cfg, facts(WORK, "develop", reviews=[approve("ana")], **repair))["policy-gate"]
+    assert "unattributed" not in ok.why
+
+
+def test_lane_and_contract_branches_are_classified() -> None:
+    """The solution / plan papers and each contract have branches of their own."""
+    cfg = cfg_for()
+    assert pe.classify("initiative/INIT-SHOP-012-solution", cfg) == {"type": "lane", "kind": "initiative",
+                                                                    "id": "INIT-SHOP-012", "lane": "solution"}
+    got = pe.classify("initiative/INIT-SHOP-012-contract-CTR-01", cfg)
+    assert got["type"] == "contract_lane" and got["contract"] == "CTR-01"
+    assert pe.classify("initiative/INIT-SHOP-012-billing", cfg) is None or \
+        pe.classify("initiative/INIT-SHOP-012-billing", cfg)["type"] != "lane"
+
+
+def test_a_lane_pull_request_routes_to_its_gate() -> None:
+    """The solution papers' branch leads to the solution gate, a contract's branch to the contract gate."""
+    meta, service = cfg_for(name="shop-meta", role="meta"), cfg_for()
+    for cfg, head, gate in ((meta, "initiative/INIT-SHOP-012-solution", "solution"),
+                            (meta, "initiative/INIT-SHOP-012-plan", "plan"),
+                            (service, "initiative/INIT-SHOP-012-contract-CTR-01", "contract")):
+        f = facts(head, "develop")
+        assert pe.route(cfg, f, "integration", pe.classify(head, cfg))[0] == [gate], head
+
+
+def test_an_agent_opens_a_pull_request_only_in_a_lane_an_agent_drives() -> None:
+    """autonomy.authorize: a person drives every lane by default; governance delegates a lane to agents."""
+    by_agent = facts(INTEGRATE, "develop", opener=BOT, commits=[{"author": BOT, "parents": ["x"]}])
+    refused = verdicts(cfg_for(), by_agent)["policy-gate"]
+    assert not refused.ok and "the integrate lane, which a person drives" in refused.why
+    delegated = verdicts(cfg_for({"autonomy": {"authorize": {"integrate": "agent"}}}), by_agent)["policy-gate"]
+    assert "which a person drives" not in delegated.why
+    by_person = verdicts(cfg_for(), facts(INTEGRATE, "develop"))["policy-gate"]
+    assert "which a person drives" not in by_person.why

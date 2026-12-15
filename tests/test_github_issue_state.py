@@ -1,4 +1,4 @@
-"""rc.3 #102: derived ticket-model state maps to GitHub issue state."""
+"""Derived ticket-model state maps to GitHub issue state."""
 
 from launchpad.github_ops import github_issue_state
 

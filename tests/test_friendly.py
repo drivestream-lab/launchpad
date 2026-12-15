@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from launchpad.v3 import team_check
-from launchpad.v3.reviewers import ReviewersError, render_reviewers
+from launchpad.v3.codeowners import CodeOwnersError, render_codeowners
 
 ROOT = Path(__file__).resolve().parent.parent
 FIX_WORDS = ("launchpad ", "gh api", "add ", "set ", "run ", "reinstall", "declare", "list them")
@@ -25,7 +25,7 @@ def test_every_command_ends_with_a_next_box() -> None:
     assert not missing, f"commands without a NEXT box: {missing}"
 
 
-LOCK = {"reviewers": {"meta": [{"path": "docs/prd/", "decider": "intent-decider", "mode": "blocking"}]}}
+LOCK = {"code_owners": {"meta": [{"path": "*", "decider": "intent-decider"}]}}
 
 
 @pytest.mark.parametrize("kwargs", [
@@ -36,8 +36,8 @@ LOCK = {"reviewers": {"meta": [{"path": "docs/prd/", "decider": "intent-decider"
 ])
 def test_reviewer_refusals_name_the_fix(kwargs) -> None:
     role = kwargs.pop("role")
-    with pytest.raises(ReviewersError) as exc:
-        render_reviewers(LOCK, role, **kwargs)
+    with pytest.raises(CodeOwnersError) as exc:
+        render_codeowners(LOCK, role, **kwargs)
     assert _has_fix(str(exc.value)), str(exc.value)
 
 
@@ -68,7 +68,7 @@ def test_team_problems_name_the_fix() -> None:
     assert len(msgs) == 3 and all(_has_fix(m) for m in msgs), msgs
 
 
-def test_every_decider_team_is_checked_not_only_blocking_reviewers() -> None:
+def test_every_decider_team_is_checked_not_only_code_owners() -> None:
     """FG-02: an empty closure team must not wait for closure to surface."""
     gh = _GH({"intent": ([{"login": "a"}], WRITE), "housekeeping": ([], WRITE)})
     roles = {"intent-decider": "intent", "housekeeping-decider": "housekeeping"}
@@ -154,7 +154,7 @@ def test_landing_changes_is_a_pull_request_into_integration(tmp_path) -> None:
 
     import sys
     sys.path.insert(0, str(ROOT / "tests"))
-    from test_v3_policies import _config, _gov
+    from test_policies import _config, _gov
 
     from launchpad.v3.policy_eval import branch_name_verdict
 
@@ -168,7 +168,7 @@ def test_landing_changes_is_a_pull_request_into_integration(tmp_path) -> None:
     assert branch_name_verdict(branch, "develop", cfg)[0], branch  # the id matches the kind's id format
     assert "git add prayog-skills AGENTS.md" in cmd and "--base develop" in cmd and "<" not in cmd
     assert "git push -u origin " + branch in cmd
-    # the contract's harness kind (launchpad#140), the id from its id format (item_ids '*')
+    # the contract's harness kind, the id from its id format (item_ids '*')
     assert branch == "harness/HARNESS-SHOP-001"
 
 
@@ -220,7 +220,7 @@ def test_an_unsupported_pin_is_refused_before_anything_changes(monkeypatch) -> N
     monkeypatch.delenv("GH_TOKEN", raising=False)
     commit, lock, problem = contract.target_lock("o", "prayog-skills", "v0", None)
     assert commit == "a" * 40 and lock is None and problem == ""  # nothing to read offline: not a refusal
-    assert contract.missing_keys({"contract": 1}) and not contract.missing_keys({k: 1 for k in contract.REQUIRED_KEYS})
+    assert contract.missing_keys({"contract": 1}) and not contract.missing_keys({k: 1 for k in contract.KEYS})
 
 
 def test_a_pin_is_a_tag_or_a_branch(monkeypatch) -> None:
@@ -239,7 +239,7 @@ def test_a_pin_is_a_tag_or_a_branch(monkeypatch) -> None:
 
 @pytest.mark.parametrize("carried", ["v9.9.9", "v9.9.9-rc.2"])
 def test_a_stable_programme_refuses_an_rc_and_names_the_fix(monkeypatch, carried) -> None:
-    """#131: ref v3.0.0-rc.8 with channel: stable is refused; the refusal says how to fix it."""
+    """ref v3.0.0-rc.8 with channel: stable is refused; the refusal says how to fix it."""
     from launchpad.harness.skills_ref import pin_ref_problem
     from launchpad.v3 import pin
 
@@ -262,18 +262,18 @@ def test_launchpad_code_names_no_prayog_branch() -> None:
 
 
 def test_a_reviewers_removal_is_never_silent() -> None:
-    """#139: a regeneration that drops REVIEWERS lines names each one and how to keep it."""
-    from launchpad.v3.reviewers import removal_row, removed_lines
+    """a regeneration that drops CODEOWNERS lines names each one and how to keep it."""
+    from launchpad.v3.codeowners import removal_row, removed_lines
 
-    old = "docs/prd/ @o/pm blocking\ndocs/prd/ @o-bot blocking\n"
-    new = "docs/prd/ @o/pm blocking\n"
+    old = "docs/prd/ @o/pm\ndocs/prd/ @o-bot\n"
+    new = "docs/prd/ @o/pm\n"
     for apply in (False, True):
         row = removal_row(removed_lines(old, new), apply=apply)
-        assert "docs/prd/ @o-bot blocking" in row and _has_fix(row), row
+        assert "docs/prd/ @o-bot" in row and _has_fix(row), row
 
 
 def test_a_worktree_never_reaches_a_next(tmp_path) -> None:
-    """#139: a nested git worktree is not a change to land — never in a ✗ row, a NEXT or a git add."""
+    """a nested git worktree is not a change to land — never in a ✗ row, a NEXT or a git add."""
     import subprocess
 
     from launchpad.v3.pr_hint import dirty_paths
@@ -288,7 +288,7 @@ def test_a_worktree_never_reaches_a_next(tmp_path) -> None:
 
 
 def test_a_stale_forge_template_names_force_everywhere(tmp_path, capsys, monkeypatch) -> None:
-    """#139: the dry run and the apply say what status says — stale, and the --force that fixes it."""
+    """the dry run and the apply say what status says — stale, and the --force that fixes it."""
     from launchpad.commands.apply_forge_templates import run_apply_forge_templates
 
     monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
@@ -310,7 +310,7 @@ def test_a_stale_forge_template_names_force_everywhere(tmp_path, capsys, monkeyp
 
 
 def test_a_governance_refusal_names_the_fix_and_status_stops_on_it(tmp_path, capsys, monkeypatch) -> None:
-    """rc.8 governance: an invalid governance file is a refusal with its fix and a NEXT, never a silent ✗ row."""
+    """an invalid governance file is a refusal with its fix and a NEXT, never a silent ✗ row."""
     from launchpad.commands.status import run_status
 
     monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
@@ -342,7 +342,7 @@ def test_the_interview_asks_autonomy_and_explains_verify(tmp_path, monkeypatch) 
         assert f"  {act}" in asked, f"autonomy act {act} not asked"
     text = out.getvalue()
     asked_keys = [k for k, spec in lock["governance"].items() if spec.get("preflight") != "launchpad"]
-    for key in [*asked_keys, "decider_source", "reviewers_extra"]:  # preflight keys are checks, not answers
+    for key in [*asked_keys, "decider_source", "code_owners_extra"]:  # preflight keys are checks, not answers
         assert f"({key})" in text, f"governance key {key} not asked"
     assert "EVERY task pull request waits for" in text and "verify: agent" in text
     assert "Recommended:" in text
@@ -392,7 +392,7 @@ def _rulesets_config(tmp_path, bypass: str) -> Path:
 
 
 def test_a_single_user_bypass_is_refused_with_the_fix(tmp_path, capsys, monkeypatch) -> None:
-    """launchpad#140: GitHub repo rulesets cannot exempt one user; the refusal says to use a team."""
+    """GitHub repo rulesets cannot exempt one user; the refusal says to use a team."""
     from launchpad.commands import apply_rulesets
 
     monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
@@ -585,11 +585,11 @@ def test_the_interview_next_points_at_doctor_and_the_one_sequence(tmp_path, monk
 
 
 def test_an_audit_finding_row_names_its_repair_or_a_second_human() -> None:
-    """launchpad#154 L1/L5: the status row and NEXT carry the filled-in repair command; when every decider who
+    """the status row and NEXT carry the filled-in repair command; when every decider who
     may sign the repair authored the change, the fix is a second human in the decider team."""
     import sys
     sys.path.insert(0, str(ROOT / "tests"))
-    from test_v3_policies import _config, _gov
+    from test_policies import _config, _gov
 
     from launchpad.v3.policies import audit_finding_rows
 
@@ -611,17 +611,10 @@ def test_an_audit_finding_row_names_its_repair_or_a_second_human() -> None:
     assert fix == "/sign-gate harness HARNESS-SHOP-002 --repair (signed by ops), then close issue #2" and fix in row
 
 
-def test_a_clean_status_names_the_next_delivery_step() -> None:
-    from launchpad.v3.contract import load_lock
-    from launchpad.v3.policies import delivery_next
-
-    meta = delivery_next(load_lock(), "meta")
-    assert meta.startswith("file an item with the intake form") and "/triage-item <id> (initiative" in meta
-    assert "/ground-prd <id> (initiative" in delivery_next(load_lock(), "service")
 
 
 def test_board_bind_apply_ends_with_a_next_box(tmp_path, monkeypatch, capsys) -> None:
-    """launchpad#154 L2."""
+    """"""
     import launchpad.commands.board_bind as bb
 
     cfg = tmp_path / "config"

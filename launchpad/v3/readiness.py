@@ -1,4 +1,4 @@
-"""Local readiness checks for a governed v3 repo (#98). Names each missing item."""
+"""Local readiness checks for a governed v3 repo. Names each missing item."""
 
 from __future__ import annotations
 
@@ -11,8 +11,8 @@ from launchpad.v3.contract import load_lock
 from launchpad.v3.folders import artifact_layout
 from launchpad.v3.pin import PIN_CONTRACT, recorded_pin_ref
 from launchpad.v3.policies import BRANCH_CHECKS, EVALUATOR_PATH
-from launchpad.v3.reviewers import ReviewersError, generate_codeowners, parse_reviewers
-from launchpad.v3.ruleset import V2_LABELS, ruleset_payload
+from launchpad.v3.codeowners import CodeOwnersError, parse_codeowners
+from launchpad.v3.ruleset import ruleset_payload
 
 
 def _missing(name: str, errors: list[str]) -> None:
@@ -30,31 +30,18 @@ def check_governed_readiness(
 ) -> list[str]:
     """Return named gaps. Empty list means the repo is ready."""
     errors: list[str] = []
-    reviewers_path = repo_path / "REVIEWERS"
     codeowners_path = repo_path / ".github" / "CODEOWNERS"
     pin_path = repo_path / ".harness-pin.yaml"
     labels_path = repo_path / ".launchpad" / "labels.yaml"
     ruleset_path = repo_path / ".launchpad" / "ruleset.yaml"
 
-    if not reviewers_path.is_file():
-        _missing("REVIEWERS", errors)
-        entries = []
-    else:
-        try:
-            entries = parse_reviewers(reviewers_path.read_text(encoding="utf-8"))
-        except ReviewersError as exc:
-            _missing(f"REVIEWERS ({exc})", errors)
-            entries = []
-
     if not codeowners_path.is_file():
         _missing("CODEOWNERS", errors)
-    elif entries:
-        expected = generate_codeowners(entries)
-        got = codeowners_path.read_text(encoding="utf-8")
-        if got != expected:
-            _missing("CODEOWNERS (does not match REVIEWERS blocking entries)", errors)
-        if ".github/workflows/" not in got:
-            _missing(".github/workflows/ CODEOWNERS entry", errors)
+    else:
+        try:
+            parse_codeowners(codeowners_path.read_text(encoding="utf-8"))
+        except CodeOwnersError as exc:
+            _missing(f"CODEOWNERS ({exc})", errors)
 
     folders, files = artifact_layout(load_lock(repo_path / "prayog-skills"), role)
     for rel in folders:
@@ -93,9 +80,6 @@ def check_governed_readiness(
         expected = [str(item) for item in expected_labels]
         if not expected:
             _missing("labels (no profile-scoped expected set)", errors)
-        overlap = set(names) & V2_LABELS
-        if overlap:
-            _missing(f"labels (v2 leftovers {sorted(overlap)})", errors)
         missing_names = sorted(set(expected) - set(names))
         extra = sorted(set(names) - set(expected))
         for name in missing_names:

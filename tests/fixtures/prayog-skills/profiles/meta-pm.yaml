@@ -1,22 +1,23 @@
 # PM harness profile — meta workspace only.
-# launchpad apply-harness reads requirements_skills at the pinned prayog ref.
+# launchpad apply-harness mounts its skills at the pinned prayog ref.
+# /run-readiness is PM quality. As-built mapping (/ground-prd) is an app skill, not here.
 
 profile: meta-pm
 
-requirements_skills:
-  - prd-think
-  - prd-quality
-  - validate-requirements
-  - review-findings
-  - update-documents
-  - prd-impact-map
-  - purge-initiative-artifacts-meta
-
-layout:
-  prd_root: prd/
-  reports_dir: prd/reports/
-
-forge_skills:
+skills:   # every skill this repo mounts; each skill's lane is the contract's
+  - write-outline
+  - write-prd
+  - run-readiness
+  - triage-item
+  - sign-gate
+  - check-stale
+  - review-learnings
+  - map-impact
+  - write-solution
+  - review-solution
+  - plan-build
+  - review-plan
+  - correct-course
   - commit-workspace
-  - open-draft-pr
-  - create-board-tickets
+  - open-pr
+  - sync-board

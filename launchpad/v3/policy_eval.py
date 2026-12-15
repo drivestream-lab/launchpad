@@ -1,4 +1,4 @@
-"""The generated policy checks' evaluator (launchpad#125-#130, #140). Vendored into every governed repo.
+"""The generated policy checks' evaluator. Vendored into every governed repo.
 
 launchpad copies this file verbatim to `.github/prayog/policy_eval.py`; the
 generated workflows run it from the commit their own definition was loaded
@@ -81,6 +81,9 @@ def _pattern_regex(pattern: str, cfg: dict[str, Any]) -> re.Pattern[str]:
     out = out.replace(r"\{id\}", f"(?P<id>{item})")
     out = out.replace(r"\{task\}", f"(?P<task>{task})")
     out = out.replace(r"\{wave\}", r"(?P<wave>\d+)")
+    lanes = cfg["branches"].get("lanes") or []  # the lanes with paper pull requests of their own
+    out = out.replace(r"\{lane\}", "(?P<lane>" + ("|".join(re.escape(x) for x in lanes) or "(?!)") + ")")
+    out = out.replace(r"\{contract\}", "(?P<contract>" + cfg["branches"].get("contract_id", r"(?!)") + ")")
     return re.compile(f"^{out}$")
 
 
@@ -417,6 +420,25 @@ def is_bot(login: str) -> bool:
     return login.endswith("[bot]")
 
 
+def lane_driver(cfg: dict[str, Any], lane: str) -> str:
+    """Who drives a lane (policy.json autonomy.authorize): human | agent; the lane's key wins over '*'."""
+    rule = (cfg.get("autonomy") or {}).get("authorize") or {}
+    return str(rule.get(lane, rule.get("*", "human")))
+
+
+def driven_by_a_person(cfg: dict[str, Any], f: Facts, gates: list[str]) -> str:
+    """'' unless an agent opened this pull request in a lane a person drives (autonomy.authorize): then why."""
+    if actor_type(cfg, f.opener) != "agent":
+        return ""
+    lanes = sorted({(cfg.get("gate_lanes") or {}).get(g) for g in gates} - {None})
+    human = [lane for lane in lanes if lane_driver(cfg, lane) == "human"]
+    if not human:
+        return ""
+    return (f"{f.opener} is an agent and opened this pull request in the {' and '.join(human)} lane, which a person "
+            f"drives (autonomy.authorize.{human[0]}: human) — a person opens it, or governance lets an agent drive "
+            f"the lane (autonomy.authorize)")
+
+
 def actor_type(cfg: dict[str, Any], login: str) -> str:
     """agent when policy.json lists the login under agents; any other identity counts as human, an unlisted
     bot too (agents.unlisted). launchpad status warns about unlisted bots."""
@@ -431,6 +453,24 @@ def named(cfg: dict[str, Any], logins: list[str], how: str = "") -> str:
         tags = [kind] + (["unlisted bot"] if kind == "human" and is_bot(login) else []) + ([how] if how else [])
         out.append(f"{login} ({', '.join(tags)})")
     return ", ".join(out)
+
+
+def unattributed(cfg: dict[str, Any], f: Facts) -> list[str]:
+    """Non-exempt commits whose git author has no GitHub login (fail closed): independence cannot tell who
+    wrote them — the signer or verifier included — so the policy checks refuse instead of skipping them."""
+    exempt = {str(e).lower() for e in cfg.get("merge_exempt_committers") or []}
+    signed = str(cfg.get("merge_exempt_requires") or "github-signature") == "github-signature"
+    return [short(str(c.get("sha") or "")) for c in f.commits
+            if not (len(c.get("parents") or []) >= 2 and exempt_merge(c, exempt, signed)) and not c.get("author")]
+
+
+def unattributed_verdict(cfg: dict[str, Any], f: Facts, ctx: str) -> "Verdict | None":
+    lost = unattributed(cfg, f) if cfg.get("independent", True) else []
+    if not lost:
+        return None
+    why = (f"unattributed commits {', '.join(lost)}: no GitHub author — set git user.email to an address linked "
+           f"to the committing account, re-make the commits and push")
+    return Verdict(ctx, False, why, [why])
 
 
 def independent(cfg: dict[str, Any], f: Facts, login: str) -> bool:
@@ -544,29 +584,6 @@ def algorithm(cfg: dict[str, Any] | None = None) -> str:
     return str(((cfg or {}).get("attestation_digest") or {}).get("algorithm") or "sha256")
 
 
-def version_key(v: Any) -> tuple | None:
-    """A skill-version as a sortable key: 3.0.0-rc.7 < 3.0.0-rc.8 < 3.0.0; None when it is not one."""
-    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?", str(v or "").strip())
-    if not m:
-        return None
-    a, b, c, rc = m.groups()
-    return int(a), int(b), int(c), int(rc) if rc else float("inf")
-
-
-def since(cfg: dict[str, Any], name: str) -> str:
-    """The skill-version that made an attestation field required (policy.json attestation_since, from the
-    lock's stamp_since `attestation.<field>`), or ''."""
-    return str((cfg.get("attestation_since") or {}).get(name) or "")
-
-
-def stamped_before(cfg: dict[str, Any], fields: dict[str, Any], name: str) -> bool:
-    """The attestation's stamp skill-version is before the version that made the field required (stamp.since):
-    a skill bump never refuses an attestation signed before it."""
-    stamp = fields.get("stamp") if isinstance(fields.get("stamp"), dict) else {}
-    have, want = version_key(stamp.get("skill-version")), version_key(since(cfg, name))
-    return have is not None and want is not None and have < want
-
-
 def content_digest(data: bytes, algo: str = "sha256") -> str:
     """attestation_digest for a file: the hex digest of its raw bytes."""
     return hashlib.new(algo, data).hexdigest()
@@ -622,9 +639,9 @@ def digest_problem(cfg: dict[str, Any], f: Facts, fields: dict[str, Any], gate: 
     digests = fields.get("digests")
     algo = algorithm(cfg)
     given = str(fields.get("digest-algorithm") or "")
-    if not given and not stamped_before(cfg, fields, "digest-algorithm"):
-        return f"it lacks digest-algorithm (records.attestation; required since {since(cfg, 'digest-algorithm')})"
-    if given and given != algo:  # absent on an attestation stamped before the field: the contract's algorithm
+    if not given:
+        return "it lacks digest-algorithm (records.attestation)"
+    if given != algo:
         return f"digest-algorithm {given} is not {algo}"
     if not isinstance(paths, list) or not paths or not all(isinstance(p, str) for p in paths):
         return "it lists no artifact-paths"
@@ -775,6 +792,8 @@ def route(cfg: dict[str, Any], f: Facts, role: str, head: dict[str, str]) -> tup
                 and g in (cfg.get("kind_gates") or {}).get(kind, [])], ""
     found = [g for g, r in cfg["routes"].items() if r["into"] == role and r["from"] == head["type"]
              and (head["type"] != "work" or g in (cfg.get("kind_gates") or {}).get(kind, []))]
+    if head.get("lane"):  # a lane branch leads to its own lane's gate
+        found = [g for g in found if cfg["routes"][g].get("lane") == head["lane"]]
     if head["type"] != "work" or len(found) < 2:
         return found, ""
     item = head.get("id", "")
@@ -871,6 +890,9 @@ def review_verdict(cfg: dict[str, Any], f: Facts) -> Verdict:
     then the detail; when nobody independent remains it names the fix instead (add a verifier to the team,
     or the agent redoes the change in a new PR)."""
     ctx = "policy-review"
+    lost = unattributed_verdict(cfg, f, ctx)
+    if lost:
+        return lost
     head = classify(f.head_ref, cfg) or {}
     kind = head.get("kind", "")
     needs = list(cfg.get("task_gate_needs") or [])
@@ -974,6 +996,12 @@ def gate_verdict(cfg: dict[str, Any], f: Facts, gates: list[str], kind: str) -> 
     Signed means a valid attestation (accepted_attestations) by a decider or an allowed agent. For a gate
     that signs nothing (signs: [], e.g. harness) a fresh, independent approval by its decider also signs."""
     ctx = "policy-gate"
+    lost = unattributed_verdict(cfg, f, ctx)
+    if lost:
+        return lost
+    driven = driven_by_a_person(cfg, f, gates)
+    if driven:
+        return Verdict(ctx, False, driven)
     rules = {g: gate_rule(cfg, g, kind) for g in gates}
     plain = [g for g in gates if not signs(cfg, g)]
     approvers = [a for a in fresh_approvers(f) if independent(cfg, f, a)]

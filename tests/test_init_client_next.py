@@ -1,4 +1,4 @@
-"""init-client names the next command on a refusal and on a re-run (launchpad#172 LP-9, LP-10)."""
+"""init-client names the next command on a refusal and on a re-run."""
 
 from __future__ import annotations
 

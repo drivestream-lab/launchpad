@@ -12,7 +12,7 @@ from launchpad.harness.paths import PM_HARNESS_PROFILE
 def test_seed_delivery_workflows_creates_files(tmp_path) -> None:
     _seed_delivery_workflows(
         tmp_path,
-        delivery_contract="sdd-delivery/v2",
+        delivery_contract="sdd-delivery/v3",
         profile_name="python-backend",
         apply=True,
     )
@@ -24,7 +24,7 @@ def test_seed_delivery_workflows_creates_files(tmp_path) -> None:
 def test_seed_delivery_workflows_skips_meta_pm(tmp_path) -> None:
     _seed_delivery_workflows(
         tmp_path,
-        delivery_contract="sdd-delivery/v2",
+        delivery_contract="sdd-delivery/v3",
         profile_name=PM_HARNESS_PROFILE,
         apply=True,
     )
@@ -44,7 +44,7 @@ def test_seed_delivery_workflows_skips_without_contract(tmp_path) -> None:
 def test_seed_delivery_workflows_idempotent(tmp_path) -> None:
     _seed_delivery_workflows(
         tmp_path,
-        delivery_contract="sdd-delivery/v2",
+        delivery_contract="sdd-delivery/v3",
         profile_name="python-backend",
         apply=True,
     )
@@ -52,7 +52,7 @@ def test_seed_delivery_workflows_idempotent(tmp_path) -> None:
     first_ci = (workflows / "ci.yml").read_text(encoding="utf-8")
     _seed_delivery_workflows(
         tmp_path,
-        delivery_contract="sdd-delivery/v2",
+        delivery_contract="sdd-delivery/v3",
         profile_name="python-backend",
         apply=True,
     )
@@ -64,7 +64,7 @@ def test_seeded_ci_yml_runs_on_every_governed_pull_request_and_no_push(tmp_path)
     no push trigger (minutes-safe)."""
     _seed_delivery_workflows(
         tmp_path,
-        delivery_contract="sdd-delivery/v2",
+        delivery_contract="sdd-delivery/v3",
         profile_name="python-backend",
         apply=True,
     )
@@ -83,7 +83,7 @@ def test_seeded_ci_yml_runs_on_every_governed_pull_request_and_no_push(tmp_path)
 
 
 def test_an_existing_ci_yml_that_differs_from_the_template_is_reported_not_overwritten(tmp_path, capsys) -> None:
-    """launchpad#154 L3: a template fix must not vanish silently on an existing repo."""
+    """a template fix must not vanish silently on an existing repo."""
     workflows = tmp_path / ".github" / "workflows"
     workflows.mkdir(parents=True)
     (workflows / "ci.yml").write_text("name: ci\non: push\n", encoding="utf-8")

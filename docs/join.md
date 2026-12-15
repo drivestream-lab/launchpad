@@ -66,13 +66,33 @@ clone and after every pin bump. It changes nothing to commit unless the pin,
 request. Run `apply-forge-templates` only if `status` says the issue forms or
 pull request template are missing or stale.
 
+### Code access (many repos)
+
+The solution lane (`/map-impact`) reads every repo's code. Clone them all beside
+the meta repo, shallow and read-only on the integration branch:
+
+```bash
+launchpad workspace sync            # dry run: what is cloned, fetched, and readable by your token
+launchpad workspace sync --apply    # clone the missing repos, fetch the rest, write the MCP config
+```
+
+A programme with a code-graph MCP declares it in governance (`code_access.mcp`);
+`workspace sync --apply` writes it to the meta repo's `.cursor/mcp.json` and
+`.mcp.json`. A runtime-global plugin (Cursor's Figma plugin) is outside
+launchpad's reach: the skills check it themselves.
+
+Credentials the skills' independent checks use (a Figma token for design
+evidence, a code-search token) belong outside anything an agent session reads:
+an OS keychain or a separate user, not a file in your home directory. An agent
+that can read the checker's key can make the "independent" check agree with it.
+
 ## 4. Work
 
 Open the **repo root** in your runtime:
 
 | Runtime | Skills at | Invoke |
 |---|---|---|
-| Cursor, PI, OpenCode | `.agents/skills/<name>/` | `/<name>` |
+| Cursor, PI, OpenCode | `.agents/skills/<name>/` (or `.cursor/skills/` when the harness profile lists it in `skill_runtimes`) | `/<name>` |
 | Claude Code | `.claude/skills/<name>/` | `/<name>` |
 
 What to run, who signs and where artifacts go: prayog

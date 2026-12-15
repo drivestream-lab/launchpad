@@ -4,7 +4,7 @@ Public commands:
   onboard interview   Day-0 interview → writes 5 config YAMLs locally
   init-client         Day-1 / Day-N GitHub setup (teams, repos, gitflow, board)
   apply-scaffold      Cookiecutter scaffold from scaffold-<org>.yaml
-  apply-harness       Pin contract, constitution + skills; REVIEWERS, generated policy checks
+  apply-harness       Pin contract, constitution + skills; CODEOWNERS, generated policy checks
   reset-harness       Clear local harness materialization before remount
   apply-gates         Create the contract labels + check each gate decider team
   apply-rulesets      Rulesets per branch role, declared bypass, Actions event policies
@@ -267,6 +267,16 @@ def cmd_board_bind(args: argparse.Namespace) -> int:
     )
 
 
+def cmd_workspace_sync(args: argparse.Namespace) -> int:
+    from launchpad.commands.workspace_sync import run_workspace_sync
+
+    config_dir = _config_dir(args)
+    meta = config_dir.parent
+    workspace = _workspace_from_args(args) or meta.parent
+    return run_workspace_sync(config_dir=config_dir, workspace=workspace, meta=meta,
+                              apply=getattr(args, "apply", False))
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     from launchpad.commands.status import run_status
 
@@ -433,6 +443,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="Override config/ dir (default: derived from clients.yaml)",
     )
     p.set_defaults(func=cmd_board_bind)
+
+    # ── workspace sync (code access) ─────────────────────────────────────
+    p = sub.add_parser(
+        "workspace",
+        help="Code access for the solution lane: clone every live repo beside meta, configure MCP",
+    )
+    p.add_argument("action", choices=["sync"])
+    _add_apply_flags(p)
+    p.add_argument("--config-dir", default="", help="Override config/ dir (default: derived from clients.yaml)")
+    p.add_argument("--workspace", default="", help="Where the repos are cloned (default: beside the meta repo)")
+    p.set_defaults(func=cmd_workspace_sync)
 
     # ── status ────────────────────────────────────────────────────────────────
     p = sub.add_parser(

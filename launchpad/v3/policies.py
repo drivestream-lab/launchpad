@@ -1,4 +1,4 @@
-"""Generated policy checks: workflows, policy.json and Actions event policies (launchpad#125-#130, #140).
+"""Generated policy checks: workflows, policy.json and Actions event policies.
 
 prayog-skills decides the delivery: the branch roles and what each accepts,
 the gates and their deciders, the task-gate levels, independence, autonomy,
@@ -115,10 +115,10 @@ def generated_checks(lock: dict[str, Any]) -> list[str]:
     return list(lock.get("policy_checks") or {})
 
 
-def owner_entries(reviewers_text: str) -> list[tuple[str, str]]:
-    """(path, owner) for every REVIEWERS line, blocking and advisory: the code-owner map."""
-    from launchpad.v3.reviewers import parse_reviewers
-    return [(e.path, e.owner.lstrip("@")) for e in parse_reviewers(reviewers_text)]
+def owner_entries(codeowners_text: str) -> list[tuple[str, str]]:
+    """(path, owner) for every CODEOWNERS line: the code-owner map."""
+    from launchpad.v3.codeowners import parse_codeowners
+    return [(e.path, e.owner.lstrip("@")) for e in parse_codeowners(codeowners_text)]
 
 
 def team_members(gov: Any, client: Any = None) -> Callable[[str], list[str]]:
@@ -158,6 +158,7 @@ def autonomy_table(lock: dict[str, Any], gov: Any) -> dict[str, Any]:
             out[act] = {g: {k: gov.autonomy_for(act, k, g) for k in kinds} for g in ["*", *lock["gates"]]}
         else:
             out[act] = {k: gov.autonomy_for(act, k) for k in kinds}
+    out["authorize"] = {lane: gov.authorize_for(lane) for lane in ["*", *(lock.get("lanes") or {})]}
     return out
 
 
@@ -168,7 +169,7 @@ def policy_config(
     *,
     repo_role: str,
     delivery_roles: dict[str, str],
-    reviewers_text: str,
+    codeowners_text: str,
     members: Callable[[str], list[str]],
 ) -> dict[str, Any]:
     """`.github/prayog/policy.json` for one repo (policy_json.shape, plus the branch model and routes the
@@ -211,10 +212,11 @@ def policy_config(
             base["contains"] = {k: contains[k] for k in ("branch", "applies_to", "refuses") if k in contains}
         gates[gate] = {**base, **({"kinds": by_kind} if by_kind else {})}
         if isinstance(spec.get("merge"), dict):
-            routes[gate] = {"from": spec["merge"]["from"], "into": spec["merge"]["into"]}
+            routes[gate] = {"from": spec["merge"]["from"], "into": spec["merge"]["into"],
+                            **({"lane": spec["merge"]["lane"]} if spec["merge"].get("lane") else {})}
 
     owners = []
-    for path, owner in owner_entries(reviewers_text):
+    for path, owner in owner_entries(codeowners_text):
         team = owner.split("/", 1)[1] if "/" in owner else ""
         owners.append({"path": path, "decider_team": team, "deciders": sorted(members(team)) if team else [owner]})
     guarded = [{"path": g["path"], **bound(str(g["decider"]))}
@@ -243,10 +245,9 @@ def policy_config(
         "remove_on_push": list(lock["generated_workflows"]["policy"].get("removes_on_synchronize") or []),
         "hold_label": str((lock.get("hold") or {}).get("label") or ""),
         "board_marker": str(lock["board"]["marker"]),
-        "attestation_since": {k.split(".", 1)[1]: v for k, v in (lock.get("stamp_since") or {}).items()
-                              if k.startswith("attestation.")},
         "agents": agents,
         "autonomy": autonomy_table(lock, gov),
+        "gate_lanes": dict(lock.get("gate_lanes") or {}),
         **({"verifiers_team": verifiers_team, "verifiers": sorted(members(verifiers_team))} if verifiers_team else {}),
         "guarded_paths": guarded,
         "owners": owners,
@@ -264,6 +265,11 @@ def policy_config(
         "branches": {
             **patterns,
             "match_order": match_order(patterns, names),
+            # lanes whose papers go on {kind}/{id}-{lane} (meta lanes beside pm; the contract has its own)
+            "lanes": list(b.get("lanes") or []),
+            # the contract id pattern from the id convention (ids.artifact: three letters, a hyphen, two digits)
+            "contract_id": next((rf"{p}-\d{{2,}}" for p, a in (lock.get("ids") or {}).get("artifact", {}).items()
+                                 if a.get("name") == "contract"), r"(?!)"),
             "accepts": {r: list(s.get("accepts") or []) for r, s in b["roles"].items()},
             "accepts_shortcut": {r: list(s.get("accepts_shortcut") or []) for r, s in b["roles"].items()},
         },
@@ -705,85 +711,6 @@ def unlisted_bots(client: Any, org: str, repo: str, agents: list[str], verified_
     return {k: v for k, v in found.items() if v}
 
 
-def open_pr_policy_rows(client: Any, org: str, repo: str, contexts: list[str], limit: int = 10) -> list[str]:
-    """One row per open pull request: each policy status the evaluator posted on its head (state and
-    description, which names who satisfied it and whether that identity is human or agent)."""
-    marks = {"success": "✔", "failure": "✗", "error": "✗", "pending": "…"}
-    rows = []
-    prs = (client.rest("GET", f"/repos/{org}/{repo}/pulls", params={"state": "open", "per_page": limit}) or [])[:limit]
-    states = parallel(lambda sha: client.rest("GET", f"/repos/{org}/{repo}/commits/{sha}/status",
-                                              params={"per_page": 100}) or {}, [pr["head"]["sha"] for pr in prs])
-    for pr, got in zip(prs, states):
-        head = pr["head"]["sha"]
-        posted = {s["context"]: s for s in got.get("statuses") or [] if s.get("context") in contexts}
-        where = f"#{pr['number']} {pr['head']['ref']} → {pr['base']['ref']}"
-        if not posted:
-            rows.append(f"{where}: no policy status on {head[:7]} yet — comment on the pull request to run the checks")
-            continue
-        rows.append(f"{where}: " + "; ".join(f"{c} {marks.get(posted[c].get('state'), '?')} "
-                                                f"{posted[c].get('description') or ''}".rstrip()
-                                                for c in contexts if c in posted))
-    return rows
-
-
-def stale_feature_rows(client: Any, org: str, repo: str, integration: str, feature: str,
-                       paths: list[str]) -> list[str]:
-    """One row per open feature branch whose generated policy files differ from the integration branch's.
-    policy-review and policy-gate run from the default branch (the integration branch), so they are current; the
-    branch checks (policy-branch-name, policy-merge-source) run from the pull request's base, so a task pull
-    request into a feature branch cut before the last harness update keeps the old branch checks until the
-    feature branch takes the new files in."""
-    prefix = feature.split("{", 1)[0]
-    if not prefix or prefix == feature:
-        return []
-    refs = client.rest("GET", f"/repos/{org}/{repo}/git/matching-refs/heads/{prefix}") or []
-    branches = [str(r.get("ref") or "").removeprefix("refs/heads/") for r in refs]
-    if not branches:
-        return []
-    dirs = sorted({p.rsplit("/", 1)[0] for p in paths})
-
-    def blobs(ref: str) -> dict[str, str]:
-        out: dict[str, str] = {}
-        for d in dirs:
-            try:
-                listed = client.rest("GET", f"/repos/{org}/{repo}/contents/{d}", params={"ref": ref}) or []
-            except Exception:  # noqa: BLE001 — the folder is not on that branch
-                continue
-            out.update({e.get("path"): e.get("sha") for e in listed if isinstance(e, dict)})
-        return out
-
-    want, *have = parallel(blobs, [integration, *branches])
-    rows = []
-    for branch, got in zip(branches, have):
-        old = [p for p in paths if p in want and got.get(p) != want[p]]
-        if old:
-            rows.append(f"{branch} runs older policy files than {integration} ({', '.join(old[:3])}"
-                        f"{' …' if len(old) > 3 else ''}): its task pull requests keep the old policy-branch-name and "
-                        f"policy-merge-source (policy-review and policy-gate run {integration}'s) — have the agent "
-                        f"merge origin/{integration} into the next task branch for {branch} and land that pull request "
-                        f"(the .github/ change needs a decider approval), or let it catch up when the item integrates")
-    return rows
-
-
-def held_rows(client: Any, org: str, repo: str, label: str, limit: int = 10) -> list[str]:
-    """One row per open issue or pull request in the repo that carries the hold label (an item ticket or a pull
-    request): who added it, and that policy-review and policy-gate fail on its pull requests until it goes."""
-    if not label:
-        return []
-    rows = []
-    held = (client.rest("GET", f"/repos/{org}/{repo}/issues",
-                        params={"labels": label, "state": "open", "per_page": limit}) or [])[:limit]
-    events = parallel(lambda n: client.rest("GET", f"/repos/{org}/{repo}/issues/{n}/events",
-                                            params={"per_page": 100}) or [], [i["number"] for i in held])
-    for issue, got in zip(held, events):
-        by = next(((e.get("actor") or {}).get("login", "") for e in reversed(got)
-                   if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == label), "") or "someone"
-        what = "pull request" if "pull_request" in issue else "item"
-        rows.append(f"held: #{issue['number']} {issue.get('title', '')} ({what}; {label} added by {by}) — "
-                    f"policy-review and policy-gate fail on its pull requests until someone removes the {label} label")
-    return rows
-
-
 def has_task_prs(lock: dict[str, Any], repo_role: str) -> bool:
     """The repo takes task pull requests: the task gate (the one task_gates levels) applies to its role (a meta
     repo builds nothing, so it has none)."""
@@ -833,7 +760,7 @@ def ensure_event_policies(client: Any, org: str, repo: str, lock: dict[str, Any]
 _NEED_TEXT = {
     "verified": "{label} set by a non-author who verified it (verify: {verify})",
     "approval": "an approval on the head by a non-author (review: {review})",
-    "code-owner-approval": "an approval on the head from the code owners of every changed file (REVIEWERS)",
+    "code-owner-approval": "an approval on the head from the code owners of every changed file (CODEOWNERS)",
 }
 
 
@@ -860,7 +787,7 @@ def guard_note(lock: dict[str, Any], delivery_roles: dict[str, str]) -> str:
 
 
 def pr_needs(lock: dict[str, Any], gov: Any, repo: str, repo_role: str, delivery_roles: dict[str, str]) -> list[str]:
-    """What each kind of pull request into this repo needs before it merges (launchpad#126), one row each."""
+    """What each kind of pull request into this repo needs before it merges, one row each."""
     from launchpad.v3.governance_check import gate_applies
     names = branch_names(lock, gov.policy)
     b = lock["branches"]
@@ -911,29 +838,6 @@ def pr_needs(lock: dict[str, Any], gov: Any, repo: str, repo_role: str, delivery
     return rows
 
 
-def delivery_next(lock: dict[str, Any], repo_role: str) -> str:
-    """The next delivery step once launchpad's checks pass: the first skill each kind's path runs in a repo of
-    this role (meta: the kind path's first skill; an app repo: the first skill that produces a service
-    artifact), grouped by skill."""
-    def flat(blocks: list[Any]) -> Any:
-        for b in blocks or []:
-            yield b
-            yield from flat(b.get("body") or [])
-
-    meta = repo_role == "meta"
-    first: dict[str, list[str]] = {}
-    for kind, graph in (lock.get("kind_graphs") or {}).items():
-        for b in flat(graph):
-            made = {(lock["artifacts"].get(a) or {}).get("role") for a in b.get("produces") or []}
-            if b.get("skill") and (meta or "service" in made):
-                first.setdefault(b["skill"], []).append(kind)
-                break
-    steps = "; ".join(f"/{skill} <id> ({', '.join(kinds)})" for skill, kinds in first.items())
-    if meta:
-        return f"file an item with the intake form (Issues → New issue), then: {steps}"
-    return f"once an item reaches this repo: {steps}"
-
-
 def _first_step(block: dict[str, Any]) -> dict[str, Any]:
     """The block a loop or parallel starts with (itself for a step, review or gate)."""
     while block.get("body"):
@@ -962,61 +866,6 @@ def _after_gate(graph: list[Any], gate: str) -> list[tuple[str, dict[str, Any]]]
     return search(graph, [])
 
 
-def item_steps(lock: dict[str, Any], repo_role: str, names: dict[str, str], trees: dict[str, list[str]]) -> list[str]:
-    """The next delivery step for each item already in this repo, from the gates it has passed (launchpad#160):
-    a gate has passed for an item when the artifacts it signs are on the branch it merges into (`trees`: branch
-    → the file paths at its tip, the integration branch and each feature/{id}). The step is what the item's
-    kind graph runs after the last gate passed (for every kind whose path holds those gates), so an item in
-    build never gets the first skill again. One line per item; [] when no item is in the repo."""
-    from launchpad.v3.governance_check import gate_applies
-    graphs = lock.get("kind_graphs") or {}
-    order = {k: [g for g in kind_gates(lock).get(k, [])] for k in graphs}
-    passed: dict[str, list[str]] = {}
-    for gate, spec in (lock.get("gates") or {}).items():
-        merge = spec.get("merge") if isinstance(spec.get("merge"), dict) else {}
-        if not merge or not gate_applies(str(spec.get("repo_role") or "any"), repo_role):
-            continue
-        into = names.get(merge["into"], "")
-        for art in spec.get("signs") or []:
-            path = str((lock["artifacts"].get(art) or {}).get("path") or "")
-            if "{id}" not in path or path.startswith("{"):
-                continue
-            rx = re.compile("^" + re.sub(r"\\\{[a-z]+\\\}", "[^/]+",
-                                         re.escape(path).replace(re.escape("{id}"), "(?P<id>[^/]+)"))
-                            + ("" if path.endswith("/") else "(?:/.*)?$"))
-            for branch, files in trees.items():
-                want = re.fullmatch(re.escape(into).replace(re.escape("{id}"), "(?P<id>.+)"), branch)
-                if not want:
-                    continue
-                for f in files:
-                    m = rx.match(f)
-                    if m and want.groupdict().get("id", m["id"]) == m["id"]:
-                        passed.setdefault(m["id"], [])
-                        if gate not in passed[m["id"]]:
-                            passed[m["id"]].append(gate)
-    lines = []
-    for item, gates in sorted(passed.items()):
-        steps: dict[str, list[str]] = {}
-        for kind, graph in graphs.items():
-            if not all(g in order[kind] for g in gates):
-                continue
-            last = max(gates, key=order[kind].index)
-            after = _after_gate(graph, last)
-            if after is None:
-                continue
-            text = ", or ".join(_describe(lock, repo_role, b, item) + (f" ({when})" if when else "")
-                                for when, b in after) or "nothing more in this repo"
-            steps.setdefault(text, []).append(kind)
-        if not steps:
-            continue
-        signed = ", ".join(gates)
-        if len(steps) == 1:
-            lines.append(f"{item} ({signed} passed): {next(iter(steps))}")
-        else:
-            lines.append(f"{item} ({signed} passed): " + "; ".join(f"{t} [{', '.join(k)}]" for t, k in steps.items()))
-    return lines
-
-
 def _describe(lock: dict[str, Any], repo_role: str, block: dict[str, Any], item: str) -> str:
     """A graph block as the command that runs it, naming the repo role where it runs when that is not this one."""
     if block.get("block") == "gate":
@@ -1032,7 +881,7 @@ def _describe(lock: dict[str, Any], repo_role: str, block: dict[str, Any], item:
 
 def harness_pr_approval(lock: dict[str, Any], gov: Any, delivery_roles: dict[str, str], paths: list[str]) -> str:
     """Who must approve the pull request that lands launchpad's changes (the pin move: the contract's kind for
-    launchpad changes and the gate on its path) — the NEXT hint after the pr command (launchpad#140)."""
+    launchpad changes and the gate on its path) — the NEXT hint after the pr command."""
     from launchpad.v3.policy_eval import path_matches
     from launchpad.v3.pr_hint import launchpad_kind
     kind = launchpad_kind(lock)

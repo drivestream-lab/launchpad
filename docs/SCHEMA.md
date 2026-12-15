@@ -94,8 +94,8 @@ repos:
     required_checks:                # your CI's check names, per branch role
       feature: [pytest, bandit]
       integration: [pytest]
-    reviewers_extra:                # programme REVIEWERS lines after the contract's
-      - "src/payments/ @shop-qa blocking"
+    code_owners_extra:              # programme CODEOWNERS lines after the contract's
+      - "src/payments/ @shop-qa"
 
 # Programme-wide governance the contract declares
 programme_code: SHOP        # {prog} in the item id formats
@@ -155,7 +155,7 @@ recommendation, and writes each answer, even one equal to the default.
 | `required_checks` | `{branch-role: [check-name]}`, roles from `branches.roles` | the seeded `ci.yml` jobs (`ci`) on every role its pull requests run on | The programme's own CI checks that rulesets require on top of the contract's policy checks. Unset, the `ci` job launchpad seeds is required on integration, feature and release; set it to the checks your CI posts, or `{}` to require none. |
 | `code` | a code matching `item_id.code_pattern` (`^[A-Z][A-Z0-9]{1,9}$`) | none | The repo's short code, `{repo}` in the item id formats (the repo that holds the intake issue). Required on every repo once an effective format names `{repo}` (the default bug, chore and incident-fix formats do); codes are unique in the programme. The interview recommends one from the repo name without the programme prefix (`shop-api` → API). |
 | `check_apps` | `{check-name: GitHub App slug}` | {} | launchpad mechanics. Every required check is pinned to GitHub Actions (`integration_id` 15368), the seeded `ci` job included, so a status posted by hand never satisfies it. Name a check here only when another GitHub App posts it (e.g. `{sonarcloud: sonarcloud}`); `apply-rulesets` resolves the slug to the App's id and pins the check to it. |
-| `reviewers_extra` | REVIEWERS lines `path @owner blocking\|advisory` | [] | launchpad mechanics. Rendered after the contract's lines under a `# programme` marker; an owner that names a declared team becomes `@org/team`. A path the contract already owns is refused (the contract's line wins). No catch-all blocking. |
+| `code_owners_extra` | CODEOWNERS lines `path @owner` | [] | launchpad mechanics. Rendered after the contract's lines under a `# programme` marker; an owner that names a declared team becomes `@org/team`. A path the contract already owns is refused (the contract's line wins). The owners approve a task pull request at the `code-owner` task gate level. |
 
 ### Programme
 
@@ -196,7 +196,7 @@ governance stack_profiles key == repos.<name>.stack == harness profiles.<key>
 Profile aliases are refused. A stack is not a team (one team may own many
 stacks), and a scaffold flavour is not a stack. A repo has one stack.
 CODEOWNERS is not per stack: `apply-harness` renders it from the contract's
-REVIEWERS lines plus the repo's `reviewers_extra`.
+code owners (`github.code_owners`) plus the repo's `code_owners_extra`.
 
 Add a stack only when it needs a different constitution, a different repo
 layout (source roots, ADR folder) or a different skill lane. To add one:
@@ -249,7 +249,7 @@ profiles:
     skills:
       - repo: prayog-skills
         # illustrative — tenant chooses the tag
-        ref: v3.0.0-rc.8
+        ref: v3.0.0-rc.9
     skill_runtimes:
       - .agents/skills
       - .claude/skills
@@ -261,7 +261,7 @@ profiles:
       ref: v2.1.0
     skills:
       - repo: prayog-skills
-        ref: v3.0.0-rc.8
+        ref: v3.0.0-rc.9
     skill_runtimes:
       - .agents/skills
       - .claude/skills
@@ -272,7 +272,7 @@ profiles:
       ref: v0.1.5
     skills:
       - repo: prayog-skills
-        ref: v3.0.0-rc.8
+        ref: v3.0.0-rc.9
 
   flink:
     constitution:
@@ -280,7 +280,7 @@ profiles:
       ref: v0.3.1
     skills:
       - repo: prayog-skills
-        ref: v3.0.0-rc.8
+        ref: v3.0.0-rc.9
 
   edge-agent:
     constitution:
@@ -288,7 +288,7 @@ profiles:
       ref: v0.1.0
     skills:
       - repo: prayog-skills
-        ref: v3.0.0-rc.8
+        ref: v3.0.0-rc.9
 
 repos:
   special-repo: python-backend
@@ -308,11 +308,10 @@ pinned is the one this launchpad carries the contract of (its pin decision).
 
 **Identity equality:** skill names resolve from prayog `profiles/{stack_key}.yaml`
 (same string as the harness profile name). Profile aliases are **rejected**.
-Lane lists (`requirements_skills` for `meta-pm`, `development_skills` for app
-profiles) plus required `forge_skills`. Enabler skills (they help a programme set
-up its own tooling against the contract, sit on no lane and sign nothing) are
-listed in the prayog profile's `development_skills`; there is no separate
-`enabler_skills` key. They mount and update exactly like lane skills, and the
+The profile's one `skills:` list names every skill the repo mounts (lane skills, forge skills and
+enablers alike); each must be a package on the pin (`skills/{name}/` or `skills/forge/{name}/`), or
+apply-harness refuses. Enabler skills help a programme set up its own tooling against the contract, sit on
+no lane and sign nothing. They mount and update exactly like lane skills, and the
 prayog skills catalog says which skills are enablers.
 
 **`community_skills`** (optional, per profile): `{source: org/repo, ref, skill}`.
@@ -408,6 +407,25 @@ services:
   #   description: Core platform microservice
   #   status: planned
   #   teams: [platform-core]
+```
+
+**rc.9 — the Backstage entity model.** Each service also names `owner` (its
+team; required for a live repo, defaulting to its first team), `type` (`service`,
+`meta`, `library` or `infra`), `kind` (`backend`, `frontend`, …), `domain`, and
+the contracts it `providesApis` and `consumesApis` (ids like `ctr-01`) and what it
+`dependsOn` — Backstage's names, so a programme with Backstage reuses its
+catalog. This is setup: the solution lane (`/map-impact`, the solution gate)
+reads it to find the repos a change touches; launchpad validates it and does
+nothing with an item.
+
+```yaml
+  kola-orders:
+    stack: python-backend
+    status: live
+    owner: orders-design
+    kind: backend
+    providesApis: [ctr-01]
+    consumesApis: [ctr-05]
 ```
 
 ---

@@ -1,4 +1,4 @@
-"""Issue forms, one per kind the pinned contract names (rc.7 L7).
+"""Issue forms, one per kind the pinned contract names.
 
 The kinds, their labels (`kind/<kind>`) and the attributes come from the
 contract; launchpad writes the GitHub form files and decides none of it.

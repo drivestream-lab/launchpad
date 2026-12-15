@@ -5,7 +5,7 @@ PM workspace for **{{ORG}}** (`{{META_REPO}}`).
 <!-- launchpad:harness-start -->
 ## Harness (managed by launchpad — do not edit)
 
-Installed under **`.harness/skills/<skill>/`** (hub) mirrored to **`.agents/skills/`** and **`.claude/skills/`**:
+Installed under **`.harness/skills/<skill>/`** (hub) mirrored to {{SKILL_RUNTIMES}}:
 
 - Prayog PM bundle @ **{{AGENT_SKILLS_REF}}**: {{AGENT_SKILLS_SLASH_LIST}}
 - Walk: `/write-outline` → `/write-prd` → `/run-readiness` (PM, in a fresh chat; it asks the promote question) → `/write-prd` promote → `/sign-gate`. `/ground-prd` is on the service repo.
@@ -15,6 +15,11 @@ Pin record: [`.harness-pin.yaml`](.harness-pin.yaml) (`profile: meta-pm`).
 Human walk: `prayog-skills/docs/guide.md`.
 
 Re-sync after clone: `launchpad apply-harness --meta --apply`
+
+**Do not edit** `prayog-skills/`, `.harness/` or `.cursor/rules/`: they are the harness launchpad sets up.
+A defect in it (a wrong check, two scripts that disagree, a wrong profile) is a stop, fixed through
+launchpad or upstream in prayog-skills; every check refuses `harness-modified` until it is restored. Only
+`launchpad apply-harness` changes it.
 
 ### Delivery bootstrap
 

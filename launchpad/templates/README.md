@@ -13,7 +13,7 @@ lock owns those.
 | `prayog-skills/` (submodule) and community skill submodules under `.harness/community/` | `skills[].ref` and `community_skills` |
 | `.harness/skills/`, `.agents/skills/`, `.claude/skills/` | links to the pinned skills (gitignored; every machine re-runs `apply-harness`) |
 | `.harness-pin.yaml` | generated from the harness profile (written once) |
-| `REVIEWERS`, `.github/CODEOWNERS` | the contract's REVIEWERS lines for the repo role, then the repo's `reviewers_extra` |
+| `.github/CODEOWNERS` | the contract's code owners for the repo role, then the repo's `code_owners_extra` |
 | `.launchpad/labels.yaml`, `.launchpad/ruleset.yaml` | the contract's labels and rulesets |
 | artifact folders (`docs/…`) | the contract's repo layout for the role |
 | `.github/workflows/policy*.yml`, `.github/prayog/policy.json`, `.github/prayog/policy_eval.py` | the generated policy checks (contract + governance) |
