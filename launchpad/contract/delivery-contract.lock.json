@@ -49,6 +49,12 @@
       "lifecycle": "walk-time",
       "drop-at": "prd"
     },
+    "decision-packet": {
+      "role": "meta",
+      "path": "docs/readiness/{id}/decisions.md",
+      "lifecycle": "walk-time",
+      "drop-at": "prd"
+    },
     "grounding-report": {
       "role": "service",
       "path": "docs/grounding/{id}/report.md",
@@ -72,6 +78,12 @@
       "path": "docs/grounding/{id}/intake.md",
       "lifecycle": "walk-time",
       "drop-at": "spec"
+    },
+    "intake-local": {
+      "role": "any",
+      "path": "docs/intake/{id}.md",
+      "lifecycle": "keep-on-integration",
+      "drop-at": null
     },
     "finding": {
       "role": "meta",
@@ -283,6 +295,13 @@
       "path": "docs/ux/{id}.md",
       "lifecycle": "walk-time",
       "drop-at": "closure"
+    },
+    "ux-review": {
+      "status": "provisioned",
+      "role": "meta",
+      "path": "docs/ux/{id}/review.md",
+      "lifecycle": "walk-time",
+      "drop-at": "ux"
     }
   },
   "attestation_digest": {
@@ -510,7 +529,8 @@
     "integrate": "integrate",
     "solution": "solution",
     "contract": "contract",
-    "plan": "plan"
+    "plan": "plan",
+    "ux": "ux"
   },
   "gates": {
     "outline": {
@@ -544,6 +564,8 @@
       "profiles": [
         "meta-pm"
       ],
+      "packet": "decision-packet",
+      "review": "prd_review.py",
       "escalation": "prd-escalation"
     },
     "spec": {
@@ -913,6 +935,14 @@
       ],
       "default": true
     },
+    "gate_self_sign": {
+      "scope": "programme",
+      "values": [
+        true,
+        false
+      ],
+      "default": false
+    },
     "kind_flows": {
       "scope": "programme",
       "shape": "kind: {flow, integrate_decider}",
@@ -1024,6 +1054,26 @@
         "lives_in": "prd",
         "manifest_key": "decisions"
       },
+      "STA": {
+        "name": "domain state",
+        "namespace": "product",
+        "minted_by": "write-prd",
+        "lives_in": "prd",
+        "manifest_key": "states"
+      },
+      "MSG": {
+        "name": "message",
+        "namespace": "product",
+        "minted_by": "write-prd",
+        "lives_in": "prd",
+        "manifest_key": "messages"
+      },
+      "SCP": {
+        "name": "scope item",
+        "namespace": "product",
+        "minted_by": "write-outline",
+        "lives_in": "outline"
+      },
       "GRI": {
         "name": "grounding item",
         "namespace": "spec",
@@ -1083,7 +1133,12 @@
           "C4",
           "C5",
           "C6",
-          "C7"
+          "C7",
+          "C8",
+          "C9",
+          "C10",
+          "C11",
+          "C12"
         ]
       },
       "R": {
@@ -1106,7 +1161,10 @@
           "R12",
           "R13",
           "R14",
-          "R15"
+          "R15",
+          "R16",
+          "R17",
+          "R18"
         ]
       },
       "V": {
@@ -1315,6 +1373,9 @@
         "block": "review",
         "skill": "triage-item",
         "role": "product-manager",
+        "produces": [
+          "intake-local"
+        ],
         "next": "write-outline"
       },
       {
@@ -1348,7 +1409,8 @@
         "answers": "product-manager",
         "produces": [
           "readiness-report",
-          "question-log"
+          "question-log",
+          "decision-packet"
         ],
         "next": "prd"
       },
@@ -1647,6 +1709,9 @@
         "block": "review",
         "skill": "triage-item",
         "role": "product-manager",
+        "produces": [
+          "intake-local"
+        ],
         "next": "ground-prd"
       },
       {
@@ -1771,6 +1836,9 @@
         "block": "review",
         "skill": "triage-item",
         "role": "product-manager",
+        "produces": [
+          "intake-local"
+        ],
         "next": "ground-prd"
       },
       {
@@ -1895,6 +1963,9 @@
         "block": "review",
         "skill": "triage-item",
         "role": "product-manager",
+        "produces": [
+          "intake-local"
+        ],
         "next": "wave-loop"
       },
       {
@@ -1987,6 +2058,9 @@
         "block": "review",
         "skill": "triage-item",
         "role": "product-manager",
+        "produces": [
+          "intake-local"
+        ],
         "next": "spike-record"
       },
       {
@@ -2005,6 +2079,9 @@
         "block": "review",
         "skill": "triage-item",
         "role": "product-manager",
+        "produces": [
+          "intake-local"
+        ],
         "next": "write-tests"
       },
       {
@@ -2094,6 +2171,9 @@
         "block": "review",
         "skill": "triage-item",
         "role": "product-manager",
+        "produces": [
+          "intake-local"
+        ],
         "next": "rollout"
       },
       {
@@ -2112,6 +2192,9 @@
         "block": "review",
         "skill": "triage-item",
         "role": "product-manager",
+        "produces": [
+          "intake-local"
+        ],
         "next": "ground-prd"
       },
       {
@@ -2235,6 +2318,9 @@
         "block": "review",
         "skill": "triage-item",
         "role": "product-manager",
+        "produces": [
+          "intake-local"
+        ],
         "next": "ground-prd"
       },
       {
@@ -2946,9 +3032,13 @@
       "skills": [
         "write-outline",
         "write-prd",
-        "run-readiness"
+        "run-readiness",
+        "resolve-decisions"
       ],
-      "judge": "run-readiness"
+      "judge": "run-readiness",
+      "support": [
+        "strategy-red-team"
+      ]
     },
     "spec": {
       "personas": [
@@ -3195,6 +3285,7 @@
       },
       "loop": {
         "max-rounds": 5,
+        "max-questions": 15,
         "on-exhausted": "escalate",
         "kind": "prd-escalation"
       },
@@ -3202,7 +3293,8 @@
       "validator": "readiness_lint.py",
       "produces": [
         "readiness-report",
-        "question-log"
+        "question-log",
+        "decision-packet"
       ],
       "consumes": [
         {
@@ -3214,6 +3306,20 @@
           "mandatory": false
         }
       ],
+      "forge": {
+        "commit_workspace": "required"
+      }
+    },
+    "resolve-decisions": {
+      "type": "skill",
+      "lane": "pm",
+      "profile": "meta-pm",
+      "outcomes": {
+        "pass": "run-readiness",
+        "failed": "stop"
+      },
+      "handoff_from": "decision-packet",
+      "validator": "questions_lint.py",
       "forge": {
         "commit_workspace": "required"
       }
@@ -4090,11 +4196,32 @@
       "lane": "ux",
       "profile": "meta-pm",
       "outcomes": {
-        "pass": "ux",
+        "pass": "ux-pr-action",
         "findings": "design-ux",
         "failed": "stop"
       },
+      "produces": [
+        "ux-review"
+      ],
       "status": "provisioned"
+    },
+    "ux-pr-action": {
+      "type": "external-action",
+      "outcomes": {
+        "pass": "ux",
+        "revise": "design-ux",
+        "failed": "stop"
+      },
+      "status": "provisioned",
+      "forge": {
+        "action": "open_pr",
+        "revise_labels": [
+          "ux/revised"
+        ],
+        "requires": [
+          "title"
+        ]
+      }
     },
     "ux": {
       "type": "gate",
@@ -4194,6 +4321,7 @@
       "org": "the programme org",
       "task_gate": "a task_gates level",
       "independent": "governance verify_independent",
+      "gate_self_sign": "governance gate_self_sign — a gate's decider may sign papers they authored, recorded on the attestation",
       "wave_signoff": "a wave_signoff option",
       "verified_label": "task/verified",
       "guarded_paths": "[{path, deciders: [login]}]",
@@ -4256,6 +4384,7 @@
       "scenario",
       "example",
       "recommendation",
+      "rests-on",
       "options",
       "raiser",
       "blocks",
