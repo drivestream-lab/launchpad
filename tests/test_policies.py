@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 import yaml
@@ -13,7 +14,7 @@ from launchpad.v3.contract import load_lock
 from launchpad.v3.policies import (
     EVALUATOR, EVENT_POLICY_ALLOW, EVENT_POLICY_REST, GITHUB_ACTIONS_APP_ID, actions_event_policies, branch_names,
     decider_drift, drift, ensure_event_policies, event_policy_problems, generated_files, list_event_policies, harness_pr_approval,
-    policy_config, pr_needs, standing_branches,
+    policy_config, standing_branches,
 )
 from launchpad.v3.codeowners import render_codeowners
 from launchpad.v3.ruleset import BypassError, github_rulesets, resolve_bypass, ruleset_drift, ruleset_payload
@@ -301,30 +302,6 @@ def test_actions_event_policies_are_idempotent_by_name() -> None:
     assert event_policy_problems(live[:1], want) == [f"Actions event policy {EVENT_POLICY_REST} is missing"]
 
 
-def test_status_says_what_each_pull_request_needs() -> None:
-    gov = _gov({"agents": [{"login": "shop-bot", "type": "machine-user", "model": "m1"}],
-                "autonomy": {"sign": {"integrate": {"*": "agent"}}}},
-               repo={"task_gate": "reviewed", "wave_signoff": "label", "required_checks": {"integration": ["pytest"]}})
-    rows = pr_needs(LOCK, gov, "shop-api", "service", ROLES)
-    task = next(r for r in rows if r.startswith("task PR"))
-    assert "task/verified" in task and "approval on the head by a non-author" in task
-    assert any(r.startswith("closeout PR") and "wave/accepted" in r for r in rows)
-    integrate = next(r for r in rows if r.startswith("integrate PR"))
-    assert "({kind}/{id}-integrate → develop)" in integrate and "shop-rel" in integrate and "shop-bot" in integrate
-    assert "it contains the tip of feature/{id}" in integrate and "policy-audit finding on feature/{id}" in integrate
-    assert integrate.endswith("after the merge delete feature/{id}")
-    assert "up to date with develop" in integrate and "pytest" in integrate and "policy-audit" in integrate
-    assert any(r.startswith("harness PR") and "shop-ops" in r for r in rows)
-    assert rows[-1].startswith("every PR") and "shop-rel" in rows[-1]
-    meta = pr_needs(LOCK, gov, "shop-meta", "meta", ROLES)
-    assert not any(r.startswith("task PR") for r in meta) and any(r.startswith("prd PR") for r in meta)
-    prd = next(r for r in meta if r.startswith("prd PR"))
-    assert "an attestation on the head by a shop-pm (intent-decider) member (/sign-gate prd <id>" in prd
-    assert "attestation on the head" in integrate and "approval" not in integrate.split("policy-gate: ", 1)[1].split(";")[0]
-    harness = next(r for r in rows if r.startswith("harness PR"))
-    assert "shop-ops (housekeeping-decider) approval on the head" in harness
-
-
 def test_harness_pin_pr_names_who_approves() -> None:
     gov = _gov()
     note = harness_pr_approval(LOCK, _gov({"verify_independent": False}), ROLES, ["prayog-skills", "AGENTS.md"])
@@ -350,7 +327,7 @@ def test_status_policy_section_reports_drift_with_the_fix(tmp_path, capsys, monk
     h = SimpleNamespace(delivery_roles=ROLES)
     assert _print_policy_checks(repo, "acme", "shop-api", gov, h, "--repo shop-api") == ""
     out = capsys.readouterr().out
-    assert "task PR (" in out and "integrate PR (" in out and "not checked on GitHub" in out
+    assert "task PR (" not in out and "integrate PR (" not in out and "not checked on GitHub" in out
     cfg = json.loads((repo / ".github/prayog/policy.json").read_text(encoding="utf-8"))
     cfg["gates"]["integrate"]["deciders"] = ["rel", "gone"]
     (repo / ".github/prayog/policy.json").write_text(json.dumps(cfg), encoding="utf-8")
@@ -361,12 +338,14 @@ def test_status_policy_section_reports_drift_with_the_fix(tmp_path, capsys, monk
 
 
 class _Forge:
-    """A fake forge: canned GET responses by path (anything else is empty)."""
+    """A fake forge: canned GET responses by path (anything else is empty); records each path read."""
 
     def __init__(self, data: dict) -> None:
         self.data = data
+        self.read: list[str] = []
 
     def rest(self, method, path, **kwargs):
+        self.read.append(path)
         return self.data.get(path, [])
 
     def close(self) -> None:
@@ -396,19 +375,9 @@ FORGE = {
 }
 
 
-def test_unlisted_bots_are_found_by_what_they_did() -> None:
-    from launchpad.v3.policies import unlisted_bots
-    got = unlisted_bots(_Forge(FORGE), "acme", "shop-api", ["shop-bot"], "task/verified")
-    assert got == {"octo-agent[bot]": ["reviewed #12", "set task/verified on #9", "merged #9"],
-                   "helper-app[bot]": ["attested #12"]}
-    assert unlisted_bots(_Forge(FORGE), "acme", "shop-api", ["shop-bot", "octo-agent[bot]", "helper-app[bot]"],
-                         "task/verified") == {}
-
-
-
-
-def test_status_policy_section_with_a_token_shows_pull_requests_and_unlisted_bots(tmp_path, capsys,
-                                                                                  monkeypatch) -> None:
+def test_status_never_reads_delivery(tmp_path, capsys, monkeypatch) -> None:
+    """Negative test (#202): status reports setup only — it never reads pull requests, issues (policy-audit
+    findings) or bypassed pushes, even with a token and open pull requests by unlisted bots on the forge."""
     from types import SimpleNamespace
 
     import launchpad.github_client as ghc
@@ -416,16 +385,16 @@ def test_status_policy_section_with_a_token_shows_pull_requests_and_unlisted_bot
 
     monkeypatch.setenv("GITHUB_TOKEN", "t")
     monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
-    monkeypatch.setattr(ghc, "GitHubClient", lambda dry_run=False: _Forge(FORGE))
+    forge = _Forge(FORGE)
+    monkeypatch.setattr(ghc, "GitHubClient", lambda dry_run=False: forge)
     gov = _gov({"agents": [{"login": "shop-bot", "type": "machine-user", "model": "m1"}]})
     repo = tmp_path / "shop-api"
     repo.mkdir()
     _print_policy_checks(repo, "acme", "shop-api", gov, SimpleNamespace(delivery_roles=ROLES), "--repo shop-api")
     out = capsys.readouterr().out
-    assert "#12 feature/INIT-SHOP-012" not in out  # no item progress (open pull requests) in status
-    warn = next(ln for ln in out.splitlines() if "octo-agent[bot]" in ln)
-    assert warn.strip().startswith("[!]") and "not listed under agents: in governance-acme.yaml" in warn
-    assert "list it under agents:" in warn and "remove its access" in warn and "shop-bot is a bot" not in out
+    delivery = [p for p in forge.read if re.search(r"/(pulls|issues)\b|rule-suites", p)]
+    assert not delivery, f"status read delivery: {delivery}"
+    assert "octo-agent[bot]" not in out and "#12" not in out and "finding" not in out and "bypassed" not in out
 
 
 def test_policy_json_carries_every_branch_kind_and_the_containment_rule_from_the_lock() -> None:
@@ -436,15 +405,6 @@ def test_policy_json_carries_every_branch_kind_and_the_containment_rule_from_the
     assert cfg["routes"]["integrate"] == {"from": "integrate", "into": "integration"}
     rule = LOCK["gates"]["integrate"]["contains"]
     assert cfg["gates"]["integrate"]["contains"] == {k: rule[k] for k in ("branch", "applies_to", "refuses")}
-
-
-# ── the next delivery step per item (never the first skill again while in build) ──────
-
-NAMES = {"integration": "develop", "feature": "feature/{id}", "release": "main"}
-
-
-
-
 
 
 def test_policy_json_carries_the_item_id_formats_and_codes() -> None:
@@ -569,25 +529,6 @@ def test_apply_reserves_its_harness_id_before_anything_is_pushed(tmp_path, monke
 
 
 
-
-
-def test_status_warns_when_one_identity_is_the_only_verifier() -> None:
-    from launchpad.v3.policies import independence_warning
-    cfg = _config(_gov({"verifiers": "shop-qa"}, repo={"task_gate": "verified"}))
-    got = independence_warning(cfg, "--repo shop-api")
-    assert got.startswith("only quinn may verify task pull requests") and "add a verifier to shop-qa" in got
-    assert "launchpad apply-harness --repo shop-api --apply" in got and "new PR" in got
-    assert independence_warning(_config(_gov(repo={"task_gate": "verified"})), "--repo shop-api") == ""  # many people
-    assert independence_warning(_config(_gov({"verifiers": "shop-qa"}, repo={"task_gate": "open"})), "--repo x") == ""
-
-
-def test_meta_has_no_task_pull_requests_so_no_single_verifier_warning() -> None:
-    """LP-10: the warning is for repos that take task pull requests; meta builds nothing."""
-    from launchpad.v3.policies import has_task_prs, independence_warning
-    assert has_task_prs(LOCK, "service") and not has_task_prs(LOCK, "meta")
-    cfg = _config(_gov({"verifiers": "shop-qa"}), "shop-meta", "meta")
-    assert independence_warning(cfg, "--meta", has_task_prs(LOCK, "meta")) == ""
-    assert not any(r.startswith("task PR") for r in pr_needs(LOCK, _gov(), "shop-meta", "meta", ROLES))
 
 
 def test_drift_reads_the_integration_branch_not_the_checked_out_one(tmp_path) -> None:

@@ -573,59 +573,6 @@ def default_branch_problems(client: Any, org: str, repo: str, integration: str, 
     return []
 
 
-def open_audit_findings(client: Any, org: str, repo: str) -> list[dict[str, Any]]:
-    """Open policy-audit issues (an ungated change on a governed branch)."""
-    from launchpad.v3.policy_eval import audit_prefix
-    rows = client.rest("GET", f"/repos/{org}/{repo}/issues", params={"state": "open", "per_page": 100}) or []
-    head = audit_prefix("").split(" on ", 1)[0]
-    return [i for i in rows if "pull_request" not in i and str(i.get("title") or "").startswith(head)]
-
-
-def finding_facts(client: Any, org: str, repo: str, number: int) -> Any:
-    """The merged pull request a policy-audit finding names, as the evaluator's Facts (authors, head, files)."""
-    from launchpad.v3.policy_eval import Facts, commit_facts
-    pr = client.rest("GET", f"/repos/{org}/{repo}/pulls/{number}") or {}
-    commits = client.rest("GET", f"/repos/{org}/{repo}/pulls/{number}/commits", params={"per_page": 100}) or []
-    files = client.rest("GET", f"/repos/{org}/{repo}/pulls/{number}/files", params={"per_page": 100}) or []
-    return Facts(number=number, head_sha=pr["head"]["sha"], head_ref=pr["head"]["ref"], base_ref=pr["base"]["ref"],
-                 opener=(pr.get("user") or {}).get("login") or "", title=str(pr.get("title") or ""),
-                 commits=[commit_facts(c) for c in commits],
-                 files=[{"filename": x["filename"], "status": x.get("status", "")} for x in files])
-
-
-def audit_finding_rows(client: Any, org: str, repo: str, config: dict[str, Any], issues: list[dict[str, Any]],
-                       lp: str, flag: str) -> list[tuple[str, str]]:
-    """(row, fix) per open policy-audit issue. The fix is the repair command filled in for the merged pull request
-    the finding names; when every decider who may sign that repair is one of its authors (independence), it is
-    adding a second human to the decider team instead."""
-    import re as _re
-    from launchpad.v3.policy_eval import authors, repair_hint, repair_pool
-    out = []
-    for issue in issues:
-        n, title = issue.get("number"), str(issue.get("title") or "")
-        branch = title.split(" on ", 1)[1].rsplit(" (", 1)[0] if " on " in title else ""
-        m = _re.search(r"PR #(\d+)", str(issue.get("body") or ""))
-        f = finding_facts(client, org, repo, int(m.group(1))) if m and branch else None
-        repair = repair_hint(config, branch, f)
-        row = f"open policy-audit finding #{n}: {title}"
-        if f is not None:
-            pool, teams = repair_pool(config, branch, f)
-            if teams and not pool:
-                team = " or ".join(teams)
-                fix = (f"add a second human to {team} (members under teams: in governance-{org}.yaml), then: "
-                       f"{lp}init-client --meta --apply, then: {lp}apply-harness {flag} --apply and land it; "
-                       f"then they run {repair} and close issue #{n}")
-                out.append((f"{row} — nobody may sign its repair: every decider who may sign it is an author of "
-                            f"PR #{f.number} ({', '.join(sorted(authors(config, f)))}), and the signer must not be an author; "
-                            f"{fix}", fix))
-                continue
-            fix = f"{repair} (signed by {' or '.join(pool)}), then close issue #{n}"
-        else:
-            fix = f"{repair}, or revert it through a pull request; then close issue #{n}"
-        out.append((f"{row} — {fix}; policy-gate refuses pull requests from {branch or 'that branch'} until it is "
-                    f"closed", fix))
-    return out
-
 
 # ── Actions event policies (public repos block pull_request_target unless a policy allows it) ──
 
@@ -673,85 +620,6 @@ def list_event_policies(client: Any, org: str, repo: str) -> list[dict[str, Any]
             for p in got.get("policies") or [] if p.get("source_type", "Repository") == "Repository"]
 
 
-def parallel(read: Callable[[Any], Any], items: list[Any], workers: int = 8) -> list[Any]:
-    """read(item) for each item, several at a time (independent GitHub reads), in order."""
-    if len(items) < 2:
-        return [read(i) for i in items]
-    from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(max_workers=min(workers, len(items))) as pool:
-        return list(pool.map(read, items))
-
-
-def _is_bot(user: dict[str, Any] | None) -> bool:
-    """A bot account: a login ending in [bot] or a GitHub App user (type Bot)."""
-    user = user or {}
-    return str(user.get("login") or "").endswith("[bot]") or user.get("type") == "Bot"
-
-
-def unlisted_bots(client: Any, org: str, repo: str, agents: list[str], verified_label: str,
-                  recent: int = 10) -> dict[str, list[str]]:
-    """Bot accounts that reviewed, attested, set the verified label or merged in the repo's `recent` most
-    recently updated pull requests without being listed under governance agents (the policy checks count
-    them as people: agents.unlisted). login → acts, e.g. ['reviewed #12', 'merged #9']."""
-    from launchpad.v3.policy_eval import parse_attestation
-    found: dict[str, list[str]] = {}
-
-    def note(user: dict[str, Any] | None, act: str) -> None:
-        login = str((user or {}).get("login") or "")
-        if login and _is_bot(user) and login not in agents and act not in found.setdefault(login, []):
-            found[login].append(act)
-
-    prs = client.rest("GET", f"/repos/{org}/{repo}/pulls",
-                      params={"state": "all", "sort": "updated", "direction": "desc", "per_page": recent}) or []
-
-    def reads(n: int) -> tuple[list[Any], list[Any], list[Any]]:
-        return tuple(client.rest("GET", f"/repos/{org}/{repo}/{tail}", params={"per_page": 100}) or []
-                     for tail in (f"pulls/{n}/reviews", f"issues/{n}/comments", f"issues/{n}/events"))
-
-    numbers = [pr["number"] for pr in prs[:recent]]
-    for n, (reviews, comments, events) in zip(numbers, parallel(reads, numbers)):
-        for r in reviews:
-            if r.get("state") in ("APPROVED", "CHANGES_REQUESTED"):
-                note(r.get("user"), f"reviewed #{n}")
-            if parse_attestation(r.get("body") or "") is not None:
-                note(r.get("user"), f"attested #{n}")
-        for c in comments:
-            if parse_attestation(c.get("body") or "") is not None:
-                note(c.get("user"), f"attested #{n}")
-        for e in events:
-            if e.get("event") == "labeled" and (e.get("label") or {}).get("name") == verified_label:
-                note(e.get("actor"), f"set {verified_label} on #{n}")
-            elif e.get("event") == "merged":
-                note(e.get("actor"), f"merged #{n}")
-    return {k: v for k, v in found.items() if v}
-
-
-def has_task_prs(lock: dict[str, Any], repo_role: str) -> bool:
-    """The repo takes task pull requests: the task gate (the one task_gates levels) applies to its role (a meta
-    repo builds nothing, so it has none)."""
-    from launchpad.v3.governance_check import gate_applies, task_gate_id
-    task = task_gate_id(lock)
-    return bool(task) and gate_applies(str(lock["gates"][task].get("repo_role") or "any"), repo_role)
-
-
-def independence_warning(config: dict[str, Any], flag: str, has_tasks: bool = True) -> str:
-    """'' when the repo has no task pull requests (has_tasks: has_task_prs) or at least two identities may verify
-    them, else the warning: once the only verifier commits to a task (a conflict fix, a fixup), nobody
-    independent is left to verify it."""
-    from launchpad.v3.policy_eval import allowed, known_identities
-    if (not has_tasks or "verified" not in (config.get("task_gate_needs") or [])
-            or not config.get("independent", True)):
-        return ""
-    pool = [p for p in (config.get("verifiers") or known_identities(config)) if allowed(config, "verify", "*", p)]
-    if len(pool) >= 2:
-        return ""
-    team = config.get("verifiers_team") or "a verifiers team (governance verifiers:)"
-    who = pool[0] if pool else "nobody"
-    return (f"only {who} may verify task pull requests: once {'they commit' if pool else 'anyone commits'} to a task "
-            f"(a conflict fix, a fixup), nobody independent is left to verify it — add a verifier to {team} and run "
-            f"launchpad apply-harness {flag} --apply, or have the agent redo such a change in a new PR (close the old one "
-            f"and delete its branch first)")
-
 
 def ensure_event_policies(client: Any, org: str, repo: str, lock: dict[str, Any]) -> list[str]:
     """Create or update policies A and B by name (idempotent). Returns what it did, one line each."""
@@ -772,12 +640,6 @@ def ensure_event_policies(client: Any, org: str, repo: str, lock: dict[str, Any]
 
 # ── what a pull request needs (status rows, NEXT hints) ──────────────────────
 
-_NEED_TEXT = {
-    "verified": "{label} set by a non-author who verified it (verify: {verify})",
-    "approval": "an approval on the head by a non-author (review: {review})",
-    "code-owner-approval": "an approval on the head from the code owners of every changed file (CODEOWNERS)",
-}
-
 
 def _who_signs(lock: dict[str, Any], gov: Any, delivery_roles: dict[str, str], gate: str, kind: str = "*") -> str:
     spec = lock["gates"][gate]
@@ -793,105 +655,6 @@ def _who_signs(lock: dict[str, Any], gov: Any, delivery_roles: dict[str, str], g
     return f"a {team} ({decider}) approval on the head" + (f", or an attestation by {' / '.join(agents)}" if agents else "")
 
 
-def guard_note(lock: dict[str, Any], delivery_roles: dict[str, str]) -> str:
-    out = []
-    for g in (lock.get("task_gates") or {}).get("guarded_paths") or []:
-        team = str((delivery_roles or {}).get(g["decider"]) or f"<team for {g['decider']}>")
-        out.append(f"a change under {g['path']} also needs a {team} approval")
-    return "; ".join(out)
-
-
-def pr_needs(lock: dict[str, Any], gov: Any, repo: str, repo_role: str, delivery_roles: dict[str, str]) -> list[str]:
-    """What each kind of pull request into this repo needs before it merges, one row each."""
-    from launchpad.v3.governance_check import gate_applies
-    names = branch_names(lock, gov.policy)
-    b = lock["branches"]
-    required = gov.required_checks(repo)
-
-    def checks(role: str) -> str:
-        own = required.get(role) or []
-        return f"; checks: {', '.join(own)}" if own else ""
-
-    rows = []
-    if has_task_prs(lock, repo_role):
-        level = gov.task_gate(repo)
-        needs = [_NEED_TEXT[n].format(label=lock["policy_json"]["shape"]["verified_label"],
-                                      verify=gov.autonomy_for("verify", "*"), review=gov.autonomy_for("review", "*"))
-                 for n in gov.task_gate_needs(repo)]
-        rows.append(f"task PR ({b['task']} → {names['feature']}), policy-review at {level}: "
-                    + ("; ".join(needs) or "required checks only") + checks("feature"))
-        setting = gov.wave_signoff(repo)
-        closeout = {"none": "required checks only",
-                    "label": f"{lock['wave_signoff']['label']} on the wave ticket (policy-gate)",
-                    "gate": f"{_who_signs(lock, gov, delivery_roles, lock['wave_signoff']['gate'])} (policy-gate, "
-                            f"{lock['wave_signoff']['gate']} gate)"}[setting]
-        rows.append(f"closeout PR ({b['closeout']} → {names['feature']}), wave sign-off {setting}: {closeout}"
-                    + checks("feature"))
-    for gate, spec in lock["gates"].items():
-        merge = spec.get("merge")
-        if spec.get("enforced_by") != "policy-gate" or not isinstance(merge, dict) or gate == lock["wave_signoff"]["gate"]:
-            continue
-        if not gate_applies(str(spec.get("repo_role") or "any"), repo_role):
-            continue
-        src = names.get(merge["from"]) or b.get(merge["from"], merge["from"])
-        extra = "; up to date with " + names[merge["into"]] if spec.get("up_to_date") == "required" else ""
-        audit = "; no open policy-audit finding on the head branch" if merge["from"] in (
-            (lock["policy_checks"].get("policy-audit") or {}).get("applies_to") or []) else ""
-        contains = spec.get("contains") or {}
-        if contains.get("branch"):
-            held = names.get(contains["branch"]) or b.get(contains["branch"], contains["branch"])
-            extra += f"; policy-merge-source: it contains the tip of {held}"
-            if contains["branch"] in ((lock["policy_checks"].get("policy-audit") or {}).get("applies_to") or []):
-                audit = f"; no open policy-audit finding on {held}"
-        after = [names.get(r) or b.get(r, r) for r in spec.get("deletes_after_merge") or []]
-        done = f"; after the merge delete {', '.join(after)}" if after else ""
-        rows.append(f"{gate} PR ({src} → {names[merge['into']]}), policy-gate: "
-                    f"{_who_signs(lock, gov, delivery_roles, gate)}{extra}{audit}{checks(merge['into'])}{done}")
-    note = guard_note(lock, delivery_roles)
-    if note:
-        rows.append(f"every PR: {note}")
-    return rows
-
-
-def _first_step(block: dict[str, Any]) -> dict[str, Any]:
-    """The block a loop or parallel starts with (itself for a step, review or gate)."""
-    while block.get("body"):
-        block = block["body"][0]
-    return block
-
-
-def _after_gate(graph: list[Any], gate: str) -> list[tuple[str, dict[str, Any]]] | None:
-    """What a kind graph runs after `gate` passes: [(when, block)], e.g. [('', build-task)] or, for a gate that
-    ends a loop's body, [('next <of>', the loop's first step), ('after the last <of>', what follows the loop)].
-    None when the gate is not on the graph."""
-    def search(blocks: list[Any], outer: list[tuple[str, dict[str, Any]]]) -> list[tuple[str, dict[str, Any]]] | None:
-        for i, b in enumerate(blocks):
-            rest = ([("", _first_step(blocks[i + 1]))] if i + 1 < len(blocks) else outer)
-            if b.get("block") == "gate" and b.get("id") == gate:
-                return rest
-            if b.get("body"):
-                inner = rest
-                if b.get("block") == "loop":
-                    inner = [(f"next {b.get('of', 'round')}", _first_step(b)),
-                             *[(f"after the last {b.get('of', 'round')}" + (f", {w}" if w else ""), x) for w, x in rest]]
-                got = search(b["body"], inner)
-                if got is not None:
-                    return got
-        return None
-    return search(graph, [])
-
-
-def _describe(lock: dict[str, Any], repo_role: str, block: dict[str, Any], item: str) -> str:
-    """A graph block as the command that runs it, naming the repo role where it runs when that is not this one."""
-    if block.get("block") == "gate":
-        skill = ((lock.get("nodes") or {}).get(block["id"]) or {}).get("skill")
-        return f"/{skill} {block['id']} {item}" if skill else f"the {block['id']} gate"
-    if block.get("block") == "stop":
-        return "done"
-    made = {(lock["artifacts"].get(a) or {}).get("role") for a in block.get("produces") or []} - {None, "any"}
-    where = next(iter(made)) if len(made) == 1 else ""
-    there = f" (in each {where} repo)" if where and where != repo_role and not (where == "service" and repo_role != "meta") else ""
-    return f"/{block.get('skill')} {item}{there}"
 
 
 def harness_pr_approval(lock: dict[str, Any], gov: Any, delivery_roles: dict[str, str], paths: list[str]) -> str:

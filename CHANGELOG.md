@@ -21,6 +21,12 @@ Launchpad is a setup tool and takes no part in delivery.
   contract's default; the governance-key questions, the generic contract
   questions (#195) and member lists are gone. Decider teams are read live
   (`decider_source: app-token`).
+- **`status` reports setup only** (#202): generated files, rulesets and their
+  configured bypass actors, default branch, Actions event policies, teams. It
+  no longer prints what each pull request needs, policy-audit findings and
+  repair hints, unlisted bots, pushes that bypassed the rulesets, the
+  independence warning or the governance echo; their helpers are removed. A
+  negative test fails if status reads pull requests or issues.
 
 ## [0.5.41-rc.1] — 2026-12-15
 

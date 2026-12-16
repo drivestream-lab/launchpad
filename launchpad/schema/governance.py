@@ -928,11 +928,6 @@ class GovernanceSchema:
                     return str(rule[key])
         return str(((self._lock.get("autonomy") or {}).get("values") or ["human"])[0])
 
-    def autonomy_summary(self) -> dict[str, str]:
-        """The programme-wide ('*') answer per act, for status."""
-        acts = (self._lock.get("autonomy") or {}).get("acts") or []
-        return {act: self.autonomy_for(act, "*", "*" if gate_keyed(self._lock, act) else None) for act in acts}
-
     def as_dict(self) -> dict[str, Any]:
         return {
             "apiVersion": API_VERSION,

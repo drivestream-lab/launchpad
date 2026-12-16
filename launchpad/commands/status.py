@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -46,7 +45,7 @@ from launchpad.harness.community_skills import community_skill_names
 from launchpad.clients import resolve_programme_workspace
 from launchpad.output import CommandReport
 from launchpad.programme.board_binding import resolve_board_binding
-from launchpad.harness.paths import HARNESS_PROFILE_REL, PM_HARNESS_PROFILE, PRAYOG_SKILLS_SUBMODULE_REL
+from launchpad.harness.paths import PM_HARNESS_PROFILE, PRAYOG_SKILLS_SUBMODULE_REL
 from launchpad.harness.skills_materialize import all_runtime_skills_present, hub_skill_present, runtime_skill_present
 from launchpad.harness.submodules import local_head_sha, resolve_origin_tip_sha
 from launchpad.harness.skills_resolve import (
@@ -486,15 +485,6 @@ def _print_delivery_gates_check(
     return drift
 
 
-def _print_governance_section(gov: Any, repo: str) -> None:
-    """The repo's governance as the contract reads it: task-gate level, wave sign-off, checks, flows, autonomy."""
-    from launchpad.v3.contract import load_lock
-    from launchpad.v3.governance_check import governance_rows
-    _section("Governance")
-    for mark, text in governance_rows(gov, repo, load_lock()):
-        print(f"  [{mark}] {text}")
-
-
 # ── Main ─────────────────────────────────────────────────────────────────────
 
 
@@ -747,18 +737,15 @@ def _landed_lock(repo_path: Path, ref: str, h: Any, local: dict) -> tuple[dict |
 
 
 def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any, flag: str) -> str:
-    """The generated policy checks: what each pull request needs, whether the generated
-    files and policy.json's decider lists match the contract, governance and the teams, and on GitHub the
-    rulesets' checks / pins / bypass actors, the Actions event policies and bypassed pushes. Returns the
-    command that fixes the first problem ("" when none)."""
+    """The generated policy checks as set up: whether the generated files and policy.json's decider lists match
+    the contract, governance and the teams, and on GitHub the rulesets' checks / pins / bypass actors, the default
+    branch and the Actions event policies. Setup drift only: launchpad never watches delivery (pull requests,
+    audits, sign-offs). Returns the command that fixes the first problem ("" when none)."""
     import json as _json
     from launchpad.v3.contract import load_lock
-    from launchpad.v3.policies import (actions_event_policies, audit_finding_rows, branch_names, decider_drift, default_branch_problems,
-                                       drift, event_policy_problems, generated_files, list_event_policies,
-                                       has_task_prs, independence_warning, integration_ref, open_audit_findings,
-                                       read_file,
-                                       policy_config, pr_needs, team_members,
-                                       unlisted_bots)
+    from launchpad.v3.policies import (actions_event_policies, branch_names, decider_drift, default_branch_problems,
+                                       drift, event_policy_problems, generated_files, integration_ref,
+                                       list_event_policies, policy_config, read_file, team_members)
     from launchpad.v3.codeowners import CodeOwnersError, render_codeowners
     from launchpad.v3.ruleset import (RULESET_NAME, BypassError, github_rulesets, resolve_bypass, resolve_check_apps,
                                       ruleset_drift)
@@ -770,8 +757,6 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
     entry = gov.repos.get(repo)
     role = entry.role if entry else ("meta" if flag == "--meta" else "")
     roles = h.delivery_roles or {}
-    for row in pr_needs(lock, gov, repo, role, roles):
-        print(f"  [→] {row}")
     problems: list[tuple[str, str]] = []
     token = bool(os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"))
     client = None
@@ -796,9 +781,6 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
             return harness
         config = policy_config(landed, gov, repo, repo_role=role, delivery_roles=roles,
                                codeowners_text=codeowners_text, members=team_members(gov, client))
-        lonely = independence_warning(config, flag, has_task_prs(landed, role))
-        if lonely:
-            print(f"  [!] {lonely}")
         files = generated_files(landed, gov, config)
         paths = sorted(files)
         stale = drift(repo_path, files, ref)
@@ -844,45 +826,26 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
                 for a in live.get("bypass_actors") or []:
                     print(f"  [!] bypass actor on {rs.get('name')}: {a.get('actor_type')} {a.get('actor_id')} "
                           f"({a.get('bypass_mode')}) — every push it makes skips the policy checks")
-            suites = client.rest("GET", f"/repos/{org}/{repo}/rulesets/rule-suites",
-                                 params={"rule_suite_result": "bypass", "time_period": "week"}) or []
-            for suite in suites[:3]:
-                fix = f"{lock['receipts']['repair']}, or revert it through a pull request"
-                problems.append((f"{suite.get('actor_name')} bypassed the rulesets on {suite.get('ref')} "
-                                 f"({str(suite.get('after_sha') or '')[:7]}, {suite.get('pushed_at')}) — {fix}", fix))
         except GitHubError as exc:
             print(f"  [?] rulesets not checked ({exc.status})")
         try:
             integration = branch_names(lock, gov.policy)["integration"]
             problems += default_branch_problems(client, org, repo, integration,
                                                 lock["generated_workflows"]["policy"]["file"], rulesets_fix)
-            problems += audit_finding_rows(client, org, repo, config, open_audit_findings(client, org, repo), lp, flag)
         except GitHubError as exc:
-            print(f"  [?] default branch and policy-audit findings not checked ({exc.status})")
+            print(f"  [?] default branch not checked ({exc.status})")
         try:
             gaps = event_policy_problems(list_event_policies(client, org, repo), actions_event_policies(lock))
             problems += [(f"{g} (public repos run pull_request_target only where a policy allows it) — "
                           f"{rulesets_fix}", rulesets_fix) for g in gaps]
         except GitHubError as exc:
             print(f"  [?] Actions event policies not checked ({exc.status})")
-        try:
-            # launchpad is the factory: item progress — open pull requests, held items, feature
-            # branches — is delivery; the skills' NEXT box and the board show it, never status
-            gov_file = f"governance-{org}.yaml"
-            for login, acts in unlisted_bots(client, org, repo, list(gov.agent_logins),
-                                             lock["policy_json"]["shape"]["verified_label"]).items():
-                print(f"  [!] {login} is a bot that {', '.join(acts[:4])} but is not listed under agents: in "
-                      f"{gov_file}, so the policy checks count it as a person — list it under agents: (login, "
-                      f"type, model) in {gov_file} and run {harness}, or remove its access to {repo}")
-        except GitHubError as exc:
-            print(f"  [?] bots not checked ({exc.status})")
         client.close()
     else:
         print("  [?] rulesets, bypass and Actions event policies not checked on GitHub (GITHUB_TOKEN not set)")
     if not problems:
         print("  [✔] generated policy files and deciders current; the integration branch is the default branch "
-              "and carries policy.yml; rulesets require and pin the policy checks; Actions event policies in place; "
-              "no open policy-audit finding")
+              "and carries policy.yml; rulesets require and pin the policy checks; Actions event policies in place")
         return ""
     for prob, _ in problems:
         print(f"  [✗] {prob}")
@@ -1146,9 +1109,6 @@ def _run_status(
     else:
         mark_ok = forge_ok and not forge_stale
         print(f"  [{_mark(mark_ok)}] Forge templates           ({forge_detail})")
-
-    if gov_ok:
-        _print_governance_section(gov, target)
 
     drift_detected = False
     ref_fix = ""

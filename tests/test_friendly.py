@@ -500,24 +500,6 @@ def test_the_integration_branch_becomes_the_default_branch_or_the_refusal_names_
         assert _has_fix(str(exc.value)) and want in str(exc.value)
 
 
-def test_status_flags_a_default_branch_without_the_policy_checks_and_open_audit_findings() -> None:
-    from launchpad.v3.policies import default_branch_problems, open_audit_findings
-
-    repo = "/repos/acme/shop-api"
-    wf = ".github/workflows/policy.yml"
-    fix = "launchpad apply-rulesets --repo shop-api --apply"
-    rows = default_branch_problems(_Repo({repo: {"default_branch": "main"}}), "acme", "shop-api", "develop", wf, fix)
-    assert rows and rows[0][1] == fix and _has_fix(rows[0][0])
-    rows = default_branch_problems(_Repo({repo: {"default_branch": "develop"}}), "acme", "shop-api", "develop", wf, fix)
-    assert rows and "policy.yml is not on the default branch develop" in rows[0][0] and "apply-harness" in rows[0][1]
-    assert default_branch_problems(_Repo({repo: {"default_branch": "develop"}, f"{repo}/contents/{wf}": {}}),
-                                   "acme", "shop-api", "develop", wf, fix) == []
-    issues = [{"number": 2, "title": "policy-audit: ungated change on develop (333a92e)"},
-              {"number": 3, "title": "something else"},
-              {"number": 4, "title": "policy-audit: ungated change on develop (abc)", "pull_request": {}}]
-    assert [i["number"] for i in open_audit_findings(_Repo({f"{repo}/issues": issues}), "acme", "shop-api")] == [2]
-
-
 def test_init_client_leaves_the_clone_on_the_integration_branch(tmp_path) -> None:
     """F22: a fresh clone starts on the integration branch, where the next pull requests start."""
     import subprocess
@@ -556,35 +538,6 @@ def test_the_interview_next_points_at_doctor_and_the_one_sequence(tmp_path, monk
     assert "apply-gates" not in box  # the commands after doctor come from each NEXT, not a partial list
     stub = (tmp_path / "env.d" / "demo.env").read_text(encoding="utf-8")
     assert "fine-grained" in stub and "docs/bootstrap.md §1" in stub and "repo, admin:org, workflow, project" in stub
-
-
-def test_an_audit_finding_row_names_its_repair_or_a_second_human() -> None:
-    """the status row and NEXT carry the filled-in repair command; when every decider who
-    may sign the repair authored the change, the fix is a second human in the decider team."""
-    import sys
-    sys.path.insert(0, str(ROOT / "tests"))
-    from test_policies import _config, _gov
-
-    from launchpad.v3.policies import audit_finding_rows
-
-    cfg = _config(_gov({"agents": [{"login": "shop-bot", "type": "machine-user", "model": "m1"}]}), "shop-meta", "meta")
-    repo = "/repos/acme/shop-meta"
-    issue = {"number": 2, "title": "policy-audit: ungated change on develop (333a92e)",
-             "body": "PR #1 added the policy files without a decider approval on 7575c67: …"}
-
-    def gh(opener: str) -> _Repo:
-        return _Repo({f"{repo}/pulls/1": {"head": {"sha": "7" * 40, "ref": "harness/HARNESS-SHOP-002"},
-                                          "base": {"ref": "develop"}, "user": {"login": opener}},
-                      f"{repo}/pulls/1/commits": [{"sha": "7" * 40, "author": {"login": opener}, "parents": [{}]}],
-                      f"{repo}/pulls/1/files": [{"filename": "prayog-skills", "status": "added"}]})
-
-    (row, fix), = audit_finding_rows(gh("ops"), "acme", "shop-meta", cfg, [issue], "launchpad ", "--meta")
-    assert "nobody may sign its repair" in row and fix.startswith("add a second human to shop-ops")
-    assert "launchpad init-client --meta --apply" in fix and "/sign-gate harness HARNESS-SHOP-002 --repair" in fix
-    (row, fix), = audit_finding_rows(gh("shop-bot"), "acme", "shop-meta", cfg, [issue], "launchpad ", "--meta")
-    assert fix == "/sign-gate harness HARNESS-SHOP-002 --repair (signed by ops), then close issue #2" and fix in row
-
-
 
 
 def test_board_bind_apply_ends_with_a_next_box(tmp_path, monkeypatch, capsys) -> None:
@@ -631,3 +584,17 @@ def test_board_bind_apply_ends_with_a_next_box(tmp_path, monkeypatch, capsys) ->
     assert bb.run_board_bind(meta=True, apply=True, config_dir=cfg) == 0
     out = capsys.readouterr().out
     assert "NEXT" in out and "launchpad --client shop status --meta" in out and "/sync-board" in out
+
+
+def test_status_flags_a_default_branch_without_the_policy_checks() -> None:
+    from launchpad.v3.policies import default_branch_problems
+
+    repo = "/repos/acme/shop-api"
+    wf = ".github/workflows/policy.yml"
+    fix = "launchpad apply-rulesets --repo shop-api --apply"
+    rows = default_branch_problems(_Repo({repo: {"default_branch": "main"}}), "acme", "shop-api", "develop", wf, fix)
+    assert rows and rows[0][1] == fix and _has_fix(rows[0][0])
+    rows = default_branch_problems(_Repo({repo: {"default_branch": "develop"}}), "acme", "shop-api", "develop", wf, fix)
+    assert rows and "policy.yml is not on the default branch develop" in rows[0][0] and "apply-harness" in rows[0][1]
+    assert default_branch_problems(_Repo({repo: {"default_branch": "develop"}, f"{repo}/contents/{wf}": {}}),
+                                   "acme", "shop-api", "develop", wf, fix) == []

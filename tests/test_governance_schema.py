@@ -9,7 +9,7 @@ import pytest
 from launchpad.schema.errors import SchemaError
 from launchpad.schema.governance import GovernanceSchema
 from launchpad.v3.contract import load_lock
-from launchpad.v3.governance_check import github_problems, governance_rows
+from launchpad.v3.governance_check import github_problems
 
 LOCK = load_lock()
 
@@ -46,7 +46,6 @@ def test_defaults_come_from_the_contract() -> None:
     assert gov.wave_signoff("shop-api") == LOCK["wave_signoff"]["default"]
     assert gov.required_checks("shop-api") == {"integration": ["ci"], "feature": ["ci"], "release": ["ci"]}
     assert gov.verify_independent is True and gov.verifiers == "none" and gov.agents == []
-    assert gov.autonomy_summary() == {"sign": "human", "review": "agent", "verify": "human", "accept": "human"}
     assert gov.kind_flow("bug") == LOCK["kind_flows"]["bug"]
     assert gov.bypass == [] and gov.decider_source == {"type": "generated"}
 
@@ -164,24 +163,6 @@ def test_code_owners_extra() -> None:
 
 def test_teams_are_visible() -> None:
     _refused("wants every team visible", extra={"teams": [{"name": "acme-eng", "privacy": "secret"}]})
-
-
-def test_status_rows_show_the_task_gate_and_flow_per_repo() -> None:
-    gov = _gov(repo={"task_gate": "code-owner", "wave_signoff": "label"})
-    api = dict((t.split(":")[0], (m, t)) for m, t in governance_rows(gov, "shop-api", LOCK))
-    assert "code-owner" in api["task gate"][1] and "code-owner-approval" in api["task gate"][1]
-    assert "label" in api["wave sign-off"][1]
-    assert "shortcut-if-single-task (bug, chore)" in api["flow"][1]
-    meta = dict((t.split(":")[0], (m, t)) for m, t in governance_rows(gov, "shop-meta", LOCK))
-    assert meta["task gate"][0] == "–" and "wave sign-off" not in meta
-    warn = [t for m, t in governance_rows(_gov({"autonomy": {"verify": {"*": "agent"}}}), "shop-api", LOCK) if m == "!"]
-    assert warn and " — add the agent identities" in warn[0]
-
-
-def test_status_autonomy_row_shows_per_gate_overrides() -> None:
-    gov = _gov({"autonomy": {"sign": {"*": {"*": "human"}, "spec": {"*": "agent"}, "integrate": {"bug": "agent"}}}})
-    row = next(t for _, t in governance_rows(gov, "shop-api", LOCK) if t.startswith("autonomy:"))
-    assert row.startswith("autonomy: sign human (spec agent; integrate bug agent), review agent")
 
 
 def test_policy_names_integration_and_release_branches_only() -> None:
@@ -381,7 +362,3 @@ def test_code_recommendations() -> None:
     assert suggest_code("a-very-long-name-with-many-words-in-it-x") == "AVLNWMWIIX"  # at most 10 characters
 
 
-def test_status_shows_the_item_id_formats_and_codes() -> None:
-    rows = dict((text.split(":", 1)[0], text) for _, text in governance_rows(_gov(), "shop-api", LOCK))
-    assert "initiative INIT-{prog}-{nnn}" in rows["item ids"] and "* {KIND}-{prog}-{nnn}" in rows["item ids"]
-    assert "programme code SHOP, repo code API" in rows["item ids"]

@@ -99,7 +99,7 @@ a bootstrap pull request. Have a member of the housekeeping decider team
 approve its head, and a member of the release decider team too (it changes
 `.github/`): the push audit then accepts the merge. Without those approvals it
 opens a `policy-audit` issue whose NEXT names the repair.
-Re-applying on an existing programme whose bootstrap pull request the only human decider opened: nobody may sign the repair (independence), so add a second human to the decider team first; the issue's NEXT and `status` say so.
+Re-applying on an existing programme whose bootstrap pull request the only human decider opened: nobody may sign the repair (independence), so add a second human to the decider team first; the issue's NEXT says so.
 
 **Who opens launchpad's pull requests.** With `verify_independent: true` the
 signer may not open the pull request or commit to it. So an agent identity or
