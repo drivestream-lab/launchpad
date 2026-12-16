@@ -33,6 +33,10 @@ Launchpad is a setup tool and takes no part in delivery.
   empty decider team and an agent login in a decider team (agents never sign
   gates). Without a token, `status` compares the committed decider lists as
   they are and says so.
+- **Launchpad's own changes: a branch and a PR** (#204): the `harness/<id>`
+  branch takes the next free id in that repo. Launchpad no longer counts ids
+  across the programme's repos (sibling clones, GitHub searches, pull request
+  heads) and no longer reserves branches in git config.
 
 ## [0.5.41-rc.1] — 2026-12-15
 

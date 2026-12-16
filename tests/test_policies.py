@@ -441,95 +441,30 @@ def test_a_launchpad_change_takes_the_next_free_id_of_its_kind(tmp_path) -> None
     assert next_item_id(tmp_path, LOCK, own, "shop-api") == "HAR-API-1"  # no intake issue: numbered like {nnn}
 
 
-def test_a_launchpad_id_is_counted_across_the_programmes_repos(tmp_path, monkeypatch) -> None:
-    """{nnn} is programme-wide, so meta and api never both take HARNESS-SHOP-001."""
+def test_a_launchpad_change_never_numbers_across_repos_or_reserves_a_branch(tmp_path, monkeypatch) -> None:
+    """Negative test (#204): launchpad numbers its own change from this repo only — never the programme's other
+    clones or GitHub — and printing the command creates no branch and writes no git config."""
     import subprocess
 
-    from launchpad.github_client import GitHubError
-    from launchpad.v3.pr_hint import next_item_id
+    import launchpad.github_client as ghc
+    from launchpad.v3.pr_hint import next_item_id, pr_command
 
-    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    monkeypatch.delenv("GH_TOKEN", raising=False)
+    def git(cwd, *args: str) -> str:
+        return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout
 
-    def clone(name: str, *branches: str) -> object:
-        path = tmp_path / name
-        path.mkdir()
-        for args in (["init", "-q", "-b", "develop"],
-                     ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "init"],
-                     *[["branch", b] for b in branches]):
-            subprocess.run(["git", *args], cwd=path, check=True, capture_output=True)
-        return path
-
-    api = clone("shop-api")
-    clone("shop-meta", "harness/HARNESS-SHOP-002")  # the meta clone beside it took 002
-    assert next_item_id(api, LOCK, _gov(), "shop-api") == "HARNESS-SHOP-003"
-
-    class _Forge:
-        def __init__(self) -> None:
-            self.calls: list[str] = []
-
-        def rest(self, method, path, params=None, **kw):
-            self.calls.append(path)
-            if path.startswith("/repos/acme/shop-meta/"):
-                raise GitHubError("GET failed", 404, "")  # unreadable: adds nothing
-            if path == "/search/issues":
-                assert params["q"] == '"prayog-board:" in:body org:acme'
-                return {"items": [
-                    {"repository_url": "https://api.github.com/repos/acme/shop-api",
-                     "body": "x\n<!-- prayog-board: HARNESS-SHOP-011 -->"},
-                    {"repository_url": "https://api.github.com/repos/acme/elsewhere",
-                     "body": "<!-- prayog-board: HARNESS-SHOP-050 -->"}]}  # not a programme repo
-            if path.endswith("/git/matching-refs/heads/harness/"):
-                return [{"ref": "refs/heads/harness/HARNESS-SHOP-004"}]
-            if path.endswith("/pulls"):
-                assert params["state"] == "all"  # closed, unmerged pull requests too
-                return [{"head": {"ref": "harness/HARNESS-SHOP-013-integrate"}}]  # an id with a suffix counts
-            return [{"commit": {"message": "Merge pull request #9 from acme/harness/HARNESS-SHOP-007\n\nx"},
-                     "parents": [{}, {}]},
-                    {"commit": {"message": "HARNESS-SHOP-099 in a plain commit"}, "parents": [{}]}]
-
-    forge = _Forge()
-    assert LOCK["item_id"]["nnn_scope"] == "programme"
-    assert LOCK["item_id"]["nnn_sources"] == ["intake-markers", "branches", "pr-heads", "merge-subjects"]
-    assert next_item_id(api, LOCK, _gov(), "shop-api", forge) == "HARNESS-SHOP-014"  # a closed PR head took 013
-    no_heads = {**LOCK, "item_id": {**LOCK["item_id"], "nnn_sources": ["intake-markers", "branches", "merge-subjects"]}}
-    assert next_item_id(api, no_heads, _gov(), "shop-api", _Forge()) == "HARNESS-SHOP-012"  # a marker took 011
-    no_markers = {**LOCK, "item_id": {**LOCK["item_id"], "nnn_sources": ["branches", "merge-subjects"]}}
-    assert next_item_id(api, no_markers, _gov(), "shop-api", _Forge()) == "HARNESS-SHOP-008"  # merge subjects only
-    assert "/repos/acme/shop-api/commits" in forge.calls
-
-
-def test_apply_reserves_its_harness_id_before_anything_is_pushed(tmp_path, monkeypatch) -> None:
-    """api's printed command is not run yet when web applies, so the id is taken at apply time
-    (a local, unpushed branch the clones beside it count), and a re-run in the same clone reuses it."""
-    import subprocess
-
-    from launchpad.v3.pr_hint import pr_command
-
-    monkeypatch.delenv("GITHUB_TOKEN", raising=False)
-    monkeypatch.delenv("GH_TOKEN", raising=False)
-
-    def clone(name: str) -> object:
-        path = tmp_path / name
-        path.mkdir()
-        for args in (["init", "-q", "-b", "develop"],
-                     ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "init"]):
-            subprocess.run(["git", *args], cwd=path, check=True, capture_output=True)
-        return path
-
-    api, meta = clone("shop-api"), clone("shop-meta")
-    kw = {"lock": LOCK, "gov": _gov(), "integration": "develop"}
-    first = pr_command(api, ["AGENTS.md"], repo="shop-api", reserve=True, **kw)
-    assert "git switch -C harness/HARNESS-SHOP-001 " in first  # reserved: the branch exists locally, unpushed
-    assert "git switch -C harness/HARNESS-SHOP-001 " in pr_command(api, ["AGENTS.md"], repo="shop-api",
-                                                                    reserve=True, **kw)  # a re-run reuses it
-    assert "git switch -c harness/HARNESS-SHOP-002 " in pr_command(meta, ["AGENTS.md"], repo="shop-meta", **kw)
-    subprocess.run(["git", "config", "branch.harness/HARNESS-SHOP-001.remote", "origin"], cwd=api, check=True)
-    assert "HARNESS-SHOP-002" in pr_command(api, ["AGENTS.md"], repo="shop-api", **kw)  # pushed: used, not reused
-
-
-
-
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    monkeypatch.setattr(ghc, "GitHubClient", lambda *a, **k: (_ for _ in ()).throw(AssertionError("read GitHub")))
+    for name in ("shop-meta", "shop-api"):
+        (tmp_path / name).mkdir()
+        git(tmp_path / name, "init", "-q", "-b", "develop")
+        git(tmp_path / name, "-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "i")
+    git(tmp_path / "shop-meta", "branch", "harness/HARNESS-SHOP-007")  # another repo's id: not counted
+    api = tmp_path / "shop-api"
+    assert next_item_id(api, LOCK, _gov(), "shop-api") == "HARNESS-SHOP-001"
+    before = (git(api, "branch", "--list"), git(api, "config", "--list", "--local"))
+    cmd = pr_command(api, ["prayog-skills"], lock=LOCK, gov=_gov(), repo="shop-api", integration="develop")
+    assert "git switch -c harness/HARNESS-SHOP-001" in cmd and "gh pr create --base develop" in cmd
+    assert (git(api, "branch", "--list"), git(api, "config", "--list", "--local")) == before
 
 
 def test_drift_reads_the_integration_branch_not_the_checked_out_one(tmp_path) -> None:

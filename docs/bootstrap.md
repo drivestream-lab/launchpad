@@ -180,8 +180,8 @@ attestation)`).
    repo's `policy.json` carries the programme's repo codes (`repo_codes`), so
    adding a repo changes meta's too (`status --meta` flags it). `develop` takes
    pull requests only, so land `config/` with it: the NEXT box names the work
-   branch (`harness/<the next free harness id>`, e.g. `harness/HARNESS-SHOP-004`,
-   counted over every programme repo, so it never collides) and the `gh`
+   branch (`harness/<the next free harness id in this repo>`, e.g.
+   `harness/HARNESS-SHOP-004`) and the `gh`
    command; the housekeeping decider team signs. Re-apply every other app repo
    the same way once the new one is enrolled.
 3. Run the Day 1 sequence with `--repo <name>` instead of `--meta`, with the
