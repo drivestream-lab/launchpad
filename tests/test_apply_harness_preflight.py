@@ -10,12 +10,12 @@ import pytest
 
 from launchpad.commands import apply_harness
 
-EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "tenant-meta" / "config"
+EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "tenant-meta" / ".prayog"
 
 
 @pytest.fixture
 def meta(tmp_path: Path, monkeypatch) -> tuple[Path, Path]:
-    cdir = tmp_path / "example-meta" / "config"
+    cdir = tmp_path / "example-meta" / ".prayog"
     shutil.copytree(EXAMPLE, cdir)
     monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
     return cdir, tmp_path / "example-meta"

@@ -15,6 +15,11 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 Launchpad is a setup tool and takes no part in delivery.
 
+- **The programme's files live in `<meta>/.prayog/`** (was `config/`), as the
+  pinned prayog-skills reads them; `.prayog/` is a guarded path in every repo.
+  A meta repo that still keeps them in `config/` is refused with the move
+  (`git mv config .prayog`, landed through a pull request). `--config-dir`
+  keeps its name and takes the `.prayog/` directory.
 - **No policy evaluator of its own.** `launchpad/v3/policy_eval.py` is gone. The
   setup copies the pinned prayog-skills' policy checks (contract
   `github.evaluator`, text carried by the lock) under `.github/prayog/` and the

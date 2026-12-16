@@ -69,7 +69,7 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
 
     run_interview(input_fn=lambda prompt: next(answers), out=out)
 
-    cfg = tmp_path / "ws" / "demo-prog-meta" / "config"
+    cfg = tmp_path / "ws" / "demo-prog-meta" / ".prayog"
     harness = yaml.safe_load((cfg / "harness-demo-org.yaml").read_text())
     gov = yaml.safe_load((cfg / "governance-demo-org.yaml").read_text())
     assert harness["delivery_contract"] == "sdd-delivery/v3"
@@ -116,7 +116,7 @@ def test_a_stable_interview_refuses_an_rc_and_names_the_fix(tmp_path, monkeypatc
     monkeypatch.setattr("launchpad.onboarding.interview.CONFIG_DIR", tmp_path)
     monkeypatch.setattr("launchpad.onboarding.interview.ENV_D_DIR", tmp_path / "env.d")
     run_interview(input_fn=lambda prompt: next(answers), out=out)
-    harness = yaml.safe_load((tmp_path / "ws" / "demo-meta" / "config" / "harness-demo-org.yaml").read_text())
+    harness = yaml.safe_load((tmp_path / "ws" / "demo-meta" / ".prayog" / "harness-demo-org.yaml").read_text())
     assert harness["channel"] == "stable" and harness["profiles"]["meta-pm"]["skills"][0]["ref"] == "v9.9.9"
     said = out.getvalue()
     assert "Newest on stable that this launchpad sets up: v9.9.9" in said
@@ -140,7 +140,7 @@ def test_the_interview_writes_no_delivery_key(tmp_path, monkeypatch, prayog_rele
     monkeypatch.setattr("launchpad.onboarding.interview.CONFIG_DIR", tmp_path)
     monkeypatch.setattr("launchpad.onboarding.interview.ENV_D_DIR", tmp_path / "env.d")
     run_interview(input_fn=lambda prompt: prompts.append(prompt) or next(answers), out=StringIO())
-    gov = yaml.safe_load((tmp_path / "ws" / "demo-meta" / "config" / "governance-demo-org.yaml").read_text())
+    gov = yaml.safe_load((tmp_path / "ws" / "demo-meta" / ".prayog" / "governance-demo-org.yaml").read_text())
     written = set(gov) | {k for r in gov["repos"].values() for k in r}
     assert not written & delivery, f"the interview wrote delivery keys: {sorted(written & delivery)}"
     assert len(prompts) == 14  # programme, slug, org, workspace, channel, ref, 4 teams, visibility, 2 codes, agents

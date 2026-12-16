@@ -17,7 +17,7 @@ def _has_fix(msg: str) -> bool:  # the test_friendly rule: a refusal names its f
 REVIEWED = "1" * 40
 MOVED = "2" * 40
 CORE = [("acme/prayog-skills", "v3.0.0-rc.8")]
-HARNESS = "config/harness-acme.yaml"
+HARNESS = ".prayog/harness-acme.yaml"
 REGISTRY = f"""
 schema_version: 1
 skills:

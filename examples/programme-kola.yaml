@@ -7,7 +7,7 @@
 #   launchpad onboard interview
 #
 # To use this file as a reference when hand-authoring:
-#   Copy to <workspace>/kola-meta/config/programme.yaml and adjust.
+#   Copy to <workspace>/kola-meta/.prayog/programme.yaml and adjust.
 #   Set path + workspace in ~/.config/launchpad/clients.yaml (machine-local).
 
 apiVersion: launchpad/v1

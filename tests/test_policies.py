@@ -65,8 +65,9 @@ def test_policy_json_has_the_contract_shape() -> None:
     assert cfg["gates"]["integrate"]["attesters"] == ["shop-bot"]
     assert cfg["gates"]["spec"]["attesters"] == []  # autonomy default: people sign
     assert "prd" not in cfg["gates"] and "harness" in cfg["gates"]  # meta gate not on a service repo
-    # teams only: the evaluator reads their people live; a guarded path for another role stays out
-    assert cfg["guarded_paths"] == [{"path": ".github/", "decider_team": "shop-rel"}]
+    # teams only: the evaluator reads their people live; every guarded path holds in every repo
+    assert cfg["guarded_paths"] == [{"path": ".github/", "decider_team": "shop-rel"},
+                                    {"path": ".prayog/", "decider_team": "shop-rel"}]
     assert cfg["verifiers_team"] == "shop-qa" and cfg["agents"] == ["shop-bot"]
     assert not any("deciders" in r for r in [*cfg["gates"].values(), *cfg["guarded_paths"]])
     assert "verifiers" not in cfg and "owners" not in cfg
@@ -82,7 +83,7 @@ def test_policy_json_has_the_contract_shape() -> None:
     assert cfg["kind_flows"]["spike"] == {"flow": "none"}
     assert "verifiers_team" not in _config(_gov())  # absent without a verifier team
     meta = _config(_gov(), "shop-meta", "meta")
-    assert [g["path"] for g in meta["guarded_paths"]] == [g["path"] for g in LOCK["task_gates"]["guarded_paths"]]
+    assert meta["guarded_paths"] == cfg["guarded_paths"]
 
 
 def test_the_pinned_evaluator_takes_the_policy_json() -> None:

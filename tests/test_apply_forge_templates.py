@@ -21,7 +21,7 @@ _CONFIG_DIR = Path(__file__).resolve().parent / "fixtures" / "forge_config"
 
 @pytest.fixture
 def forge_config_dir(tmp_path: Path) -> Path:
-    cdir = tmp_path / "config"
+    cdir = tmp_path / ".prayog"
     cdir.mkdir()
     (cdir / "programme.yaml").write_text(
         ( _CONFIG_DIR / "programme.yaml").read_text(encoding="utf-8"),

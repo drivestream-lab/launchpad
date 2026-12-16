@@ -7,7 +7,7 @@ from pathlib import Path
 
 from launchpad import doctor
 
-EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "tenant-meta" / "config"
+EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "tenant-meta" / ".prayog"
 
 
 class _Client:
@@ -32,8 +32,8 @@ class _Client:
 
 def test_doctor_refuses_a_private_repo_on_github_free(tmp_path: Path, monkeypatch, capsys) -> None:
     meta = tmp_path / "example-meta"
-    shutil.copytree(EXAMPLE, meta / "config")
-    gov = meta / "config" / "governance-example-org.yaml"
+    shutil.copytree(EXAMPLE, meta / ".prayog")
+    gov = meta / ".prayog" / "governance-example-org.yaml"
     gov.write_text(gov.read_text(encoding="utf-8").replace("visibility: public", "visibility: private", 1),
                    encoding="utf-8")
     monkeypatch.setenv("LAUNCHPAD_CLIENT", "example")

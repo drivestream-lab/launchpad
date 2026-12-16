@@ -50,7 +50,7 @@ that fail the suite:
 | Change | Goes to |
 |---|---|
 | CLI bug, a generic factory step or option, a documented GitHub limitation | this repo |
-| Org, repos, teams, board, stacks, governance values | the programme's `config/*.yaml` |
+| Org, repos, teams, board, stacks, governance values | the programme's `.prayog/*.yaml` |
 | PRDs, specs, delivery content | the programme's repos |
 | PAT, `clients.yaml` | `~/.config/launchpad/` on each machine, never committed |
 

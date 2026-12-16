@@ -43,7 +43,7 @@ contract's default; change one in the governance file later
 ([SCHEMA.md](SCHEMA.md)). It makes no GitHub call and writes:
 
 ```text
-<workspace>/<slug>-meta/config/      # the five YAML files
+<workspace>/<slug>-meta/.prayog/      # the five YAML files
 ~/.config/launchpad/clients.yaml     # id, meta path, workspace (per machine)
 ~/.config/launchpad/env.d/<id>.env   # PAT stub (never commit)
 ```
@@ -180,7 +180,7 @@ attestation)`).
 2. Re-apply meta: `launchpad --client <id> apply-harness --meta --apply`. Every
    repo's `policy.json` carries the programme's repo codes (`repo_codes`), so
    adding a repo changes meta's too (`status --meta` flags it). `develop` takes
-   pull requests only, so land `config/` with it: the NEXT box names the work
+   pull requests only, so land `.prayog/` with it: the NEXT box names the work
    branch (`harness/<the next free harness id in this repo>`, e.g.
    `harness/HARNESS-SHOP-004`) and the `gh`
    command; the housekeeping decider team signs. Re-apply every other app repo

@@ -118,7 +118,7 @@ def _active_client_id() -> str | None:
 
 
 def _config_dir(args: argparse.Namespace) -> Path:
-    """Resolve config/ directory — always derived from clients.yaml.
+    """Resolve .prayog/ directory — always derived from clients.yaml.
 
     Priority:
       1. Explicit --config-dir flag  (escape hatch for scripts/testing)
@@ -341,7 +341,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_scope_flags(p)
     _add_apply_flags(p)
-    p.add_argument("--config-dir", default="", help="Override config/ dir (default: derived from clients.yaml)")
+    p.add_argument("--config-dir", default="", help="Override .prayog/ dir (default: derived from clients.yaml)")
     p.add_argument(
         "--force",
         action="store_true",
@@ -357,7 +357,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_scope_flags(p)
     _add_apply_flags(p)
     p.add_argument("--force", action="store_true", help="Overwrite existing scaffold output")
-    p.add_argument("--config-dir", default="", help="Override config/ dir (default: derived from clients.yaml)")
+    p.add_argument("--config-dir", default="", help="Override .prayog/ dir (default: derived from clients.yaml)")
     p.set_defaults(func=cmd_apply_scaffold)
 
     # ── apply-harness ─────────────────────────────────────────────────────────
@@ -367,7 +367,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     _add_scope_flags(p)
     _add_apply_flags(p)
-    p.add_argument("--config-dir", default="", help="Override config/ dir (default: derived from clients.yaml)")
+    p.add_argument("--config-dir", default="", help="Override .prayog/ dir (default: derived from clients.yaml)")
     _add_service_mode_flags(p)
     _add_format_flag(p)
     p.set_defaults(func=cmd_apply_harness)
@@ -387,7 +387,7 @@ def build_parser() -> argparse.ArgumentParser:
             "workflows)"
         ),
     )
-    p.add_argument("--config-dir", default="", help="Override config/ dir (default: derived from clients.yaml)")
+    p.add_argument("--config-dir", default="", help="Override .prayog/ dir (default: derived from clients.yaml)")
     p.set_defaults(func=cmd_reset_harness)
 
     # ── apply-forge-templates ─────────────────────────────────────────────────
@@ -398,7 +398,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_scope_flags(p)
     _add_apply_flags(p)
     p.add_argument("--force", action="store_true", help="Overwrite existing forge template files")
-    p.add_argument("--config-dir", default="", help="Override config/ dir (default: derived from clients.yaml)")
+    p.add_argument("--config-dir", default="", help="Override .prayog/ dir (default: derived from clients.yaml)")
     p.set_defaults(func=cmd_apply_forge_templates)
 
     # ── apply-gates ──────────────────────────────────────────────────────────
@@ -411,7 +411,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--config-dir",
         default="",
-        help="Override config/ dir (default: derived from clients.yaml)",
+        help="Override .prayog/ dir (default: derived from clients.yaml)",
     )
     p.set_defaults(func=cmd_apply_gates)
 
@@ -425,7 +425,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--config-dir",
         default="",
-        help="Override config/ dir (default: derived from clients.yaml)",
+        help="Override .prayog/ dir (default: derived from clients.yaml)",
     )
     p.set_defaults(func=cmd_apply_rulesets)
 
@@ -440,7 +440,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--config-dir",
         default="",
-        help="Override config/ dir (default: derived from clients.yaml)",
+        help="Override .prayog/ dir (default: derived from clients.yaml)",
     )
     p.set_defaults(func=cmd_board_bind)
 
@@ -451,7 +451,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("action", choices=["sync"])
     _add_apply_flags(p)
-    p.add_argument("--config-dir", default="", help="Override config/ dir (default: derived from clients.yaml)")
+    p.add_argument("--config-dir", default="", help="Override .prayog/ dir (default: derived from clients.yaml)")
     p.add_argument("--workspace", default="", help="Where the repos are cloned (default: beside the meta repo)")
     p.set_defaults(func=cmd_workspace_sync)
 
@@ -464,7 +464,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--config-dir",
         default="",
-        help="Override config/ dir (default: derived from clients.yaml)",
+        help="Override .prayog/ dir (default: derived from clients.yaml)",
     )
     _add_service_mode_flags(p)
     _add_format_flag(p)
@@ -501,7 +501,7 @@ def main(argv: list[str] | None = None) -> int:
         a == "--client" or a.startswith("--client=") for a in raw_argv
     )
 
-    # Service mode: caller-supplied config/workspace/token — skip registry.
+    # Service mode: caller-supplied .prayog/workspace/token — skip registry.
     if no_client:
         if command not in _SERVICE_MODE_COMMANDS:
             msg = "--no-client is only valid with 'status' or 'apply-harness'"
@@ -517,7 +517,7 @@ def main(argv: list[str] | None = None) -> int:
             _emit_json_failure_if_requested(args, msg)
             return 1
         if not (getattr(args, "config_dir", "") or "").strip():
-            msg = "--no-client requires --config-dir (path to synced meta config/)"
+            msg = "--no-client requires --config-dir (path to synced meta .prayog/)"
             print(f"ERROR: {msg}", file=sys.stderr)
             _emit_json_failure_if_requested(args, msg)
             return 1

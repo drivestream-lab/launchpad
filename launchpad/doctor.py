@@ -23,6 +23,7 @@ from launchpad.clients import (
     ENV_D_DIR,
     CLIENTS_FILE,
     config_dir_for_client,
+    programme_dir,
     resolve_client_id,
     resolve_client_path,
 )
@@ -50,7 +51,7 @@ def pin_problems(harness, version: str) -> list[str]:
     from launchpad.harness.skills_ref import pin_ref_problem
     from launchpad.v3.contract import target_lock
 
-    cfg = f"config/harness-{harness.org}.yaml"
+    cfg = f".prayog/harness-{harness.org}.yaml"
     print(f"channel: {harness.channel}  (launchpad v{version})")
     problems: list[str] = []
     try:
@@ -83,7 +84,7 @@ def _governance(meta_path: Path | None):
     (status and init-client report that)."""
     if meta_path is None:
         return None
-    found = sorted((meta_path / "config").glob("governance-*.yaml"))
+    found = sorted((meta_path / ".prayog").glob("governance-*.yaml"))
     if not found:
         return None
     try:
@@ -131,12 +132,13 @@ def run(*, verbose: bool = False) -> int:
         try:
             meta_path = resolve_client_path(client_id)
             print(f"meta:    {meta_path}")
+            programme_dir(meta_path)
         except ClientRegistryError as exc:
             errors.append(str(exc))
 
     programme_slug_from_yaml: str = ""
     if meta_path:
-        prog_path = meta_path / "config" / "programme.yaml"
+        prog_path = meta_path / ".prayog" / "programme.yaml"
         if prog_path.is_file():
             try:
                 from launchpad.schema.programme import load_programme
@@ -167,7 +169,7 @@ def run(*, verbose: bool = False) -> int:
         elif verbose:
             print(".launchpad-version: not pinned  (apply-harness --meta --apply writes it)")
 
-        harness_matches = list((meta_path / "config").glob("harness-*.yaml"))
+        harness_matches = list((meta_path / ".prayog").glob("harness-*.yaml"))
         if harness_matches:
             try:
                 from launchpad.schema.harness import load_harness

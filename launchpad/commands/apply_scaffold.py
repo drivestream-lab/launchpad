@@ -65,7 +65,7 @@ def _print_scaffold_template_error(
     target_flag = "--meta" if meta else f"--repo {repo_name}"
     block = sca_path.name if label == "meta" else f"{sca_path.name} → repos.{label}.context"
     print(
-        f"\n  Fix template context in config/{block}, then re-run:",
+        f"\n  Fix template context in .prayog/{block}, then re-run:",
         file=sys.stderr,
     )
     print(

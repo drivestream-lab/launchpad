@@ -44,11 +44,11 @@ single source of truth: no CLI argument overrides it.
 
 | File | Holds |
 |---|---|
-| `config/programme.yaml` | Identity: name, slug, org, meta repo, forge |
-| `config/governance-<org>.yaml` | Teams, repos, stacks, task gates, autonomy, agents, bypass, board |
-| `config/harness-<org>.yaml` | Contract pin, channel, decider teams, skills and constitution per stack |
-| `config/scaffold-<org>.yaml` | Cookiecutter template per repo (optional) |
-| `config/service-catalog-<org>.yaml` | Service map |
+| `.prayog/programme.yaml` | Identity: name, slug, org, meta repo, forge |
+| `.prayog/governance-<org>.yaml` | Teams, repos, stacks, task gates, autonomy, agents, bypass, board |
+| `.prayog/harness-<org>.yaml` | Contract pin, channel, decider teams, skills and constitution per stack |
+| `.prayog/scaffold-<org>.yaml` | Cookiecutter template per repo (optional) |
+| `.prayog/service-catalog-<org>.yaml` | Service map |
 
 Every key: [docs/SCHEMA.md](docs/SCHEMA.md).
 

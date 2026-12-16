@@ -9,12 +9,12 @@ import pytest
 
 from launchpad.commands import init_client
 
-EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "tenant-meta" / "config"
+EXAMPLE = Path(__file__).resolve().parent.parent / "examples" / "tenant-meta" / ".prayog"
 
 
 @pytest.fixture
 def cdir(tmp_path: Path, monkeypatch) -> Path:
-    cdir = tmp_path / "example-meta" / "config"
+    cdir = tmp_path / "example-meta" / ".prayog"
     shutil.copytree(EXAMPLE, cdir)
     monkeypatch.setenv("LAUNCHPAD_CLIENT", "example")
     monkeypatch.setattr(init_client, "resolve_programme_workspace", lambda **kw: tmp_path)

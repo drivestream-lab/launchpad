@@ -103,7 +103,7 @@ def test_a_pin_off_its_tag_fails_and_an_unreachable_origin_claims_nothing(tmp_pa
 
 
 def _programme(tmp_path: Path, ref: str) -> Path:
-    cfg = tmp_path / "shop-meta" / "config"
+    cfg = tmp_path / "shop-meta" / ".prayog"
     cfg.mkdir(parents=True)
     (cfg / "programme.yaml").write_text("programme: Shop\norg: acme\nmeta_repo: shop-meta\n", encoding="utf-8")
     (cfg / "governance-acme.yaml").write_text(

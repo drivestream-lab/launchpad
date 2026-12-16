@@ -1,4 +1,4 @@
-"""Service-mode status: --no-client + caller config/workspace/token."""
+"""Service-mode status: --no-client + caller .prayog/workspace/token."""
 
 from __future__ import annotations
 
@@ -68,7 +68,7 @@ def test_status_no_client_requires_config_dir(capsys: pytest.CaptureFixture[str]
 def test_status_no_client_incompatible_with_client_flag(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    config = tmp_path / "meta" / "config"
+    config = tmp_path / "meta" / ".prayog"
     _write_minimal_meta(config)
     rc = main(
         [
@@ -93,7 +93,7 @@ def test_status_no_client_uses_caller_workspace_not_registry(
     operator_ws = tmp_path / "operator-ws"
     service_ws = tmp_path / "service-ws"
     meta = service_ws / "example-meta"
-    config = meta / "config"
+    config = meta / ".prayog"
     _write_minimal_meta(config)
 
     # Wrong place (what a leftover laptop registry would point at)
@@ -163,7 +163,7 @@ def test_status_no_client_skips_env_d_override(
 ) -> None:
     service_ws = tmp_path / "ws"
     meta = service_ws / "example-meta"
-    config = meta / "config"
+    config = meta / ".prayog"
     _write_minimal_meta(config)
     clone = service_ws / "example-api"
     clone.mkdir(parents=True)
@@ -216,7 +216,7 @@ def test_status_clean_vm_no_clients_yaml(
     """No ~/.config/launchpad at all — service mode still runs."""
     service_ws = tmp_path / "ws"
     meta = service_ws / "example-meta"
-    config = meta / "config"
+    config = meta / ".prayog"
     _write_minimal_meta(config)
     clone = service_ws / "example-api"
     clone.mkdir(parents=True)
@@ -251,7 +251,7 @@ def test_status_format_json_is_parseable_and_keeps_tty_off_stdout(
 ) -> None:
     service_ws = tmp_path / "ws"
     meta = service_ws / "example-meta"
-    config = meta / "config"
+    config = meta / ".prayog"
     _write_minimal_meta(config)
     clone = service_ws / "example-api"
     clone.mkdir(parents=True)
@@ -296,7 +296,7 @@ def test_status_default_format_stays_human_tty(
 ) -> None:
     service_ws = tmp_path / "ws"
     meta = service_ws / "example-meta"
-    config = meta / "config"
+    config = meta / ".prayog"
     _write_minimal_meta(config)
     clone = service_ws / "example-api"
     clone.mkdir(parents=True)
@@ -333,7 +333,7 @@ def test_status_client_uses_clients_yaml_workspace(
     laptop_ws = tmp_path / "this-laptop"
     stale_ws = tmp_path / "other-machine"
     meta = laptop_ws / "example-meta"
-    config = meta / "config"
+    config = meta / ".prayog"
     _write_minimal_meta(config)
     (meta / ".git").mkdir(parents=True)
 

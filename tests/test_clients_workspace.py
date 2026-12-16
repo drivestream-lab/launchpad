@@ -20,7 +20,7 @@ from launchpad.schema.programme import ProgrammeSchema
 
 def test_workspace_from_config_dir(tmp_path: Path) -> None:
     meta = tmp_path / "example-meta"
-    config = meta / "config"
+    config = meta / ".prayog"
     config.mkdir(parents=True)
     assert workspace_from_config_dir(config) == tmp_path
 
@@ -110,7 +110,7 @@ def test_resolve_programme_workspace_from_config_dir(
 ) -> None:
     monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
     meta = tmp_path / "kola-meta"
-    config = meta / "config"
+    config = meta / ".prayog"
     config.mkdir(parents=True)
     assert resolve_programme_workspace(config_dir=config) == tmp_path.resolve()
 
@@ -132,3 +132,16 @@ def test_programme_rejects_workspace_field() -> None:
                 "workspace": "~/Workspace/handson/botmob",
             }
         )
+
+
+def test_a_meta_repo_with_its_files_in_config_is_refused_with_the_move(tmp_path) -> None:
+    """Negative: a programme set up before the files moved to .prayog/ gets the move, not 'missing files'."""
+    from launchpad.clients import ClientRegistryError, programme_dir
+
+    meta = tmp_path / "acme-meta"
+    (meta / "config").mkdir(parents=True)
+    (meta / "config" / "harness-acme.yaml").write_text("org: acme\n", encoding="utf-8")
+    with pytest.raises(ClientRegistryError, match="git mv config .prayog"):
+        programme_dir(meta)
+    (meta / ".prayog").mkdir()
+    assert programme_dir(meta) == meta / ".prayog"  # a repo's own config/ beside .prayog/ is its own

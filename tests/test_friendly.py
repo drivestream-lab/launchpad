@@ -288,7 +288,7 @@ def test_a_stale_forge_template_names_force_everywhere(tmp_path, capsys, monkeyp
 
     monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
     fixtures = ROOT / "tests" / "fixtures" / "forge_config"
-    cdir = tmp_path / "config"
+    cdir = tmp_path / ".prayog"
     cdir.mkdir()
     for name in ("programme.yaml", "governance-example-org.yaml"):
         (cdir / name).write_text((fixtures / name).read_text(encoding="utf-8"), encoding="utf-8")
@@ -309,7 +309,7 @@ def test_a_governance_refusal_names_the_fix_and_status_stops_on_it(tmp_path, cap
     from launchpad.commands.status import run_status
 
     monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
-    cfg = tmp_path / "config"
+    cfg = tmp_path / ".prayog"
     cfg.mkdir()
     (cfg / "programme.yaml").write_text("programme: Shop\norg: acme\n", encoding="utf-8")
     (cfg / "governance-acme.yaml").write_text(
@@ -324,7 +324,7 @@ def test_a_governance_refusal_names_the_fix_and_status_stops_on_it(tmp_path, cap
 def test_a_private_repo_on_a_free_org_is_refused_with_the_fix(tmp_path, capsys, monkeypatch) -> None:
     from launchpad.commands import apply_rulesets
 
-    cfg = tmp_path / "config"
+    cfg = tmp_path / ".prayog"
     cfg.mkdir()
     (cfg / "programme.yaml").write_text("programme: Shop\norg: acme\nmeta_repo: shop-meta\n", encoding="utf-8")
     (cfg / "governance-acme.yaml").write_text(
@@ -355,7 +355,7 @@ def test_a_private_repo_on_a_free_org_is_refused_with_the_fix(tmp_path, capsys, 
 
 
 def _rulesets_config(tmp_path, bypass: str) -> Path:
-    cfg = tmp_path / "config"
+    cfg = tmp_path / ".prayog"
     cfg.mkdir()
     (cfg / "programme.yaml").write_text("programme: Shop\norg: acme\nmeta_repo: shop-meta\n", encoding="utf-8")
     (cfg / "governance-acme.yaml").write_text(
@@ -528,7 +528,7 @@ def test_board_bind_apply_ends_with_a_next_box(tmp_path, monkeypatch, capsys) ->
     """"""
     import launchpad.commands.board_bind as bb
 
-    cfg = tmp_path / "config"
+    cfg = tmp_path / ".prayog"
     cfg.mkdir()
     (cfg / "governance-acme.yaml").write_text("x", encoding="utf-8")
     (cfg / "programme.yaml").write_text("x", encoding="utf-8")

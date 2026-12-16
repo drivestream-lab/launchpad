@@ -84,7 +84,7 @@ def test_apply_harness_refuses_an_rc_on_stable_before_anything_changes(tmp_path:
     assert rc == 1 and list(tmp_path.iterdir()) == []
     assert "channel is stable" in out.err and "nothing was changed" in out.err
     box = " ".join(r.strip("║ ").strip() for r in out.out.splitlines())
-    assert "config/harness-acme.yaml" in box and "launchpad apply-harness --meta" in box
+    assert ".prayog/harness-acme.yaml" in box and "launchpad apply-harness --meta" in box
 
 
 def test_status_names_the_channel_fix(tmp_path: Path, capsys, monkeypatch) -> None:
@@ -93,7 +93,7 @@ def test_status_names_the_channel_fix(tmp_path: Path, capsys, monkeypatch) -> No
     monkeypatch.delenv("LAUNCHPAD_CLIENT", raising=False)
     h = _harness()
     fix = _print_declared_ref_check(h.profiles["meta-pm"], tmp_path, "acme", "--meta", h.channel)
-    assert fix.startswith("in config/harness-acme.yaml:") and "channel: pre-release" in fix
+    assert fix.startswith("in .prayog/harness-acme.yaml:") and "channel: pre-release" in fix
     assert "launchpad apply-harness --meta" in fix
     assert "do not commit this ref" in capsys.readouterr().out
 

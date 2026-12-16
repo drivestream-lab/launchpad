@@ -199,8 +199,7 @@ def policy_config(
                             **({"lane": spec["merge"]["lane"]} if spec["merge"].get("lane") else {})}
 
     guarded = [{"path": g["path"], **bound(str(g["decider"]))}
-               for g in (lock.get("task_gates") or {}).get("guarded_paths") or []
-               if repo_role in (g.get("roles") or [repo_role])]
+               for g in (lock.get("task_gates") or {}).get("guarded_paths") or []]
     verifiers_team = gov.verifiers if gov.verifiers != "none" else ""
     posts = lock["generated_workflows"]["policy"].get("posts") or []
     return {

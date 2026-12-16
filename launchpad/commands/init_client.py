@@ -155,7 +155,7 @@ def _setup_local_repo(
         _run(["git", "init", "-b", release_branch], repo_path)
         _run(["git", "remote", "add", "origin", remote_url], repo_path)
 
-        # Stage everything (config/ files written by interview)
+        # Stage everything (.prayog/ files written by interview)
         _run(["git", "add", "."], repo_path)
 
         # Only commit if there is something staged
@@ -179,7 +179,7 @@ def _setup_local_repo(
                 print(f"  ERROR: git push failed: {result.stderr.strip()}", file=sys.stderr)
                 print(f"  Fix and re-run: cd {repo_path} && git push -u origin {release_branch}", file=sys.stderr)
                 return False
-            print(f"  ✔  committed config/ and pushed to {remote_url}")
+            print(f"  ✔  committed .prayog/ and pushed to {remote_url}")
         else:
             print(f"  ✔  git init done (nothing to commit yet)")
         return True
@@ -433,7 +433,7 @@ def run_init_client(
                 "launchpad apply-harness --meta --apply",
                 "",
                 "Option B — scaffold from a cookiecutter template first:",
-                f"Edit config/scaffold-{org}.yaml",
+                f"Edit .prayog/scaffold-{org}.yaml",
                 "Set meta.enabled: true, template, ref, context",
                 "launchpad apply-scaffold --meta --apply",
             ])

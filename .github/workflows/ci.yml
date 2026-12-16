@@ -55,7 +55,7 @@ jobs:
           from launchpad.schema import load_programme, load_governance, load_harness, load_scaffold, load_catalog
           from launchpad.v3.contract import use_config_dir
           from pathlib import Path
-          cfg = Path('examples/tenant-meta/config')
+          cfg = Path('examples/tenant-meta/.prayog')
           use_config_dir(cfg)
           load_programme(cfg / 'programme.yaml')
           load_governance(cfg / 'governance-example-org.yaml')

@@ -1,6 +1,6 @@
 """ServiceCatalog schema — service map for the programme.
 
-File: config/service-catalog-<org>.yaml
+File: .prayog/service-catalog-<org>.yaml
 Kind: ServiceCatalog
 
 The catalog is REQUIRED.  On day 1 only the meta repo is a live entry.

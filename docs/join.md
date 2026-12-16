@@ -7,7 +7,7 @@ new one is [bootstrap.md](bootstrap.md).
 |---|---|---|
 | Factory PAT in `env.d` | yes, if you run `init-client` or other GitHub-writing commands | no |
 | `clients.yaml` entry | yes | yes |
-| Meta clone | yes, you commit to it | yes, read-only: launchpad reads its `config/` |
+| Meta clone | yes, you commit to it | yes, read-only: launchpad reads its `.prayog/` |
 | App clone | optional | yes, your home repo |
 | `apply-harness` | `--meta` | `--repo <name>` |
 
@@ -105,7 +105,7 @@ before `/sync-board`.
 `git pull && git submodule update --init --recursive` in your repo, then
 `apply-harness` and `status` again.
 
-**Commit** PRDs, specs, `config/` changes, `.harness-pin.yaml`, `AGENTS.md` and
+**Commit** PRDs, specs, `.prayog/` changes, `.harness-pin.yaml`, `AGENTS.md` and
 submodule gitlinks through pull requests. **Never commit** `~/.config/launchpad/`,
 `.harness/skills/` or the runtime skill links.
 

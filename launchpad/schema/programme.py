@@ -1,6 +1,6 @@
 """Programme schema — identity spine for a launchpad-managed programme.
 
-File: config/programme.yaml
+File: .prayog/programme.yaml
 Kind: Programme
 
 Fields

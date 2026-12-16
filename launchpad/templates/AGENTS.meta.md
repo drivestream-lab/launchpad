@@ -40,8 +40,8 @@ Anyone can re-check a step or gate the agent says passed: guide § Checking a st
 ## Repository truth
 
 - Outline / PRD: `docs/outline/`, `docs/prd/` (walk-time; see pin lifecycle)
-- Service ownership: `config/service-catalog*.yaml`
-- Programme/harness configuration: `config/`
+- Service ownership: `.prayog/service-catalog*.yaml`
+- Programme/harness configuration: `.prayog/`
 
 Product decisions must be committed into PRD artifacts. Engineering decisions
 are routed to app repos. Check existing branches and PRs before proposing a

@@ -1,7 +1,7 @@
 # Launchpad Config Schema Reference
 
 Every operator-facing configuration lives in YAML files inside your meta repo's
-`config/` directory.  The CLI treats YAML as the **single source of truth** —
+`.prayog/` directory.  The CLI treats YAML as the **single source of truth** —
 no runtime arguments, no hardcoded mappings.
 
 ---
@@ -10,11 +10,11 @@ no runtime arguments, no hardcoded mappings.
 
 | Kind | File | Required | Purpose |
 |---|---|---|---|
-| `Programme` | `config/programme.yaml` | Yes | Identity spine: name, org, forge |
-| `GovernanceConfig` | `config/governance-<org>.yaml` | Yes | GitHub teams, repos, gitflow, board |
-| `HarnessConfig` | `config/harness-<org>.yaml` | Yes | Constitution + skills per stack |
-| `ScaffoldConfig` | `config/scaffold-<org>.yaml` | Yes | Cookiecutter sources per repo |
-| `ServiceCatalog` | `config/service-catalog-<org>.yaml` | Yes | Service map (day-1 meta only) |
+| `Programme` | `.prayog/programme.yaml` | Yes | Identity spine: name, org, forge |
+| `GovernanceConfig` | `.prayog/governance-<org>.yaml` | Yes | GitHub teams, repos, gitflow, board |
+| `HarnessConfig` | `.prayog/harness-<org>.yaml` | Yes | Constitution + skills per stack |
+| `ScaffoldConfig` | `.prayog/scaffold-<org>.yaml` | Yes | Cookiecutter sources per repo |
+| `ServiceCatalog` | `.prayog/service-catalog-<org>.yaml` | Yes | Service map (day-1 meta only) |
 
 On Day 1 only the meta repo is live.  App repos are placed as YAML comments in
 `governance.yaml`, `scaffold.yaml`, and `service-catalog.yaml` and promoted
@@ -24,7 +24,7 @@ incrementally.
 
 ## Programme
 
-**File:** `config/programme.yaml`
+**File:** `.prayog/programme.yaml`
 
 ```yaml
 apiVersion: launchpad/v1
@@ -55,7 +55,7 @@ clients:
 
 ## GovernanceConfig
 
-**File:** `config/governance-<org>.yaml`
+**File:** `.prayog/governance-<org>.yaml`
 
 ```yaml
 apiVersion: launchpad/v1
@@ -232,7 +232,7 @@ Common stacks:
 
 ## HarnessConfig
 
-**File:** `config/harness-<org>.yaml`
+**File:** `.prayog/harness-<org>.yaml`
 
 ```yaml
 apiVersion: launchpad/v1
@@ -338,7 +338,7 @@ a different release from the core pin.
 
 ## ScaffoldConfig
 
-**File:** `config/scaffold-<org>.yaml`
+**File:** `.prayog/scaffold-<org>.yaml`
 
 Scaffold is **optional** and entirely **YAML-driven**.  The kit passes `context`
 fields free-form to cookiecutter — no allowlists, no kit-owned key validation.
@@ -386,7 +386,7 @@ repos:
 
 ## ServiceCatalog
 
-**File:** `config/service-catalog-<org>.yaml`
+**File:** `.prayog/service-catalog-<org>.yaml`
 
 The catalog is **required**.  On Day 1 only the meta repo is a `live` entry.
 

@@ -6,7 +6,7 @@ Flow:
      one team per decider the pinned delivery contract names, and repo visibility
   3. The programme and meta repo codes the contract's item id formats name, and
      the agents' GitHub logins
-  4. Creates <workspace>/<slug>-meta/config/ with all 5 YAML files
+  4. Creates <workspace>/<slug>-meta/.prayog/ with all 5 YAML files
   5. Patches ~/.config/launchpad/clients.yaml with path + workspace
   6. Writes env.d/<slug>.env stub; prints NEXT
 
@@ -529,7 +529,7 @@ def run_interview(
 
     workspace_path = Path(workspace).expanduser().resolve()
     meta_path = workspace_path / meta_repo
-    config_dir = meta_path / "config"
+    config_dir = meta_path / ".prayog"
 
     out.write("\n")
     out.write("─" * 50 + "\n")

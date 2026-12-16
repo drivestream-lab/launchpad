@@ -69,7 +69,7 @@ def _serve(monkeypatch, lock: dict, calls: list) -> None:
 
 
 def test_with_no_submodule_the_lock_is_the_programmes_pinned_ref_read_once(tmp_path, monkeypatch) -> None:
-    cfg = tmp_path / "shop-meta" / "config"
+    cfg = tmp_path / "shop-meta" / ".prayog"
     cfg.mkdir(parents=True)
     (cfg / "harness-acme.yaml").write_text(
         "org: acme\nprofiles:\n  meta-pm:\n    skills:\n      - repo: prayog-skills\n        ref: v3.0.0-rc.9\n",

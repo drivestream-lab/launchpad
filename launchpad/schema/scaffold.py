@@ -1,6 +1,6 @@
 """ScaffoldConfig schema — cookiecutter source configuration per repo.
 
-File: config/scaffold-<org>.yaml
+File: .prayog/scaffold-<org>.yaml
 Kind: ScaffoldConfig
 
 Scaffold is OPTIONAL and purely YAML-driven.

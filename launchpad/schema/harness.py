@@ -1,6 +1,6 @@
 """HarnessConfig schema — governance envelope per stack profile.
 
-File: config/harness-<org>.yaml
+File: .prayog/harness-<org>.yaml
 Kind: HarnessConfig
 
 A harness = an optional constitution (rules submodule) + optional agent skills +

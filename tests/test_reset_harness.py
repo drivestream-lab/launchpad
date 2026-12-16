@@ -81,7 +81,7 @@ def test_run_reset_harness_uses_client_workspace_not_cwd(
     """Regression: blank workspace override must not pin reset to cwd."""
     ws = tmp_path / "programme-ws"
     meta = ws / "example-meta"
-    config = meta / "config"
+    config = meta / ".prayog"
     config.mkdir(parents=True)
     app = ws / "example-api"
     app.mkdir()

@@ -40,7 +40,7 @@ Anyone can re-check a step or gate the agent says passed: guide § Checking a st
 
 Engineering work is tracked on **[{{BOARD_NAME}}]({{BOARD_URL}})** (org Project).
 
-- SSOT: `{{META_REPO}}/config/governance-*.yaml` → `project_board`
+- SSOT: `{{META_REPO}}/.prayog/governance-*.yaml` → `project_board`
 - Resolve binding: `launchpad board-bind --client <id>`
 - Tickets are a one-way projection of the validated artifacts; the prayog
   workflow says when the board syncs.

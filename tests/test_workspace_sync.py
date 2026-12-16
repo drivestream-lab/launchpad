@@ -6,7 +6,7 @@ from launchpad.commands import workspace_sync as ws
 
 
 def setup(tmp: Path, mcp=None):
-    cfg = tmp / "acme-meta" / "config"
+    cfg = tmp / "acme-meta" / ".prayog"
     cfg.mkdir(parents=True)
     (cfg / "service-catalog-acme.yaml").write_text(
         "org: acme\nservices:\n  acme-meta: {stack: meta-pm}\n  acme-api: {stack: python-backend, owner: api}\n"

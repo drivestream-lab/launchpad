@@ -1,4 +1,4 @@
-"""Service-mode apply-harness: --no-client + caller config/workspace/token."""
+"""Service-mode apply-harness: --no-client + caller .prayog/workspace/token."""
 
 from __future__ import annotations
 
@@ -85,7 +85,7 @@ def test_apply_harness_no_client_requires_config_dir(capsys: pytest.CaptureFixtu
 def test_apply_harness_no_client_incompatible_with_client_flag(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    config = tmp_path / "meta" / "config"
+    config = tmp_path / "meta" / ".prayog"
     _write_minimal_meta(config)
     rc = main(
         [
@@ -111,7 +111,7 @@ def test_apply_harness_no_client_uses_caller_workspace_not_registry(
     operator_ws = tmp_path / "operator-ws"
     service_ws = tmp_path / "service-ws"
     meta = service_ws / "example-meta"
-    config = meta / "config"
+    config = meta / ".prayog"
     _write_minimal_meta(config)
 
     wrong_clone = operator_ws / "example-api"
@@ -175,7 +175,7 @@ def test_apply_harness_no_client_skips_env_d_override(
 ) -> None:
     service_ws = tmp_path / "ws"
     meta = service_ws / "example-meta"
-    config = meta / "config"
+    config = meta / ".prayog"
     _write_minimal_meta(config)
 
     env_d = tmp_path / "env.d"
@@ -225,7 +225,7 @@ def test_apply_harness_format_json_missing_clone(
 ) -> None:
     service_ws = tmp_path / "ws"
     meta = service_ws / "example-meta"
-    config = meta / "config"
+    config = meta / ".prayog"
     _write_minimal_meta(config)
 
     monkeypatch.setattr(clients_mod, "CLIENTS_FILE", tmp_path / "missing-clients.yaml")
@@ -265,7 +265,7 @@ def test_apply_harness_human_stdout_unchanged_without_format_json(
 ) -> None:
     service_ws = tmp_path / "ws"
     meta = service_ws / "example-meta"
-    config = meta / "config"
+    config = meta / ".prayog"
     _write_minimal_meta(config)
 
     monkeypatch.setattr(clients_mod, "CLIENTS_FILE", tmp_path / "missing-clients.yaml")

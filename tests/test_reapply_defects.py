@@ -129,7 +129,7 @@ def test_apply_harness_prints_the_removals(tmp_path: Path, capsys, apply: bool) 
 
 @pytest.fixture
 def meta(tmp_path: Path) -> tuple[Path, Path]:
-    cdir = tmp_path / "config"
+    cdir = tmp_path / ".prayog"
     cdir.mkdir()
     for name in ("programme.yaml", "governance-example-org.yaml"):
         (cdir / name).write_text((_CONFIG_DIR / name).read_text(encoding="utf-8"), encoding="utf-8")

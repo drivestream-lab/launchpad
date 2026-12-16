@@ -94,7 +94,7 @@ def _apply_gates(tmp_path: Path, monkeypatch, access: dict[str, str], harness_ro
 
     from launchpad.commands import apply_gates
 
-    cfg = tmp_path / "config"
+    cfg = tmp_path / ".prayog"
     cfg.mkdir()
     for name in ("programme-day1.yaml", "governance-day1.yaml", "harness-day1.yaml"):
         shutil.copy(SCHEMA / name, cfg / name.replace("-day1", "" if name.startswith("programme") else "-apex-common"))

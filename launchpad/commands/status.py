@@ -553,7 +553,7 @@ def _print_declared_ref_check(profile: Any, repo_path: Path, org: str, flag: str
             _section("Prayog skills ref")
             change = (problem.split(" — ", 1)[1] if " — " in problem
                       else "set skills[].ref to a prayog-skills release whose contract this launchpad sets up")
-            fix = f"in config/harness-{org}.yaml: {change}; then: {lp}apply-harness {flag}"
+            fix = f"in .prayog/harness-{org}.yaml: {change}; then: {lp}apply-harness {flag}"
             print(f"  [✗] {problem.split(' — ', 1)[0]} — do not commit this ref")
             print(f"      Fix: {fix}")
             return fix

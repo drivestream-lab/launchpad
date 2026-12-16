@@ -1,6 +1,6 @@
 """GovernanceConfig schema — GitHub org governance for a programme.
 
-File: config/governance-<org>.yaml
+File: .prayog/governance-<org>.yaml
 Kind: GovernanceConfig
 
 Three kinds of key, validated in one pass:

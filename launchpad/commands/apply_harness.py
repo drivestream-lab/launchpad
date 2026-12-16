@@ -683,7 +683,7 @@ def _apply_harness_to_repo(
     except SkillsRefResolveError as exc:
         print(f"ERROR: {exc} — nothing was changed.", file=sys.stderr)
         flag = "--meta" if target == meta_repo else f"--repo {target}"
-        print_next_box([f"fix the prayog-skills ref or channel in config/harness-{org}.yaml as above, then: "
+        print_next_box([f"fix the prayog-skills ref or channel in .prayog/harness-{org}.yaml as above, then: "
                         f"launchpad apply-harness {flag}"])
         return 1
     agent_skills_ref = skill_pins[0][1] if skill_pins else ""
@@ -699,7 +699,7 @@ def _apply_harness_to_repo(
         if problem:
             flag = "--meta" if target == meta_repo else f"--repo {target}"
             print(f"ERROR: {problem} — nothing was changed.", file=sys.stderr)
-            print_next_box([f"set the prayog-skills ref for profile {profile_name} in config/harness-{org}.yaml to "
+            print_next_box([f"set the prayog-skills ref for profile {profile_name} in .prayog/harness-{org}.yaml to "
                             "a release whose contract this launchpad sets up (launchpad doctor lists the newest), "
                             f"then: launchpad apply-harness {flag}"])
             return 1
@@ -712,13 +712,13 @@ def _apply_harness_to_repo(
         registry_text = (file_at_commit(prayog.org, prayog.repo, target_commit, REGISTRY_PATH, prayog_submodule)
                          if prayog is not None and target_commit else None)
         community_pins, refusals = check_community_pins(
-            profile, core_pins, registry_text, harness_file=f"config/harness-{org}.yaml", resolve=resolve_commit)
+            profile, core_pins, registry_text, harness_file=f".prayog/harness-{org}.yaml", resolve=resolve_commit)
         if refusals:
             for refusal in refusals:
                 print(f"ERROR: {refusal}", file=sys.stderr)
             print("  nothing was changed.", file=sys.stderr)
             flag = "--meta" if target == meta_repo else f"--repo {target}"
-            print_next_box([f"fix the community_skills entries in config/harness-{org}.yaml as above, then: "
+            print_next_box([f"fix the community_skills entries in .prayog/harness-{org}.yaml as above, then: "
                             f"launchpad apply-harness {flag}"])
             return 1
     # the plan (and the apply) read the target commit's lock, not the current checkout's;
@@ -765,7 +765,7 @@ def _apply_harness_to_repo(
                 print(f"ERROR: delivery contract mismatch: harness expects {delivery_contract!r}, prayog-skills at "
                       f"{target_commit[:7]} provides {actual_contract!r} — nothing was changed.", file=sys.stderr)
                 flag = "--meta" if target == meta_repo else f"--repo {target}"
-                print_next_box([f"set delivery_contract or the prayog-skills ref in config/harness-{org}.yaml so they "
+                print_next_box([f"set delivery_contract or the prayog-skills ref in .prayog/harness-{org}.yaml so they "
                                 f"match, then: launchpad apply-harness {flag}"])
                 return 1
             print(f"    [dry-run] delivery contract: {actual_contract} (at {target_commit[:7]})")
@@ -947,7 +947,7 @@ def _apply_harness_to_repo(
     except CommunityPinError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         flag = "--meta" if target == meta_repo else f"--repo {target}"
-        print_next_box([f"check that the community repo and ref in config/harness-{org}.yaml are reachable "
+        print_next_box([f"check that the community repo and ref in .prayog/harness-{org}.yaml are reachable "
                         f"(git ls-remote <url> <ref>), fix the community_skills entry, then: "
                         f"launchpad apply-harness {flag} --apply"])
         return 1
