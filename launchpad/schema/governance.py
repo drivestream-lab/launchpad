@@ -54,8 +54,6 @@ DECIDER_SOURCES = ("generated", "app-token")
 _LAUNCHPAD_KEYS = ("decider_source",)
 _LAUNCHPAD_REPO_KEYS = ("code_owners_extra", "check_apps")
 _APP_SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62})$")
-# preflight requirements (governance keys marked preflight: launchpad) this launchpad checks
-PREFLIGHT_REQUIREMENTS = ("public-repo-or-paid-plan",)
 
 _LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$")
 _CHECK_RE = re.compile(r"^\S(?:.*\S)?$")
@@ -87,9 +85,9 @@ def _values(lock: dict[str, Any], spec: dict[str, Any]) -> list[Any] | None:
 
 
 def choice_keys(lock: dict[str, Any]) -> dict[str, list[Any]]:
-    """Programme governance keys whose values the contract lists literally (e.g. [true, false]): launchpad asks,
-    checks and carries each one with no code of its own — the interview from the key's `ask:` text, policy.json
-    wherever the contract's policy_json.shape says `governance <key>`."""
+    """Programme governance keys whose values the contract lists literally (e.g. [true, false]): launchpad checks
+    and carries each one with no code of its own — policy.json wherever the contract's policy_json.shape says
+    `governance <key>`."""
     return {k: list(spec["values"]) for k, spec in (lock.get("governance") or {}).items()
             if isinstance(spec.get("values"), list) and spec.get("scope") == "programme"}
 
@@ -488,19 +486,6 @@ def _validate_key(lock: dict[str, Any], key: str, spec: dict[str, Any], value: A
 def contract_keys(lock: dict[str, Any], scope: str) -> dict[str, dict[str, Any]]:
     """The contract's governance keys of one scope (repo | programme), in contract order."""
     return {k: v for k, v in (lock.get("governance") or {}).items() if v.get("scope") == scope}
-
-
-def unknown_contract_keys(lock: dict[str, Any]) -> list[str]:
-    """Contract governance keys this launchpad has no check for ([] when it knows them all)."""
-    def known(k: str, spec: dict[str, Any]) -> bool:
-        if spec.get("preflight") == "launchpad":
-            return spec.get("requirement") in PREFLIGHT_REQUIREMENTS
-        if k == "item_ids":  # the evaluator must be able to check every placeholder the contract lists
-            from launchpad.v3.policy_eval import known_placeholder
-            if not all(known_placeholder(p) for p in item_id_placeholders(lock)):
-                return False
-        return _values(lock, spec) is not None or k in _SHAPE_KEYS or str(spec.get("shape") or "") in _SHAPES
-    return [k for k, spec in (lock.get("governance") or {}).items() if not known(k, spec)]
 
 
 def _bypass(lock, key, spec, value, *, where, path, teams, agents=()):
@@ -944,7 +929,7 @@ class GovernanceSchema:
         return str(((self._lock.get("autonomy") or {}).get("values") or ["human"])[0])
 
     def autonomy_summary(self) -> dict[str, str]:
-        """The programme-wide ('*') answer per act, for status and the interview."""
+        """The programme-wide ('*') answer per act, for status."""
         acts = (self._lock.get("autonomy") or {}).get("acts") or []
         return {act: self.autonomy_for(act, "*", "*" if gate_keyed(self._lock, act) else None) for act in acts}
 

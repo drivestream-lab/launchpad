@@ -7,7 +7,7 @@ import copy
 import pytest
 
 from launchpad.schema.errors import SchemaError
-from launchpad.schema.governance import GovernanceSchema, unknown_contract_keys
+from launchpad.schema.governance import GovernanceSchema
 from launchpad.v3.contract import load_lock
 from launchpad.v3.governance_check import github_problems, governance_rows
 
@@ -63,11 +63,9 @@ def test_a_contract_key_launchpad_does_not_know_refuses_to_load() -> None:
     lock = copy.deepcopy(LOCK)
     lock["governance"]["escalation_sla"] = {"scope": "programme", "shape": "hours: int", "default": 24}
     lock["governance"]["repo_visibility"]["requirement"] = "paid-plan"
-    assert unknown_contract_keys(lock) == ["repo_visibility", "escalation_sla"]
     with pytest.raises(SchemaError, match="escalation_sla") as exc:
         _gov({"escalation_sla": 4}, lock=lock)
     assert "install a newer launchpad release" in exc.value.hint
-    assert unknown_contract_keys(LOCK) == []
 
 
 def test_unknown_and_misplaced_keys_are_refused_with_the_fix() -> None:
@@ -359,12 +357,6 @@ def test_codes_are_required_when_a_format_names_them() -> None:
 ])
 def test_codes_are_refused_with_the_fix(extra, repo, match) -> None:
     _refused(match, extra=extra, repo=repo)
-
-
-def test_a_placeholder_launchpad_cannot_check_refuses_to_load() -> None:
-    lock = copy.deepcopy(LOCK)
-    lock["item_id"]["placeholders"].append("team")
-    assert unknown_contract_keys(lock) == ["item_ids"]
 
 
 def test_the_programme_code_is_recommended_from_the_programme_slug(tmp_path) -> None:

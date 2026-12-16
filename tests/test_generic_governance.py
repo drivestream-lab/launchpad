@@ -1,24 +1,20 @@
-"""A governance key prayog-skills adds reaches the programme with no launchpad change (#195): the interview asks it
-in the contract's words, governance checks it against the contract's values, and policy.json carries it wherever
-the contract's policy_json.shape names it."""
+"""A governance key prayog-skills adds reaches the programme with no launchpad change (#195): governance checks it
+against the contract's values, and policy.json carries it wherever the contract's policy_json.shape names it. The
+interview never asks it (launchpad asks setup facts only, #201)."""
 
 from __future__ import annotations
 
 import copy
-from io import StringIO
 
 import pytest
 
-from launchpad.onboarding.interview import _ask_contract_choice
 from launchpad.schema.governance import GovernanceSchema, SchemaError, choice_keys
 from launchpad.v3.contract import load_lock
 from launchpad.v3.policies import governance_fields
 
-NEW = {"scope": "programme", "values": [True, False], "default": False,
-       "ask": "Escalate a held item to its decider", "explain": "a hold older than a day pings the gate's decider",
-       "recommend": "on once the programme has more than one decider"}
+NEW = {"scope": "programme", "values": [True, False], "default": False}
 BASE = {"org": "acme", "programme_code": "SHOP", "stack_profiles": {"python-backend": "p"},
-        "teams": [{"name": "t", "members": ["ana"]}]}
+        "teams": [{"name": "t"}]}
 
 
 @pytest.fixture
@@ -29,22 +25,8 @@ def lock():
     return data
 
 
-def test_a_new_choice_key_is_asked_in_the_contracts_words(lock) -> None:
+def test_contract_choice_keys_are_found_generically(lock) -> None:
     assert list(choice_keys(lock)) == ["verify_independent", "gate_self_sign", "escalate_holds"]
-    out = StringIO()
-    answer = _ask_contract_choice(lock, "escalate_holds", choice_keys(lock)["escalate_holds"],
-                                  input_fn=lambda prompt: "true", out=out)
-    said = out.getvalue()
-    assert answer is True
-    assert "Escalate a held item to its decider (escalate_holds) — a hold older than a day pings" in said
-    assert "Recommended: false (on once the programme has more than one decider)." in said
-
-
-def test_without_ask_text_the_keys_name_is_the_question(lock) -> None:
-    del lock["governance"]["escalate_holds"]["ask"]
-    out = StringIO()
-    assert _ask_contract_choice(lock, "escalate_holds", [True, False], input_fn=lambda prompt: "", out=out) is False
-    assert "Escalate holds (escalate_holds)" in out.getvalue()
 
 
 def test_a_new_choice_key_is_checked_against_the_contracts_values(lock) -> None:

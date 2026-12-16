@@ -143,8 +143,9 @@ check refuses to load (install a newer launchpad release).
 Unknown keys are refused with the list of keys launchpad reads. A repo key at
 programme level is refused with "move it under repos.<name>".
 
-`launchpad onboard interview` asks every key below with its options and a
-recommendation, and writes each answer, even one equal to the default.
+`launchpad onboard interview` asks only the setup facts among these keys
+(`programme_code`, each repo's `code`, `agents`); every other key keeps the
+contract's default until the programme sets it here.
 
 ### Per repo (`repos.<name>.…`)
 
@@ -162,7 +163,7 @@ recommendation, and writes each answer, even one equal to the default.
 | Key | Options | Default | Meaning |
 |---|---|---|---|
 | `agents` | `[{login, type, model}]`, type from `agents.types` (app, machine-user) | [] | The agent identities. Unlisted logins count as people (`agents.unlisted`); each policy status names who acted as human or agent, and `status` warns about a bot that acted in a recent pull request without being listed. Agents never hold admin or bypass (`agents.forbidden_rights`); `status` checks both and that each identity exists. |
-| `autonomy` | `{sign: {<gate>\|'*': {<kind>\|'*': human\|agent}}, review\|verify\|accept: {<kind>\|'*': human\|agent}}` | `autonomy.default`: sign human, review agent, verify human, accept human | Who may do each act. human = only a person of the owning team; agent = a listed agent may also act. The most specific rule wins (gate, then kind, before `*`); unset acts fall back to the contract default. **With the default `verify: human` and `task_gate: reviewed`, every task PR waits for a person's `task/verified`;** an agent-only programme sets `verify: {'*': agent}`. The policy checks apply it: an agent's approval or attestation signs a gate (or a `.github/` change) only where `sign` for that gate and kind is agent; otherwise the status says why, e.g. `prd: needs a human signer; <login> is an agent`. The interview always asks this (`governance.autonomy.interview: ask`), `sign` for every gate or per gate. |
+| `autonomy` | `{sign: {<gate>\|'*': {<kind>\|'*': human\|agent}}, review\|verify\|accept: {<kind>\|'*': human\|agent}}` | `autonomy.default`: sign human, review agent, verify human, accept human | Who may do each act. human = only a person of the owning team; agent = a listed agent may also act. The most specific rule wins (gate, then kind, before `*`); unset acts fall back to the contract default. **With the default `verify: human` and `task_gate: reviewed`, every task PR waits for a person's `task/verified`;** an agent-only programme sets `verify: {'*': agent}`. The policy checks apply it: an agent's approval or attestation signs a gate (or a `.github/` change) only where `sign` for that gate and kind is agent; otherwise the status says why, e.g. `prd: needs a human signer; <login> is an agent`. |
 | `item_ids` | `{<kind>\|'*': format}`; placeholders from `item_id.placeholders`: `{prog}`, `{repo}`, `{issue}`, `{nnn}` (3 or more n), `{KIND}` | `item_id.formats`: initiative `INIT-{prog}-{nnn}`, enhancement `ENH-{prog}-{nnn}`, bug `BUG-{repo}-{issue}`, chore `CHR-{repo}-{issue}`, incident-fix `INC-{repo}-{issue}`, `'*'` `{KIND}-{prog}-{nnn}` | The item id format per kind, merged key by key over the contract's formats (a kind without one takes `'*'`). Each format, rendered with sample values, must be an item id (`item_id.pattern`, `max_length`). launchpad writes the effective formats with the codes into `policy.json`; `policy-branch-name` refuses a work, task, closeout or integrate branch whose id does not match its kind's format (kind from the branch prefix), naming the format and a renamed branch. |
 | `programme_code` | a code matching `item_id.code_pattern` | none | `{prog}` in the item id formats. Required once an effective format names `{prog}` (the defaults do). The interview recommends the programme's initials (`shop-search` → SS). |
 | `verifiers` | a team from `teams:`, or none | none | A team that verifies task PRs. |
@@ -170,9 +171,8 @@ recommendation, and writes each answer, even one equal to the default.
 | `gate_self_sign` | true, false | false | A gate's decider may sign papers they authored (a one-person team); the attestation says `self-signed: true`. |
 
 A programme key whose values the contract lists literally (`verify_independent`, `gate_self_sign`, and any the
-contract adds) needs no launchpad code: the interview asks it with the contract's `ask:` / `explain:` /
-`recommend:` text (the key's name when there is none), governance checks it against those values, and
-`policy.json` carries it in every field the contract's `policy_json.shape` sources from `governance <key>`.
+contract adds) needs no launchpad code: governance checks it against those values, and `policy.json` carries it
+in every field the contract's `policy_json.shape` sources from `governance <key>`.
 | `kind_flows` | `{kind: {flow, integrate_decider}}` | `kind_flows` | Override the flow (feature, shortcut, shortcut-if-single-task) or the integrate decider per building kind. Kinds that build nothing (flow none) cannot be overridden; the integrate gate always stays. |
 | `bypass` | `[{actor, type: team\|repository-role\|integration\|org-admin, mode: always\|pull-request}]` (types and modes from the contract's shape) | [] | Declared ruleset bypass actors that `apply-rulesets` resolves to actor ids, writes on every run and never drops. A team must be declared; org-admin takes no actor; an agent identity is refused. GitHub repo rulesets take no single user, so a user entry is refused with the fix (use a team). Launchpad's own pin move needs none: it goes through the `harness` gate as a work branch `harness/<id>`, the id the next free one of the harness kind's id format (e.g. `harness/HARNESS-SHOP-004`), counted over the programme's repos; `apply-harness --apply` creates that branch locally at once, so another repo applied before anyone pushes takes the next id. |
 | `repo_visibility` | — (`preflight: launchpad`) | required | Not a setting: launchpad checks the requirement (public-repo-or-paid-plan) in `init-client`, `apply-rulesets` and `status`. |

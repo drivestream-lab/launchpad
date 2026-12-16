@@ -36,10 +36,11 @@ command and flag: `launchpad --help`. Every YAML key: [SCHEMA.md](SCHEMA.md).
 launchpad onboard interview
 ```
 
-The interview asks for the programme, org, workspace and prayog pin, binds a
-team (and its members) to each decider, and asks every governance key the
-contract declares, with options and a recommendation (who signs: one answer
-for every gate, or one per gate). It makes no GitHub call and writes:
+The interview asks setup facts only: the programme, org, workspace and prayog
+pin, a team for each decider, repo visibility, the programme and meta repo
+codes, and the agents' GitHub logins. Every delivery rule keeps the pinned
+contract's default; change one in the governance file later
+([SCHEMA.md](SCHEMA.md)). It makes no GitHub call and writes:
 
 ```text
 <workspace>/<slug>-meta/config/      # the five YAML files

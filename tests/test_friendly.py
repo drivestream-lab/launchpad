@@ -322,28 +322,6 @@ def test_a_governance_refusal_names_the_fix_and_status_stops_on_it(tmp_path, cap
     assert "NEXT" in out.out and "governance-acme.yaml" in out.out
 
 
-def test_the_interview_asks_autonomy_and_explains_verify(tmp_path, monkeypatch) -> None:
-    """governance.autonomy.interview: ask — the default verify: human is explained, never applied silently."""
-    from io import StringIO
-
-    from launchpad.onboarding.interview import ask_governance
-    from launchpad.v3.contract import load_lock
-
-    lock = load_lock()
-    prompts: list[str] = []
-    out = StringIO()
-    ask_governance(lock, teams=["t"], org="acme", input_fn=lambda p: prompts.append(p) or "", out=out)
-    asked = " ".join(prompts)
-    for act in lock["autonomy"]["acts"]:
-        assert f"  {act}" in asked, f"autonomy act {act} not asked"
-    text = out.getvalue()
-    asked_keys = [k for k, spec in lock["governance"].items() if spec.get("preflight") != "launchpad"]
-    for key in [*asked_keys, "decider_source", "code_owners_extra"]:  # preflight keys are checks, not answers
-        assert f"({key})" in text, f"governance key {key} not asked"
-    assert "EVERY task pull request waits for" in text and "verify: agent" in text
-    assert "Recommended:" in text
-
-
 def test_a_private_repo_on_a_free_org_is_refused_with_the_fix(tmp_path, capsys, monkeypatch) -> None:
     from launchpad.commands import apply_rulesets
 

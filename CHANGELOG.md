@@ -13,6 +13,15 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+Launchpad is a setup tool and takes no part in delivery.
+
+- **The interview asks setup facts only** (#201): programme, org, workspace,
+  channel and prayog pin, a team per decider, visibility, the programme and
+  meta repo codes, and the agents' logins. Every delivery rule keeps the
+  contract's default; the governance-key questions, the generic contract
+  questions (#195) and member lists are gone. Decider teams are read live
+  (`decider_source: app-token`).
+
 ## [0.5.41-rc.1] — 2026-12-15
 
 Pre-release on `contract-v3` (not `main`). Sets up any prayog-skills release
