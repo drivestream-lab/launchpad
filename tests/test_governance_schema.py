@@ -47,7 +47,7 @@ def test_defaults_come_from_the_contract() -> None:
     assert gov.required_checks("shop-api") == {"integration": ["ci"], "feature": ["ci"], "release": ["ci"]}
     assert gov.verify_independent is True and gov.verifiers == "none" and gov.agents == []
     assert gov.kind_flow("bug") == LOCK["kind_flows"]["bug"]
-    assert gov.bypass == [] and gov.decider_source == {"type": "generated"}
+    assert gov.bypass == []
 
 
 def test_a_team_that_lists_members_is_refused_with_the_fix() -> None:
@@ -62,7 +62,7 @@ def test_values_are_read_from_the_lock_not_a_launchpad_list() -> None:
     lock["task_gates"]["levels"]["paired"] = {"needs": ["verified", "approval", "approval"]}
     assert _gov(repo={"task_gate": "paired"}, lock=lock).task_gate("shop-api") == "paired"
     err = _refused("task_gate='paired' is invalid", repo={"task_gate": "paired"})
-    assert "open | verified | reviewed | code-owner" in err.hint and "default: reviewed" in err.hint
+    assert " | ".join(LOCK["task_gates"]["levels"]) in err.hint and "default: reviewed" in err.hint
 
 
 def test_a_contract_key_launchpad_does_not_know_refuses_to_load() -> None:
@@ -81,9 +81,9 @@ def test_unknown_and_misplaced_keys_are_refused_with_the_fix() -> None:
 
 
 def test_per_repo_settings() -> None:
-    gov = _gov(repo={"task_gate": "code-owner", "wave_signoff": "label",
+    gov = _gov(repo={"task_gate": "verified", "wave_signoff": "label",
                      "required_checks": {"feature": ["pytest", "bandit", "pytest"]}})
-    assert gov.task_gate("shop-api") == "code-owner" and gov.task_gate("shop-meta") == "reviewed"
+    assert gov.task_gate("shop-api") == "verified" and gov.task_gate("shop-meta") == "reviewed"
     assert gov.wave_signoff("shop-api") == "label"
     assert gov.required_checks("shop-api") == {"feature": ["pytest", "bandit"]}
     _refused("wave_signoff='weekly' is invalid", repo={"wave_signoff": "weekly"})
@@ -153,11 +153,9 @@ def test_repo_visibility_is_a_preflight_check_not_a_setting() -> None:
     _refused("checks public-repo-or-paid-plan at preflight", extra={"repo_visibility": "optional"})
 
 
-def test_decider_source() -> None:
-    gov = _gov({"decider_source": {"type": "app-token", "secret": "POLICY_APP_TOKEN"}})
-    assert gov.decider_source == {"type": "app-token", "secret": "POLICY_APP_TOKEN"}
-    _refused("not a secret name", extra={"decider_source": {"type": "app-token"}})
-    _refused("decider_source must be", extra={"decider_source": "generated"})
+def test_decider_source_is_the_contracts_not_a_governance_key() -> None:
+    """Negative: the evaluator reads the teams live with the secret the contract names; governance sets neither."""
+    _refused("unknown keys: decider_source", extra={"decider_source": {"type": "app-token", "secret": "X"}})
 
 
 def test_code_owners_extra() -> None:

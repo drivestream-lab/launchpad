@@ -28,7 +28,7 @@ SUPPORTED_CONTRACTS = ("sdd-delivery/v3",)
 LOCK_SCHEMAS = (1, 1)
 # The top-level lock keys launchpad reads — all of them, and only them.
 KEYS = ("agents", "artifacts", "attestation_digest", "attributes", "autonomy", "board", "branches", "code_owners",
-        "contract", "decider_source", "deciders", "forge_actions", "gate_lanes", "gates", "generated_workflows",
+        "contract", "decider_source", "deciders", "evaluator", "forge_actions", "gate_lanes", "gates", "generated_workflows",
         "governance", "hold", "ids", "independence", "item_id", "kind_flows", "kind_graphs", "kinds", "labels",
         "lanes", "nodes", "policy_checks", "policy_json", "provenance", "receipts", "records", "repo_layout",
         "repo_roles", "rulesets", "task_gates", "teams", "wave_signoff")

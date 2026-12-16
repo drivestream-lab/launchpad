@@ -738,17 +738,14 @@ def _landed_lock(repo_path: Path, ref: str, h: Any, local: dict) -> tuple[dict |
 
 
 def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any, flag: str) -> str:
-    """The generated policy checks as set up: whether the generated files and policy.json's decider lists match
-    the contract, governance and the teams, and on GitHub the rulesets' checks / pins / bypass actors, the default
+    """The generated policy checks as set up: whether the generated files match the contract and governance, and
+    on GitHub the rulesets' checks / pins / bypass actors, the default
     branch and the Actions event policies. Setup drift only: launchpad never watches delivery (pull requests,
     audits, sign-offs). Returns the command that fixes the first problem ("" when none)."""
-    import json as _json
     from launchpad.v3.contract import load_lock
-    from launchpad.v3.policies import (actions_event_policies, branch_names, decider_drift, default_branch_problems,
-                                       drift, event_policy_problems, generated_files, integration_ref,
-                                       committed_members, list_event_policies, policy_config, read_file,
-                                       team_members)
-    from launchpad.v3.codeowners import CodeOwnersError, render_codeowners
+    from launchpad.v3.policies import (actions_event_policies, branch_names, default_branch_problems, drift,
+                                       event_policy_problems, generated_files, integration_ref, list_event_policies,
+                                       policy_config)
     from launchpad.v3.ruleset import (RULESET_NAME, BypassError, github_rulesets, resolve_bypass, resolve_check_apps,
                                       ruleset_drift)
 
@@ -773,21 +770,9 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
     landed, note = _landed_lock(repo_path, ref, h, lock)
     if landed is None:
         print(f"  [?] generated policy files not compared: {note}")
-        written, paths = None, []
+        paths = []
     else:
-        try:
-            codeowners_text = render_codeowners(landed, role, org=org, delivery_roles=roles,
-                                              known_teams=set(gov.team_names), extra=gov.code_owners_extra(repo))
-        except CodeOwnersError as exc:
-            print(f"  [✗] policy.json not checked: {exc}")
-            return harness
-        written = read_file(repo_path, landed["policy_json"]["path"], ref)
-        # no file lists a team's people: without a token the committed decider lists are compared as they are
-        members = team_members(gov, client) if client is not None else committed_members(written)
-        if client is None:
-            print("  [?] decider lists not compared with the teams (GITHUB_TOKEN not set)")
-        config = policy_config(landed, gov, repo, repo_role=role, delivery_roles=roles,
-                               codeowners_text=codeowners_text, members=members)
+        config = policy_config(landed, gov, repo, repo_role=role, delivery_roles=roles)
         files = generated_files(landed, gov, config)
         paths = sorted(files)
         stale = drift(repo_path, files, ref)
@@ -795,14 +780,6 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
             on = f" on {ref}" if ref else ""
             problems.append((f"generated policy files{on} differ from the contract{note} and governance: "
                              f"{', '.join(stale)} — {harness}, then land them through a pull request", harness))
-    if written is not None and client is not None and gov.decider_source["type"] == "generated":
-        try:
-            rows = decider_drift(_json.loads(written), config)
-        except ValueError:
-            rows = ["policy.json is not valid JSON"]
-        if rows:
-            problems.append((f"policy.json deciders differ from the teams on GitHub: {'; '.join(rows[:4])} — {harness}, then land "
-                             f"it through a pull request (policy-gate reads the committed list)", harness))
     if client is not None:
         from launchpad.github_client import GitHubError
         rulesets_fix = f"{lp}apply-rulesets {flag} --apply"

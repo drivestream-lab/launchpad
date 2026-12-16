@@ -100,7 +100,10 @@ def next_item_id(repo_path: Path, lock: dict[str, Any], gov: Any, repo: str) -> 
     """The next free id of launchpad's kind for a change to `repo`: its id format (governance item_ids) with the
     programme and repo codes, numbered one past the highest id of that format in this clone's branches (local and
     remote) and merge commit subjects. launchpad changes have no intake issue, so {issue} takes the same number."""
-    from launchpad.v3.policy_eval import ITEM_ID_PLACEHOLDERS, _PLACEHOLDER_RE, _placeholder_regex, render_item_id
+    from launchpad.v3.rules import rules
+    r = rules(lock)
+    ITEM_ID_PLACEHOLDERS, _PLACEHOLDER_RE, _placeholder_regex, render_item_id = (  # noqa: N806
+        r.ITEM_ID_PLACEHOLDERS, r._PLACEHOLDER_RE, r._placeholder_regex, r.render_item_id)
     kind = launchpad_kind(lock)
     fmt = gov.item_ids.get(kind) or gov.item_ids.get("*") or ""
     cfg = {"programme_code": gov.programme_code, "repo_codes": gov.repo_codes}

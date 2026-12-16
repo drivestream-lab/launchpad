@@ -53,7 +53,7 @@ check "v3 factory fixture and ruleset defaults" "$PYTHON" scripts/prove_factory.
 
 # launchpad reads the delivery model from the pinned contract
 check "code-owner teams are checked against GitHub" "$PYTHON" -m pytest -q tests/test_team_check.py tests/test_contract_lock.py
-check "policy checks, rulesets and event policies come from the contract" "$PYTHON" -m pytest -q tests/test_policies.py tests/test_policy_eval.py
+check "policy checks, rulesets and event policies come from the contract" "$PYTHON" -m pytest -q tests/test_policies.py
 check "issue forms and board columns come from the contract" "$PYTHON" -m pytest -q tests/test_forms_board.py
 
 # v3human: a recorded programme config; governance read from the contract

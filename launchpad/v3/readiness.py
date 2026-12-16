@@ -11,7 +11,8 @@ from launchpad.v3.contract import load_lock
 from launchpad.v3.folders import artifact_layout
 from launchpad.v3.contract import SUPPORTED_CONTRACTS
 from launchpad.v3.pin import is_commit
-from launchpad.v3.policies import BRANCH_CHECKS, EVALUATOR_PATH
+from launchpad.v3.policies import BRANCH_CHECKS
+from launchpad.v3.rules import evaluator_files
 from launchpad.v3.codeowners import CodeOwnersError, parse_codeowners
 from launchpad.v3.ruleset import ruleset_payload
 
@@ -53,7 +54,7 @@ def check_governed_readiness(
             _missing(rel, errors)
 
     lock_ = load_lock(repo_path / "prayog-skills")
-    generated = [lock_["policy_json"]["path"], EVALUATOR_PATH,
+    generated = [lock_["policy_json"]["path"], *evaluator_files(lock_),
                  *[w["file"] for w in lock_["generated_workflows"].values()],
                  *[f".github/workflows/{c}.yml" for c in BRANCH_CHECKS]]
     for rel in generated:

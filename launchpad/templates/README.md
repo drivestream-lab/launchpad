@@ -16,7 +16,7 @@ lock owns those.
 | `.github/CODEOWNERS` | the contract's code owners for the repo role, then the repo's `code_owners_extra` |
 | `.launchpad/labels.yaml`, `.launchpad/ruleset.yaml` | the contract's labels and rulesets |
 | artifact folders (`docs/…`) | the contract's repo layout for the role |
-| `.github/workflows/policy*.yml`, `.github/prayog/policy.json`, `.github/prayog/policy_eval.py` | the generated policy checks (contract + governance) |
+| `.github/workflows/policy*.yml`, `.github/prayog/policy.json`, `.github/prayog/prayog/…` | the generated policy checks (contract + governance; the evaluator is the pinned prayog-skills' code, from the lock) |
 | `.github/workflows/ci.yml` | `github/workflows/ci.yml`, a placeholder job named `ci` (a required check by default: governance `required_checks`); code repos only, never meta; skipped if the file exists |
 | `AGENTS.md` (managed block) | `AGENTS.md` (app) or `AGENTS.meta.md` (meta) |
 | `CLAUDE.md` | written once, never overwritten |

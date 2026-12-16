@@ -12,11 +12,10 @@ from launchpad.schema import SchemaError
 from launchpad.schema.governance import GovernanceSchema
 from launchpad.v3.contract import load_lock
 from launchpad.v3.policies import (
-    EVALUATOR, EVENT_POLICY_ALLOW, EVENT_POLICY_REST, GITHUB_ACTIONS_APP_ID, actions_event_policies, branch_names,
-    decider_drift, drift, ensure_event_policies, event_policy_problems, generated_files, list_event_policies, harness_pr_approval,
+    EVENT_POLICY_ALLOW, EVENT_POLICY_REST, GITHUB_ACTIONS_APP_ID, actions_event_policies, branch_names,
+    drift, ensure_event_policies, event_policy_problems, generated_files, list_event_policies, harness_pr_approval,
     policy_config, standing_branches,
 )
-from launchpad.v3.codeowners import render_codeowners
 from launchpad.v3.ruleset import BypassError, github_rulesets, resolve_bypass, ruleset_drift, ruleset_payload
 
 LOCK = load_lock()
@@ -43,9 +42,7 @@ def _gov(extra: dict | None = None, repo: dict | None = None) -> GovernanceSchem
 
 
 def _config(gov: GovernanceSchema, repo: str = "shop-api", role: str = "service") -> dict:
-    text = render_codeowners(LOCK, role, org="acme", delivery_roles=ROLES)
-    return policy_config(LOCK, gov, repo, repo_role=role, delivery_roles=ROLES, codeowners_text=text,
-                         members=lambda t: MEMBERS.get(t, []))
+    return policy_config(LOCK, gov, repo, repo_role=role, delivery_roles=ROLES)
 
 
 def test_programme_names_its_branches() -> None:
@@ -58,42 +55,69 @@ def test_programme_names_its_branches() -> None:
 def test_policy_json_has_the_contract_shape() -> None:
     gov = _gov({"agents": [{"login": "shop-bot", "type": "machine-user", "model": "m1"}],
                 "autonomy": {"sign": {"integrate": {"*": "agent"}}}, "verifiers": "shop-qa"},
-               repo={"task_gate": "code-owner", "wave_signoff": "label"})
+               repo={"task_gate": "verified", "wave_signoff": "label"})
     cfg = _config(gov)
     for key in LOCK["policy_json"]["shape"]:
         assert key in cfg, key
-    assert cfg["task_gate"] == "code-owner" and cfg["task_gate_needs"] == ["verified", "code-owner-approval"]
+    assert cfg["task_gate"] == "verified" and cfg["task_gate_needs"] == ["verified"]
     assert cfg["wave_signoff"] == "label" and cfg["independent"] is True
-    assert cfg["gates"]["integrate"]["decider_team"] == "shop-rel" and cfg["gates"]["integrate"]["deciders"] == ["rel"]
+    assert cfg["gates"]["integrate"]["decider_team"] == "shop-rel"
     assert cfg["gates"]["integrate"]["attesters"] == ["shop-bot"]
     assert cfg["gates"]["spec"]["attesters"] == []  # autonomy default: people sign
     assert "prd" not in cfg["gates"] and "harness" in cfg["gates"]  # meta gate not on a service repo
-    assert cfg["guarded_paths"] == [{"path": ".github/", "decider_team": "shop-rel", "deciders": ["rel"]}]
-    assert {"path": "*", "decider_team": "shop-arch", "deciders": ["ana", "raj"]} in cfg["owners"]
-    assert cfg["verifiers"] == ["quinn"] and cfg["agents"] == ["shop-bot"]
+    # teams only: the evaluator reads their people live; a guarded path for another role stays out
+    assert cfg["guarded_paths"] == [{"path": ".github/", "decider_team": "shop-rel"}]
+    assert cfg["verifiers_team"] == "shop-qa" and cfg["agents"] == ["shop-bot"]
+    assert not any("deciders" in r for r in [*cfg["gates"].values(), *cfg["guarded_paths"]])
+    assert "verifiers" not in cfg and "owners" not in cfg
     assert cfg["role_checks"]["feature"] == ["policy-gate", "policy-review"]
     assert "policy-audit" in cfg["role_checks"]["integration"]
     assert cfg["kind_gates"]["harness"] == ["harness"]
-    assert cfg["decider_source"] == {"type": "generated"}
+    assert cfg["token_secret"] == LOCK["decider_source"]["token_secret"] and "decider_source" not in cfg
     assert cfg["org"] == "acme"
     assert cfg["autonomy"]["sign"]["integrate"]["*"] == "agent" and cfg["autonomy"]["sign"]["spec"]["*"] == "human"
     assert set(cfg["autonomy"]) == set(LOCK["autonomy"]["acts"]) | {"authorize"} and cfg["autonomy"]["review"]["*"] == "agent"
     assert cfg["autonomy"]["authorize"]["*"] == "human" and cfg["gate_lanes"] == LOCK["gate_lanes"]
     assert cfg["kind_flows"]["bug"] == {"flow": "shortcut-if-single-task", "integrate_decider": "release-decider"}
     assert cfg["kind_flows"]["spike"] == {"flow": "none"}
-    assert "verifiers" not in _config(_gov())  # absent without a verifier team
+    assert "verifiers_team" not in _config(_gov())  # absent without a verifier team
+    meta = _config(_gov(), "shop-meta", "meta")
+    assert [g["path"] for g in meta["guarded_paths"]] == [g["path"] for g in LOCK["task_gates"]["guarded_paths"]]
+
+
+def test_the_pinned_evaluator_takes_the_policy_json() -> None:
+    """The policy.json launchpad renders is one the pinned prayog-skills' evaluator loads (its schema_version and
+    shape), and judges once it has read the teams."""
+    from launchpad.v3.rules import rules
+    r = rules(LOCK)
+    for gov, repo, role in ((_gov(), "shop-api", "service"), (_gov(), "shop-meta", "meta")):
+        cfg = r.check_config(json.loads(json.dumps(_config(gov, repo, role))))
+        r.fill_teams(cfg, lambda team: MEMBERS.get(team, []))
+        assert cfg["gates"] and all(g["deciders"] == MEMBERS[g["decider_team"]] for g in cfg["gates"].values())
+
+
+def test_an_old_policy_json_is_refused_by_the_pinned_evaluator() -> None:
+    """Negative: a schema-1 policy.json (people listed, no token secret) is refused with the fix."""
+    from launchpad.v3.rules import rules
+    r = rules(LOCK)
+    old = {**_config(_gov()), "schema_version": 1}
+    with pytest.raises(r.ConfigError, match="schema"):
+        r.check_config(old)
 
 
 def test_integrate_decider_per_kind_comes_from_governance() -> None:
     gov = _gov({"kind_flows": {"chore": {"integrate_decider": "housekeeping-decider"}}})
     cfg = _config(gov)
-    assert cfg["gates"]["integrate"]["kinds"]["chore"] == {"decider_team": "shop-ops", "deciders": ["ops"]}
+    assert cfg["gates"]["integrate"]["kinds"]["chore"] == {"decider_team": "shop-ops"}
 
 
 def test_generated_workflows_follow_the_contract() -> None:
     gov = _gov()
     files = generated_files(LOCK, gov, _config(gov))
-    assert files[".github/prayog/policy_eval.py"] == EVALUATOR.read_text(encoding="utf-8")
+    ev = LOCK["evaluator"]
+    for f in ev["files"]:  # the pinned prayog-skills' code, as the lock carries it; no copy of launchpad's
+        assert files[f"{ev['dir']}/{f}"] == ev["sources"][f]
+    assert ".github/prayog/policy_eval.py" not in files
     assert json.loads(files[".github/prayog/policy.json"])["repo"] == "shop-api"
     policy = yaml.safe_load(files[".github/workflows/policy.yml"])
     on = policy[True]  # YAML 1.1 reads `on` as true
@@ -105,7 +129,7 @@ def test_generated_workflows_follow_the_contract() -> None:
     steps = policy["jobs"]["evaluate"]["steps"]
     assert steps[0]["with"]["ref"] == "${{ github.sha }}"  # the evaluator, never the PR head
     assert steps[0]["with"]["sparse-checkout"] == ".github/prayog"
-    assert "evaluate" in steps[1]["run"]
+    assert steps[1]["run"] == "PYTHONPATH=.github/prayog python3 -m prayog.ci.github evaluate"
     trigger = yaml.safe_load(files[".github/workflows/policy-trigger.yml"])
     assert trigger["permissions"] == {} and list(trigger[True]) == ["pull_request_review"]
     audit = yaml.safe_load(files[".github/workflows/policy-audit.yml"])
@@ -126,7 +150,7 @@ def _run_branch_check(wf: dict, check: str, trees: dict[str, bool], base: str, d
     workspace = ""
     for step in wf["jobs"][check]["steps"]:
         if "if" in step:
-            assert step["if"] == "${{ hashFiles('.github/prayog/policy_eval.py') == '' }}"
+            assert step["if"] == "${{ hashFiles('.github/prayog/prayog/ci/github.py') == '' }}"
             if workspace:
                 continue
         if "uses" in step:
@@ -134,7 +158,8 @@ def _run_branch_check(wf: dict, check: str, trees: dict[str, bool], base: str, d
             ref = refs[step["with"]["ref"]]
             workspace = ref if trees.get(ref) else ""
             continue
-        assert 'if [ ! -f .github/prayog/policy_eval.py ]' in step["run"]
+        assert 'if [ ! -f .github/prayog/prayog/ci/github.py ]' in step["run"]
+        assert "PYTHONPATH=.github/prayog python3 -m prayog.ci.github" in step["run"]
         return f"evaluator from {workspace}" if workspace else "bootstrap notice"
     raise AssertionError("no run step")
 
@@ -154,11 +179,13 @@ def test_branch_checks_into_a_base_without_policy_files_use_the_default_branchs(
         assert _run_branch_check(wf, check, trees, base="main", default="develop") == outcome
 
 
-def test_app_token_secret_reaches_the_workflow() -> None:
-    gov = _gov({"decider_source": {"type": "app-token", "secret": "POLICY_APP_TOKEN"}})
+def test_the_contract_token_secret_reaches_the_workflows() -> None:
+    gov = _gov()
     files = generated_files(LOCK, gov, _config(gov))
-    assert "secrets.POLICY_APP_TOKEN" in files[".github/workflows/policy.yml"]
-    assert json.loads(files[".github/prayog/policy.json"])["decider_source"]["secret"] == "POLICY_APP_TOKEN"
+    secret = LOCK["decider_source"]["token_secret"]
+    for wf in (".github/workflows/policy.yml", ".github/workflows/policy-audit.yml"):
+        assert f"secrets.{secret}" in files[wf]
+    assert json.loads(files[".github/prayog/policy.json"])["token_secret"] == secret
 
 
 def test_drift_names_each_file(tmp_path) -> None:
@@ -172,14 +199,6 @@ def test_drift_names_each_file(tmp_path) -> None:
     (tmp_path / ".github/workflows/policy-trigger.yml").unlink()
     assert drift(tmp_path, files) == [".github/workflows/policy.yml (differs)",
                                       ".github/workflows/policy-trigger.yml (missing)"]
-
-
-def test_decider_drift_against_the_team() -> None:
-    cfg = _config(_gov())
-    live = json.loads(json.dumps(cfg))
-    live["gates"]["integrate"]["deciders"] = ["rel", "sam"]
-    assert decider_drift(cfg, cfg) == []
-    assert decider_drift(cfg, live) == ["gates.integrate: +sam"]
 
 
 def test_rulesets_pin_contract_checks_and_add_governance_checks() -> None:
@@ -328,7 +347,7 @@ def test_status_policy_section_reports_drift_with_the_fix(tmp_path, capsys, monk
     assert _print_policy_checks(repo, "acme", "shop-api", gov, h, "--repo shop-api") == ""
     out = capsys.readouterr().out
     assert "task PR (" not in out and "integrate PR (" not in out and "not checked on GitHub" in out
-    assert "decider lists not compared with the teams (GITHUB_TOKEN not set)" in out  # no file lists people
+    assert "decider lists" not in out  # no file lists people: the evaluator reads the teams live
     cfg = json.loads((repo / ".github/prayog/policy.json").read_text(encoding="utf-8"))
     cfg["gates"]["integrate"]["needs"] = ["something else"]
     (repo / ".github/prayog/policy.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
@@ -528,9 +547,7 @@ def test_status_builds_the_expected_policy_files_from_the_integration_branch_pin
     repo.mkdir()
     git(repo, "init", "-q", "-b", "develop")
     git(repo, "submodule", "-q", "add", str(up), "prayog-skills")  # develop pins the new contract
-    text = render_codeowners(new, "service", org="acme", delivery_roles=ROLES)
-    cfg = policy_config(new, gov, "shop-api", repo_role="service", delivery_roles=ROLES, codeowners_text=text,
-                        members=lambda t: MEMBERS.get(t, []))
+    cfg = policy_config(new, gov, "shop-api", repo_role="service", delivery_roles=ROLES)
     for rel, body in generated_files(new, gov, cfg).items():
         (repo / rel).parent.mkdir(parents=True, exist_ok=True)
         (repo / rel).write_text(body, encoding="utf-8")

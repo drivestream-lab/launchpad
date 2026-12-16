@@ -142,9 +142,7 @@ def main() -> int:
             gov = GovernanceSchema({"org": "drivestream-lab", "programme_code": "DL", "stack_profiles": {profile: "p"},
                                     "teams": [{"name": "v3live-owners"}]})
             roles = {d: "v3live-owners" for d in load_lock()["deciders"]}
-            cfg = policy_config(load_lock(), gov, repo.name, repo_role=role, delivery_roles=roles,
-                                codeowners_text=(repo / ".github" / "CODEOWNERS").read_text(encoding="utf-8"),
-                                members=lambda t: ["owner"])
+            cfg = policy_config(load_lock(), gov, repo.name, repo_role=role, delivery_roles=roles)
             for rel, text in generated_files(load_lock(), gov, cfg).items():
                 (repo / rel).parent.mkdir(parents=True, exist_ok=True)
                 (repo / rel).write_text(text, encoding="utf-8")

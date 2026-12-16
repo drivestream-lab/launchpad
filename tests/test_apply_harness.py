@@ -128,10 +128,11 @@ def test_v3_seed_writes_the_generated_policy_checks(tmp_path, monkeypatch) -> No
     _seed_v3_governed(tmp_path, apply=True, **kwargs)
     for rel in (".github/workflows/policy.yml", ".github/workflows/policy-trigger.yml",
                 ".github/workflows/policy-audit.yml", ".github/workflows/policy-branch-name.yml",
-                ".github/workflows/policy-merge-source.yml", ".github/prayog/policy_eval.py"):
+                ".github/workflows/policy-merge-source.yml", ".github/prayog/prayog/ci/github.py",
+                ".github/prayog/prayog/rules/policy.py"):
         assert (tmp_path / rel).is_file(), rel
     cfg = json.loads((tmp_path / ".github" / "prayog" / "policy.json").read_text(encoding="utf-8"))
-    assert cfg["gates"]["integrate"]["deciders"] == []  # no token: no members (no file lists them; read live)
+    assert cfg["gates"]["integrate"]["decider_team"] and "deciders" not in cfg["gates"]["integrate"]  # read live
 
 
 def test_v3_seed_skips_nothing_on_meta_pm(tmp_path) -> None:

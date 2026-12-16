@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -415,25 +414,14 @@ def _resolve_v3_labels(
     return None
 
 
-def _seed_policy_files(repo_path: Path, *, governance, role: str, org: str, delivery_roles: dict[str, str] | None,
-                       code_owners_extra: list[str] | None, known_teams: set[str] | None, apply: bool) -> None:
+def _seed_policy_files(repo_path: Path, *, governance, role: str, delivery_roles: dict[str, str] | None,
+                       apply: bool) -> None:
     """Write the generated policy checks (policy.json, the evaluator, the policy workflows) from the pinned
-    contract and governance (every v3 repo). Deciders: the bound teams' members on GitHub (none without a
-    token; no file lists them)."""
-    from launchpad.v3.policies import generated_files, policy_config, team_members
+    contract and governance (every v3 repo). policy.json names the decider teams; the evaluator reads their
+    members live (no file lists them)."""
+    from launchpad.v3.policies import RETIRED, generated_files, policy_config
     lock = load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL)
-    codeowners_text = render_codeowners(lock, role, org=org, delivery_roles=delivery_roles or {},
-                                      known_teams=known_teams, extra=code_owners_extra)
-    client = None
-    if os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"):
-        from launchpad.github_client import GitHubClient
-        client = GitHubClient(dry_run=False)
-    try:
-        config = policy_config(lock, governance, repo_path.name, repo_role=role, delivery_roles=delivery_roles or {},
-                               codeowners_text=codeowners_text, members=team_members(governance, client))
-    finally:
-        if client is not None:
-            client.close()
+    config = policy_config(lock, governance, repo_path.name, repo_role=role, delivery_roles=delivery_roles or {})
     for rel, text in generated_files(lock, governance, config).items():
         dest = repo_path / rel
         same = dest.is_file() and dest.read_text(encoding="utf-8") == text
@@ -446,6 +434,13 @@ def _seed_policy_files(repo_path: Path, *, governance, role: str, org: str, deli
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(text, encoding="utf-8")
         print(f"  ✔  policy check  ← contract + governance  →  {rel}")
+    for rel in RETIRED:  # launchpad's own evaluator copy, replaced by the pinned prayog-skills' code
+        if (repo_path / rel).is_file():
+            if apply:
+                (repo_path / rel).unlink()
+                print(f"  ✔  removed  {rel}  (the policy checks run from prayog-skills' code now)")
+            else:
+                print(f"    [dry-run] remove {rel}  (the policy checks run from prayog-skills' code now)")
 
 
 def _warn_seeded_drift(dest: Path, tpl_path: Path, kit_rel: str, shown: int = 20) -> None:
@@ -568,8 +563,7 @@ def _seed_v3_governed(
         prefix = "    [dry-run] " if not apply else "  ✔  "
         print(f"{prefix}v3 {key}  →  {rel}")
     if governance is not None:
-        _seed_policy_files(repo_path, governance=governance, role=role, org=org, delivery_roles=delivery_roles,
-                           code_owners_extra=code_owners_extra, known_teams=known_teams, apply=apply)
+        _seed_policy_files(repo_path, governance=governance, role=role, delivery_roles=delivery_roles, apply=apply)
     if removed:
         print(f"{'    [dry-run] ' if not apply else '  !  '}{removal_row(removed, apply=apply, org=org, repo=repo_path.name)}")
 

@@ -149,16 +149,15 @@ def test_landing_changes_is_a_pull_request_into_integration(tmp_path) -> None:
     import re
 
     from launchpad.v3.contract import load_lock
-    from launchpad.v3.policy_eval import classify
     from launchpad.v3.pr_hint import pr_command
+    from launchpad.v3.rules import rules
 
     import sys
     sys.path.insert(0, str(ROOT / "tests"))
     from test_policies import _config, _gov
 
-    from launchpad.v3.policy_eval import branch_name_verdict
-
     lock = load_lock()
+    classify, branch_name_verdict = rules(lock).classify, rules(lock).branch_name_verdict
     gov = _gov()
     cmd = pr_command(tmp_path, ["prayog-skills", "AGENTS.md"], lock=lock, gov=gov, repo="shop-api",
                      integration="develop")
@@ -417,21 +416,6 @@ def test_apply_rulesets_dry_run_shows_pins_bypass_and_event_policies(tmp_path, c
     out = capsys.readouterr().out
     assert "policy-gate*" in out and "bypass: none" in out and "prayog-policy-check-events" in out
     assert "launchpad apply-rulesets --repo shop-api --apply" in out.replace("║", " ")
-
-
-def test_every_policy_check_problem_names_its_fix() -> None:
-    """Each problem the evaluator reports says who acts next (the status description and the job summary)."""
-    from launchpad.v3 import policy_eval as pe
-    from test_policy_eval import FEATURE, TASK, cfg_for, facts
-
-    cfg = cfg_for(repo={"task_gate": "code-owner", "wave_signoff": "label"})
-    cases = [facts(TASK, FEATURE, files=[{"filename": ".github/x.yml", "status": "added"}]),
-             facts(FEATURE, "develop", open_findings=["policy-audit: ungated change on feature/x (abc1234)"]),
-             facts("initiative/INIT-SHOP-012-W1", FEATURE), facts("bug/BUG-API-1-TSK-W1-01", "main")]
-    for f in cases:
-        for v in pe.evaluate(cfg, f):
-            if not v.ok:
-                assert v.needs, (v.context, v.why)
 
 
 def test_a_community_pin_failure_exits_1_with_a_next(tmp_path, monkeypatch) -> None:

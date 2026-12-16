@@ -15,9 +15,8 @@ Three kinds of key, validated in one pass:
   check for refuses to load (upgrade launchpad).
   A key the contract marks `preflight: launchpad` (repo_visibility) is a
   check launchpad runs, not a file setting.
-- launchpad mechanics the contract leaves to the forge set-up: programme
-  `decider_source` (where generated policy checks read decider teams), and
-  per repo `code_owners_extra` (the programme's own CODEOWNERS lines) and
+- launchpad mechanics the contract leaves to the forge set-up: per repo
+  `code_owners_extra` (the programme's own CODEOWNERS lines) and
   `check_apps` (the GitHub App that posts a required check, when it is not
   GitHub Actions).
 
@@ -50,14 +49,11 @@ BYPASS_ACTOR_TYPES = {"team": "Team", "repository-role": "RepositoryRole", "inte
                       "org-admin": "OrganizationAdmin"}
 BYPASS_GITHUB_MODES = {"always": "always", "pull-request": "pull_request"}
 # launchpad mechanics (not delivery rules): the decider source; per repo programme CODEOWNERS lines
-DECIDER_SOURCES = ("generated", "app-token")
-_LAUNCHPAD_KEYS = ("decider_source",)
 _LAUNCHPAD_REPO_KEYS = ("code_owners_extra", "check_apps")
 _APP_SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,62})$")
 
 _LOGIN_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(?:\[bot\])?$")
 _CHECK_RE = re.compile(r"^\S(?:.*\S)?$")
-_SECRET_RE = re.compile(r"^[A-Z_][A-Z0-9_]*$")
 
 
 def _lock() -> dict[str, Any]:
@@ -596,7 +592,9 @@ def item_id_placeholders(lock: dict[str, Any]) -> list[str]:
 def _item_ids(lock, key, spec, value, *, where, path, **_):
     """item_ids: each key a kind or '*', each value a format naming only the contract's placeholders (a run of
     3 or more n counts as {nnn}) that, rendered with sample values, is an item id within max_length."""
-    from launchpad.v3.policy_eval import known_placeholder, placeholders, render_item_id
+    from launchpad.v3.rules import rules
+    known_placeholder, placeholders, render_item_id = (getattr(rules(lock), n) for n in (
+        "known_placeholder", "placeholders", "render_item_id"))
     contract = lock.get("item_id") or {}
     allowed = item_id_placeholders(lock)
     runs = any(re.fullmatch(r"n+", p) for p in allowed)
@@ -634,28 +632,6 @@ _SHAPES["code"] = _code
 _SHAPE_KEYS["item_ids"] = _item_ids
 
 
-# ── launchpad mechanics: decider_source ──────────────────────────────────────
-
-
-def _validate_decider_source(value: Any, *, path: str) -> dict[str, str]:
-    if value is None:
-        return {"type": DECIDER_SOURCES[0]}
-    if not isinstance(value, dict) or value.get("type") not in DECIDER_SOURCES or set(value) - {"type", "secret"}:
-        raise SchemaError("decider_source must be {type: generated} or {type: app-token, secret: <NAME>}", path=path,
-                          hint="generated (default): launchpad writes the decider list into .github/prayog/policy.json "
-                               "and status checks it against the teams; app-token: the policy checks read team "
-                               "membership with a GitHub App token stored in a repo secret")
-    if value["type"] == "app-token":
-        secret = str(value.get("secret") or "")
-        if not _SECRET_RE.match(secret):
-            raise SchemaError(f"decider_source.secret={value.get('secret')!r} is not a secret name", path=path,
-                              hint="name the Actions secret that holds the App token, e.g. secret: POLICY_APP_TOKEN")
-        return {"type": "app-token", "secret": secret}
-    if value.get("secret"):
-        raise SchemaError("decider_source: type generated takes no secret", path=path, hint="drop secret:")
-    return {"type": "generated"}
-
-
 class GovernanceSchema:
     """Validated, normalised representation of governance-<org>.yaml."""
 
@@ -670,7 +646,6 @@ class GovernanceSchema:
         self.project_board: dict[str, Any] = {}
         self.tracker: dict[str, Any] = {}
         self.settings: dict[str, Any] = {}
-        self.decider_source: dict[str, str] = {"type": DECIDER_SOURCES[0]}
         self._validate(raw)
 
     def _validate(self, raw: dict[str, Any]) -> None:
@@ -678,9 +653,9 @@ class GovernanceSchema:
         lock = self._lock
         programme_keys = contract_keys(lock, "programme")
         repo_keys = contract_keys(lock, "repo")
-        unknown = sorted(set(raw) - set(_BASE_KEYS) - set(programme_keys) - set(_LAUNCHPAD_KEYS))
+        unknown = sorted(set(raw) - set(_BASE_KEYS) - set(programme_keys))
         if unknown:
-            hint = "remove them; governance takes: " + ", ".join([*_BASE_KEYS[2:], *programme_keys, *_LAUNCHPAD_KEYS])
+            hint = "remove them; governance takes: " + ", ".join([*_BASE_KEYS[2:], *programme_keys])
             scoped = [k for k in unknown if k in repo_keys]
             if scoped:
                 hint = f"{', '.join(scoped)} is set per repo: move it under repos.<name>"
@@ -727,7 +702,6 @@ class GovernanceSchema:
                 self.settings[key] = _validate_key(lock, key, spec, raw[key], where=key, path=p, teams=known_teams,
                                                    agents=self.agents)
         self._check_required_codes(p)
-        self.decider_source = _validate_decider_source(raw.get("decider_source"), path=p)
 
         self.policy = dict(raw.get("policy") or {})
         unknown = sorted(set(self.policy) - {"integration_branch", "release_branch"})
@@ -954,7 +928,6 @@ class GovernanceSchema:
             **{k: v for k, v in self.settings.items() if k != "bypass"},
             **({"bypass": [{k: b[k] for k in ("type", "actor", "mode") if b[k]} for b in self.bypass]}
                if self.bypass else {}),
-            **({"decider_source": self.decider_source} if self.decider_source["type"] != "generated" else {}),
         }
 
 

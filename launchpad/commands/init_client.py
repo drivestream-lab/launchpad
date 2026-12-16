@@ -48,7 +48,6 @@ from launchpad.clients import (
     resolve_programme_workspace,
 )
 from launchpad.ui import print_next_box
-from launchpad.v3.policy_eval import POLICY_JSON
 
 
 def _find_config(config_dir: Path, pattern: str) -> Path | None:
@@ -411,7 +410,8 @@ def run_init_client(
         return 0
     flag = "--meta" if meta else f"--repo {repo_name}"
     local = ws / (prog.meta_repo if meta else repo_name)
-    if (local / POLICY_JSON).is_file():  # a re-run: the harness is already applied, status names what is left
+    from launchpad.v3.contract import load_lock
+    if (local / load_lock()["policy_json"]["path"]).is_file():  # a re-run: the harness is already applied, status names what is left
         print_next_box([f"launchpad status {flag}   (the harness is already applied; status names anything left)"])
         return 0
     if meta:

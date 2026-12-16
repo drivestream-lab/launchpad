@@ -526,8 +526,6 @@ def run_interview(
     governance, meta_settings, app_settings = _ask_codes(lock, slug=slug, meta_repo=meta_repo,
                                                          input_fn=input_fn, out=out)
     governance["agents"] = _ask_agents(lock, input_fn=input_fn, out=out)
-    # the policy checks read each decider team's members live from GitHub (people are added there by hand)
-    governance["decider_source"] = {"type": "app-token", "secret": str(lock["decider_source"]["app_token_secret"])}
 
     workspace_path = Path(workspace).expanduser().resolve()
     meta_path = workspace_path / meta_repo

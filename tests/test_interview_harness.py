@@ -3,9 +3,7 @@
 from __future__ import annotations
 
 from io import StringIO
-from unittest.mock import MagicMock
 
-import httpx
 import pytest
 import yaml
 
@@ -84,7 +82,7 @@ def test_run_interview_writes_a_v3_config_launchpad_can_load(tmp_path, monkeypat
     text = out.getvalue()
     assert "write capitals and digits" in text
     assert gov["agents"] == [{"login": "shop-agent[bot]", "type": "app", "model": "model-x"}]
-    assert gov["decider_source"] == {"type": "app-token", "secret": load_lock()["decider_source"]["app_token_secret"]}
+    assert "decider_source" not in gov  # the contract names the secret the evaluator reads the teams with
     meta = gov["repos"]["demo-prog-meta"]
     assert gov["programme_code"] == "DP" and meta["code"] == "META"
     raw = (cfg / "governance-demo-org.yaml").read_text()

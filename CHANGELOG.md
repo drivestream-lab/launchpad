@@ -15,12 +15,23 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 Launchpad is a setup tool and takes no part in delivery.
 
+- **No policy evaluator of its own.** `launchpad/v3/policy_eval.py` is gone. The
+  setup copies the pinned prayog-skills' policy checks (contract
+  `github.evaluator`, text carried by the lock) under `.github/prayog/` and the
+  workflows run `PYTHONPATH=.github/prayog python3 -m prayog.ci.github <mode>`;
+  item-id formats, guarded paths and policy.json's schema come from the same
+  pinned rules (`launchpad/v3/rules.py`). `apply-harness` removes the old
+  `.github/prayog/policy_eval.py`; `status` reports it until then.
+- **policy.json schema 2**: it names each decider's team, never its people (the
+  evaluator reads the teams live with the contract's `token_secret`). Gone with
+  it: the committed decider lists and their drift check in `status`, the
+  `owners` list, and governance `decider_source` (refused as an unknown key —
+  the contract names the secret).
 - **The interview asks setup facts only** (#201): programme, org, workspace,
   channel and prayog pin, a team per decider, visibility, the programme and
   meta repo codes, and the agents' logins. Every delivery rule keeps the
   contract's default; the governance-key questions, the generic contract
-  questions (#195) and member lists are gone. Decider teams are read live
-  (`decider_source: app-token`).
+  questions (#195) and member lists are gone. Decider teams are read live.
 - **`status` reports setup only** (#202): generated files, rulesets and their
   configured bypass actors, default branch, Actions event policies, teams. It
   no longer prints what each pull request needs, policy-audit findings and

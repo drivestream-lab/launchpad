@@ -155,7 +155,8 @@ event policy allows it. `apply-rulesets` creates two, by name:
 `status` has a **Policy checks** section: what a task pull request, a closeout
 pull request and each gate pull request need in this repo, with team names. It
 flags drift in the generated files on the integration branch (whatever branch
-the clone has checked out) and in `policy.json`'s decider lists,
+the clone has checked out; the evaluator is the pinned prayog-skills' code, and
+`policy.json` names teams, whose people the evaluator reads live),
 missing or unpinned checks, bypass actors (declared or not) and bypassed
 pushes, missing event policies, a default branch other than the integration
 branch or without `policy.yml`, and open `policy-audit` findings. The board
