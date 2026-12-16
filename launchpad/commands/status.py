@@ -627,9 +627,10 @@ def _print_github_governance_check(repo_path: Path, org: str, repo: str, gov, h,
         from launchpad.v3.governance_check import github_problems
         with GitHubClient(dry_run=False) as client:
             problems += github_problems(client, gov, repo, lock)
-            for prob in check_decider_teams(client, org, repo, roles, list(lock["deciders"])):
+            for prob in check_decider_teams(client, org, repo, roles, list(lock["deciders"]), gov.agent_logins):
                 fix = (f"{lp}init-client --meta --apply" if "init-client" in prob
                        else prob.split("run: ", 1)[1] if "run: " in prob
+                       else prob.split(" — ", 1)[1] if " — " in prob
                        else f"add the decider's team under delivery_roles in harness-{org}.yaml")
                 problems.append((prob, fix))
             info = client.rest("GET", f"/repos/{org}/{repo}") or {}
@@ -745,7 +746,8 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
     from launchpad.v3.contract import load_lock
     from launchpad.v3.policies import (actions_event_policies, branch_names, decider_drift, default_branch_problems,
                                        drift, event_policy_problems, generated_files, integration_ref,
-                                       list_event_policies, policy_config, read_file, team_members)
+                                       committed_members, list_event_policies, policy_config, read_file,
+                                       team_members)
     from launchpad.v3.codeowners import CodeOwnersError, render_codeowners
     from launchpad.v3.ruleset import (RULESET_NAME, BypassError, github_rulesets, resolve_bypass, resolve_check_apps,
                                       ruleset_drift)
@@ -779,8 +781,13 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
         except CodeOwnersError as exc:
             print(f"  [✗] policy.json not checked: {exc}")
             return harness
+        written = read_file(repo_path, landed["policy_json"]["path"], ref)
+        # no file lists a team's people: without a token the committed decider lists are compared as they are
+        members = team_members(gov, client) if client is not None else committed_members(written)
+        if client is None:
+            print("  [?] decider lists not compared with the teams (GITHUB_TOKEN not set)")
         config = policy_config(landed, gov, repo, repo_role=role, delivery_roles=roles,
-                               codeowners_text=codeowners_text, members=team_members(gov, client))
+                               codeowners_text=codeowners_text, members=members)
         files = generated_files(landed, gov, config)
         paths = sorted(files)
         stale = drift(repo_path, files, ref)
@@ -788,15 +795,13 @@ def _print_policy_checks(repo_path: Path, org: str, repo: str, gov: Any, h: Any,
             on = f" on {ref}" if ref else ""
             problems.append((f"generated policy files{on} differ from the contract{note} and governance: "
                              f"{', '.join(stale)} — {harness}, then land them through a pull request", harness))
-        written = read_file(repo_path, landed["policy_json"]["path"], ref)
-    if written is not None and gov.decider_source["type"] == "generated":
+    if written is not None and client is not None and gov.decider_source["type"] == "generated":
         try:
             rows = decider_drift(_json.loads(written), config)
         except ValueError:
             rows = ["policy.json is not valid JSON"]
         if rows:
-            src = "the teams on GitHub" if token else f"the members declared in governance-{org}.yaml"
-            problems.append((f"policy.json deciders differ from {src}: {'; '.join(rows[:4])} — {harness}, then land "
+            problems.append((f"policy.json deciders differ from the teams on GitHub: {'; '.join(rows[:4])} — {harness}, then land "
                              f"it through a pull request (policy-gate reads the committed list)", harness))
     if client is not None:
         from launchpad.github_client import GitHubError
@@ -1196,7 +1201,7 @@ def _run_status(
     elif gate_drift:
         next_cmd = f"launchpad {client_prefix}apply-gates {flag} --apply"
     elif code_owner_drift:
-        next_cmd = f"launchpad {client_prefix}init-client --meta --apply  (teams and members), then apply-harness {flag} --apply"
+        next_cmd = f"launchpad {client_prefix}init-client --meta --apply  (teams; then add people to them in GitHub), then apply-harness {flag} --apply"
     elif drift_detected:
         next_cmd = f"launchpad {client_prefix}apply-harness {flag} --apply"
     elif pin_warn:  # a warning, not a failure: exit 0

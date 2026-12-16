@@ -66,7 +66,7 @@ This is the one sequence (the README links here). Run each command without
 next one.
 
 ```bash
-launchpad --client <id> init-client    --meta --apply   # teams + members, repo, main + develop (default), board
+launchpad --client <id> init-client    --meta --apply   # teams, repo, main + develop (default), board; then add people to the teams in GitHub
 launchpad --client <id> apply-scaffold --meta --apply   # only if scaffold meta.enabled: true
 launchpad --client <id> apply-harness  --meta --apply   # pin, skills, AGENTS.md, policy checks
 #   land the apply-harness pull request (its NEXT gives the branch and gh command)

@@ -50,6 +50,13 @@ def test_defaults_come_from_the_contract() -> None:
     assert gov.bypass == [] and gov.decider_source == {"type": "generated"}
 
 
+def test_a_team_that_lists_members_is_refused_with_the_fix() -> None:
+    """Negative test (#203): no file lists a team's people; they are added in GitHub."""
+    err = _refused("lists members: no file lists a team's people",
+                   extra={"teams": [{"name": "shop-eng", "members": ["ana"]}]})
+    assert "add the people to the team in GitHub" in err.hint
+
+
 def test_values_are_read_from_the_lock_not_a_launchpad_list() -> None:
     lock = copy.deepcopy(LOCK)
     lock["task_gates"]["levels"]["paired"] = {"needs": ["verified", "approval", "approval"]}

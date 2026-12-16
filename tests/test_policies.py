@@ -30,7 +30,7 @@ def _gov(extra: dict | None = None, repo: dict | None = None) -> GovernanceSchem
     raw = {
         "org": "acme",
         "stack_profiles": {"meta-pm": "m", "python-backend": "p"},
-        "teams": [{"name": t, "members": m} for t, m in MEMBERS.items()],
+        "teams": [{"name": t} for t in MEMBERS],
         "repos": {
             "shop-meta": {"stack": "meta-pm", "role": "meta", "teams": ["shop-pm"], "code": "META"},
             "shop-api": {"stack": "python-backend", "role": "service", "teams": ["shop-arch"], "code": "API",
@@ -328,13 +328,14 @@ def test_status_policy_section_reports_drift_with_the_fix(tmp_path, capsys, monk
     assert _print_policy_checks(repo, "acme", "shop-api", gov, h, "--repo shop-api") == ""
     out = capsys.readouterr().out
     assert "task PR (" not in out and "integrate PR (" not in out and "not checked on GitHub" in out
+    assert "decider lists not compared with the teams (GITHUB_TOKEN not set)" in out  # no file lists people
     cfg = json.loads((repo / ".github/prayog/policy.json").read_text(encoding="utf-8"))
-    cfg["gates"]["integrate"]["deciders"] = ["rel", "gone"]
-    (repo / ".github/prayog/policy.json").write_text(json.dumps(cfg), encoding="utf-8")
+    cfg["gates"]["integrate"]["needs"] = ["something else"]
+    (repo / ".github/prayog/policy.json").write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     fix = _print_policy_checks(repo, "acme", "shop-api", gov, h, "--repo shop-api")
     assert fix == "launchpad apply-harness --repo shop-api --apply"
     out = capsys.readouterr().out
-    assert "policy.json deciders differ" in out and "gates.integrate: -gone" in out
+    assert ".github/prayog/policy.json (differs)" in out
 
 
 class _Forge:

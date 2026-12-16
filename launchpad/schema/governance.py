@@ -168,10 +168,10 @@ class TeamEntry:
                 hint=f"set privacy: {want} (GitHub's value for a {visibility} team), or drop the line",
             )
         self.privacy = privacy
-        members = raw.get("members") or []
-        if not isinstance(members, list) or not all(isinstance(m, str) and m.strip() for m in members):
-            raise SchemaError(f"teams[{idx}] ({name!r}) members must be a list of GitHub logins", path=path)
-        self.members: list[str] = [m.strip() for m in members]
+        if "members" in raw:
+            raise SchemaError(f"teams[{idx}] ({name!r}) lists members: no file lists a team's people", path=path,
+                              hint="remove members: and add the people to the team in GitHub (Organization → "
+                                   "Teams); the policy checks read the team live")
 
 
 def _check_names(value: Any, *, where: str, roles: list[str], path: str) -> dict[str, list[str]]:

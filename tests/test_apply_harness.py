@@ -118,7 +118,7 @@ def test_v3_seed_writes_the_generated_policy_checks(tmp_path, monkeypatch) -> No
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     monkeypatch.delenv("GH_TOKEN", raising=False)
     gov = GovernanceSchema({"org": "drivestream-lab", "programme_code": "DL", "stack_profiles": {"python-backend": "p"},
-                            "teams": [{"name": "v3live-owners", "members": ["owner"]}]}, lock=load_lock())
+                            "teams": [{"name": "v3live-owners"}]}, lock=load_lock())
     roles = {d: "v3live-owners" for d in ("intent-decider", "design-decider", "release-decider", "housekeeping-decider")}
     kwargs = dict(delivery_contract="sdd-delivery/v3", profile_name="python-backend", role="service",
                   labels=_profile_labels("python-backend"), org="drivestream-lab", delivery_roles=roles,
@@ -131,7 +131,7 @@ def test_v3_seed_writes_the_generated_policy_checks(tmp_path, monkeypatch) -> No
                 ".github/workflows/policy-merge-source.yml", ".github/prayog/policy_eval.py"):
         assert (tmp_path / rel).is_file(), rel
     cfg = json.loads((tmp_path / ".github" / "prayog" / "policy.json").read_text(encoding="utf-8"))
-    assert cfg["gates"]["integrate"]["deciders"] == ["owner"]  # declared members without a token
+    assert cfg["gates"]["integrate"]["deciders"] == []  # no token: no members (no file lists them; read live)
 
 
 def test_v3_seed_skips_nothing_on_meta_pm(tmp_path) -> None:

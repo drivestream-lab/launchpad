@@ -27,6 +27,12 @@ Launchpad is a setup tool and takes no part in delivery.
   repair hints, unlisted bots, pushes that bypassed the rulesets, the
   independence warning or the governance echo; their helpers are removed. A
   negative test fails if status reads pull requests or issues.
+- **Teams are created, never populated** (#203): `init-client` creates each
+  team and never adds or removes people; add them by hand in GitHub. A
+  `members:` key under `teams:` is refused with that fix. `status` flags an
+  empty decider team and an agent login in a decider team (agents never sign
+  gates). Without a token, `status` compares the committed decider lists as
+  they are and says so.
 
 ## [0.5.41-rc.1] — 2026-12-15
 

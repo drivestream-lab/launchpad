@@ -122,17 +122,16 @@ def owner_entries(codeowners_text: str) -> list[tuple[str, str]]:
 
 
 def team_members(gov: Any, client: Any = None) -> Callable[[str], list[str]]:
-    """team slug → member logins: live from GitHub when a client is given (what policy-gate must match),
-    else the members governance declares under teams:."""
-    declared = {t.name: list(t.members) for t in gov.teams}
+    """team slug → member logins, live from GitHub (what policy-gate must match); none without a client or when
+    the team is unreadable. People are added to teams by hand in GitHub; no file lists them."""
     cache: dict[str, list[str]] = {}
 
     def members(team: str) -> list[str]:
         if team not in cache:
-            got = None
+            got: list[str] = []
             if client is not None:
                 try:
-                    got, page = [], 1
+                    page = 1
                     while True:
                         rows = client.rest("GET", f"/orgs/{gov.org}/teams/{team}/members",
                                            params={"per_page": 100, "page": page}) or []
@@ -140,11 +139,29 @@ def team_members(gov: Any, client: Any = None) -> Callable[[str], list[str]]:
                         if len(rows) < 100:
                             break
                         page += 1
-                except Exception:  # noqa: BLE001 — team unreadable: fall back to the declared members
-                    got = None
-            cache[team] = sorted(got if got is not None else declared.get(team, []))
+                except Exception:  # noqa: BLE001 — team unreadable: no members (status names the team)
+                    got = []
+            cache[team] = sorted(got)
         return cache[team]
     return members
+
+
+def committed_members(written: str | None) -> Callable[[str], list[str]]:
+    """team slug → the decider list a committed policy.json carries for it (none when unreadable): what status
+    compares with when it cannot read the teams."""
+    try:
+        cfg = json.loads(written or "{}")
+    except ValueError:
+        cfg = {}
+    found: dict[str, list[str]] = {}
+    gates = cfg.get("gates") or {}
+    for entry in [*(cfg.get("guarded_paths") or []), *(cfg.get("owners") or []), *gates.values(),
+                  *[k for g in gates.values() for k in (g.get("kinds") or {}).values()]]:
+        if isinstance(entry, dict) and entry.get("decider_team"):
+            found.setdefault(entry["decider_team"], list(entry.get("deciders") or []))
+    if cfg.get("verifiers_team"):
+        found.setdefault(cfg["verifiers_team"], list(cfg.get("verifiers") or []))
+    return lambda team: sorted(found.get(team, []))
 
 
 def autonomy_table(lock: dict[str, Any], gov: Any) -> dict[str, Any]:

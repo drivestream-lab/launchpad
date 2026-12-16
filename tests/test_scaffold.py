@@ -59,7 +59,7 @@ def _write_policy_files(repo: Path, role: str) -> None:
 
     lock = load_lock()
     gov = GovernanceSchema({"org": "drivestream-lab", "programme_code": "DL", "stack_profiles": {"python-backend": "p"},
-                            "teams": [{"name": "v3live-owners", "members": ["owner"]}]}, lock=lock)
+                            "teams": [{"name": "v3live-owners"}]}, lock=lock)
     text = render_codeowners(lock, role, org="drivestream-lab", delivery_roles=SEED_ROLES)
     cfg = policy_config(lock, gov, repo.name, repo_role=role, delivery_roles=SEED_ROLES, codeowners_text=text,
                         members=lambda t: ["owner"])

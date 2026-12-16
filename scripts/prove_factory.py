@@ -140,7 +140,7 @@ def main() -> int:
                 pin_ref="v3.0.0-rc.9",
             )
             gov = GovernanceSchema({"org": "drivestream-lab", "programme_code": "DL", "stack_profiles": {profile: "p"},
-                                    "teams": [{"name": "v3live-owners", "members": ["owner"]}]})
+                                    "teams": [{"name": "v3live-owners"}]})
             roles = {d: "v3live-owners" for d in load_lock()["deciders"]}
             cfg = policy_config(load_lock(), gov, repo.name, repo_role=role, delivery_roles=roles,
                                 codeowners_text=(repo / ".github" / "CODEOWNERS").read_text(encoding="utf-8"),

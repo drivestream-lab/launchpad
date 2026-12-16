@@ -71,10 +71,10 @@ teams:
   - name: shop-eng
     description: "Signs: design-decider, release-decider"
     privacy: closed         # GitHub's value for a visible team; the contract wants visible teams
-    members: [ana, raj]
   - name: shop-qa
     privacy: closed
-    members: [lee]
+# People are added to each team by hand in GitHub; no file lists them (a
+# members: key is refused). The policy checks read the teams live.
 
 repos:
   shop-meta:

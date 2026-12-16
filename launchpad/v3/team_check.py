@@ -1,4 +1,4 @@
-"""Code-owner teams must exist on GitHub, have members and write access.
+"""Code-owner and decider teams must exist on GitHub, have members (added there by hand) and write access.
 
 A code-owner team that is missing, empty or cannot write to the repo can never
 approve its paths at the code-owner task gate level, and GitHub ignores an
@@ -8,7 +8,7 @@ satisfy, and `status` re-checks it, naming the exact fix.
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import Any, Iterable, Protocol
 
 WRITE_ROLES = {"push", "maintain", "admin", "write"}
 
@@ -32,8 +32,8 @@ def team_problems(client: Rest, org: str, repo: str, team: str) -> list[str]:
     problems = []
     members = _get(client, f"/orgs/{org}/teams/{team}/members", params={"per_page": 1})
     if not members:
-        problems.append(f"team {org}/{team} has no members — list them under teams.{team}.members in "
-                        f"governance-{org}.yaml and run launchpad init-client --meta --apply")
+        problems.append(f"team {org}/{team} has no members — add at least one person to {org}/{team} in GitHub "
+                        f"(Organization → Teams); people are added there by hand")
     access = None
     page = 1
     while access is None:
@@ -66,12 +66,26 @@ def check_code_owner_teams(client: Rest, org: str, repo: str, entries: list[Any]
     return out
 
 
+def agents_in_team(client: Rest, org: str, team: str, agents: Iterable[str]) -> list[str]:
+    """The agent logins that are members of the team (agents never sign gates, so never sit in a decider team)."""
+    listed = {a.lower() for a in agents}
+    if not listed:
+        return []
+    found, page = [], 1
+    while True:
+        rows = _get(client, f"/orgs/{org}/teams/{team}/members", params={"per_page": 100, "page": page}) or []
+        found += [r["login"] for r in rows if str(r.get("login") or "").lower() in listed]
+        if len(rows) < 100:
+            return found
+        page += 1
+
+
 def check_decider_teams(client: Rest, org: str, repo: str, delivery_roles: dict[str, str],
-                        deciders: list[str]) -> list[str]:
+                        deciders: list[str], agents: Iterable[str] = ()) -> list[str]:
     """Every decider in the contract is bound to a team that can sign — not only the code owners
     (an empty closure team would surface only at closure). policy-gate
     counts an approval only from a member of the decider's team, so the team needs members and
-    write access."""
+    write access, and no agent among them."""
     out: list[str] = []
     seen: dict[str, list[str]] = {}
     for decider in deciders:
@@ -81,7 +95,9 @@ def check_decider_teams(client: Rest, org: str, repo: str, delivery_roles: dict[
                        f"in harness-{org}.yaml")
             continue
         if team not in seen:
-            seen[team] = team_problems(client, org, repo, team)
+            seen[team] = team_problems(client, org, repo, team) + [
+                f"agent {login} is a member of {org}/{team} — remove it from the team in GitHub; agents never "
+                f"sign gates" for login in agents_in_team(client, org, team, agents)]
         out += [f"{decider}: {p}" for p in seen[team]]
     return out
 

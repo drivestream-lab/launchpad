@@ -418,8 +418,8 @@ def _resolve_v3_labels(
 def _seed_policy_files(repo_path: Path, *, governance, role: str, org: str, delivery_roles: dict[str, str] | None,
                        code_owners_extra: list[str] | None, known_teams: set[str] | None, apply: bool) -> None:
     """Write the generated policy checks (policy.json, the evaluator, the policy workflows) from the pinned
-    contract and governance (every v3 repo). Deciders: the bound teams' members on GitHub (the declared
-    members without a token)."""
+    contract and governance (every v3 repo). Deciders: the bound teams' members on GitHub (none without a
+    token; no file lists them)."""
     from launchpad.v3.policies import generated_files, policy_config, team_members
     lock = load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL)
     codeowners_text = render_codeowners(lock, role, org=org, delivery_roles=delivery_roles or {},
