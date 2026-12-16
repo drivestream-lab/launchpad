@@ -118,7 +118,6 @@ def test_generated_workflows_follow_the_contract() -> None:
     ev = LOCK["evaluator"]
     for f in ev["files"]:  # the pinned prayog-skills' code, as the lock carries it; no copy of launchpad's
         assert files[f"{ev['dir']}/{f}"] == ev["sources"][f]
-    assert ".github/prayog/policy_eval.py" not in files
     assert json.loads(files[".github/prayog/policy.json"])["repo"] == "shop-api"
     policy = yaml.safe_load(files[".github/workflows/policy.yml"])
     on = policy[True]  # YAML 1.1 reads `on` as true

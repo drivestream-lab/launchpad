@@ -230,18 +230,9 @@ def apply_client_context(explicit_client: str = "") -> str | None:
     return client_id
 
 
-def programme_dir(meta: Path) -> Path:
-    """<meta>/.prayog/, the programme's files. A meta repo that still keeps them in config/ is refused with the
-    move (prayog-skills reads them from .prayog/, guarded in every repo)."""
-    if not (meta / ".prayog").is_dir() and any((meta / "config").glob("harness-*.yaml")):
-        raise ClientRegistryError(f"{meta}/config/ holds the programme's files, which live in .prayog/ now — "
-                                  f"in {meta}: git mv config .prayog, then land it through a pull request")
-    return meta / ".prayog"
-
-
 def config_dir_for_client(client_id: str) -> Path:
     """Return the .prayog/ directory for a resolved client_id."""
-    return programme_dir(resolve_client_path(client_id))
+    return resolve_client_path(client_id) / ".prayog"
 
 
 def format_clients_table() -> str:

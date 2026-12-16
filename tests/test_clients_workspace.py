@@ -133,15 +133,3 @@ def test_programme_rejects_workspace_field() -> None:
             }
         )
 
-
-def test_a_meta_repo_with_its_files_in_config_is_refused_with_the_move(tmp_path) -> None:
-    """Negative: a programme set up before the files moved to .prayog/ gets the move, not 'missing files'."""
-    from launchpad.clients import ClientRegistryError, programme_dir
-
-    meta = tmp_path / "acme-meta"
-    (meta / "config").mkdir(parents=True)
-    (meta / "config" / "harness-acme.yaml").write_text("org: acme\n", encoding="utf-8")
-    with pytest.raises(ClientRegistryError, match="git mv config .prayog"):
-        programme_dir(meta)
-    (meta / ".prayog").mkdir()
-    assert programme_dir(meta) == meta / ".prayog"  # a repo's own config/ beside .prayog/ is its own

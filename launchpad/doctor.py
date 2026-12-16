@@ -23,7 +23,6 @@ from launchpad.clients import (
     ENV_D_DIR,
     CLIENTS_FILE,
     config_dir_for_client,
-    programme_dir,
     resolve_client_id,
     resolve_client_path,
 )
@@ -132,7 +131,6 @@ def run(*, verbose: bool = False) -> int:
         try:
             meta_path = resolve_client_path(client_id)
             print(f"meta:    {meta_path}")
-            programme_dir(meta_path)
         except ClientRegistryError as exc:
             errors.append(str(exc))
 

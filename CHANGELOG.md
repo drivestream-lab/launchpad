@@ -17,16 +17,13 @@ Launchpad is a setup tool and takes no part in delivery.
 
 - **The programme's files live in `<meta>/.prayog/`** (was `config/`), as the
   pinned prayog-skills reads them; `.prayog/` is a guarded path in every repo.
-  A meta repo that still keeps them in `config/` is refused with the move
-  (`git mv config .prayog`, landed through a pull request). `--config-dir`
-  keeps its name and takes the `.prayog/` directory.
+  `--config-dir` keeps its name and takes the `.prayog/` directory.
 - **No policy evaluator of its own.** `launchpad/v3/policy_eval.py` is gone. The
   setup copies the pinned prayog-skills' policy checks (contract
   `github.evaluator`, text carried by the lock) under `.github/prayog/` and the
   workflows run `PYTHONPATH=.github/prayog python3 -m prayog.ci.github <mode>`;
   item-id formats, guarded paths and policy.json's schema come from the same
-  pinned rules (`launchpad/v3/rules.py`). `apply-harness` removes the old
-  `.github/prayog/policy_eval.py`; `status` reports it until then.
+  pinned rules (`launchpad/v3/rules.py`).
 - **policy.json schema 2**: it names each decider's team, never its people (the
   evaluator reads the teams live with the contract's `token_secret`). Gone with
   it: the committed decider lists and their drift check in `status`, the

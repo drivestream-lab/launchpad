@@ -419,7 +419,7 @@ def _seed_policy_files(repo_path: Path, *, governance, role: str, delivery_roles
     """Write the generated policy checks (policy.json, the evaluator, the policy workflows) from the pinned
     contract and governance (every v3 repo). policy.json names the decider teams; the evaluator reads their
     members live (no file lists them)."""
-    from launchpad.v3.policies import RETIRED, generated_files, policy_config
+    from launchpad.v3.policies import generated_files, policy_config
     lock = load_lock(repo_path / PRAYOG_SKILLS_SUBMODULE_REL)
     config = policy_config(lock, governance, repo_path.name, repo_role=role, delivery_roles=delivery_roles or {})
     for rel, text in generated_files(lock, governance, config).items():
@@ -434,13 +434,6 @@ def _seed_policy_files(repo_path: Path, *, governance, role: str, delivery_roles
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(text, encoding="utf-8")
         print(f"  ✔  policy check  ← contract + governance  →  {rel}")
-    for rel in RETIRED:  # launchpad's own evaluator copy, replaced by the pinned prayog-skills' code
-        if (repo_path / rel).is_file():
-            if apply:
-                (repo_path / rel).unlink()
-                print(f"  ✔  removed  {rel}  (the policy checks run from prayog-skills' code now)")
-            else:
-                print(f"    [dry-run] remove {rel}  (the policy checks run from prayog-skills' code now)")
 
 
 def _warn_seeded_drift(dest: Path, tpl_path: Path, kit_rel: str, shown: int = 20) -> None:
