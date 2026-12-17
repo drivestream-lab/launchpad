@@ -13,6 +13,8 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+## [0.5.42-rc.3] — 2026-12-17
+
 ### Fixed — the first setup on real GitHub, round 2
 
 - The content pull request is the pin's `change_request`: a `harness/{id}` branch with one id per repo from the
