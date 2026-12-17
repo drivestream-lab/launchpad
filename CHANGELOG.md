@@ -13,6 +13,8 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+## [0.5.42-rc.1] — 2026-12-17
+
 Launchpad is a setup tool and takes no part in delivery.
 
 ### Setup-only: apply what each pin declares (#196, #205, #206, #207)
@@ -38,6 +40,7 @@ Launchpad is a setup tool and takes no part in delivery.
   CODEOWNERS, issue forms, folders, readiness, team checks), the schema of the five YAML files, the onboarding
   interview, `init-client`, `apply-scaffold`, `apply-harness`, `reset-harness`, `apply-gates`, `apply-rulesets`,
   `board-bind`, `apply-forge-templates`, `workspace-sync`, the kit templates, and the cookiecutter dependency.
+- A repo's `role` is the pin's contract's (its renderer checks it); launchpad knows only that one repo is `meta`.
 - Release guards name the `manifest_schema` launchpad applies (`SUPPORTED_MANIFEST_SCHEMAS` in `launchpad/pins.py`).
 
 - **The programme's files live in `<meta>/.prayog/`** (was `config/`), as the

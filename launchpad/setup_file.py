@@ -18,7 +18,6 @@ API_VERSION = "launchpad/v1"
 KIND = "Setup"
 CODE_HOSTS = ("github",)
 TRACKERS = ("github",)
-ROLES = ("meta", "service")
 STATUSES = ("planned", "live", "archived", "external")
 VISIBILITIES = ("public", "private", "internal")
 PERMISSIONS = ("pull", "triage", "push", "maintain", "admin")
@@ -198,7 +197,7 @@ def load_setup(path: Path) -> Setup:
             raise SetupError(f"{rw}.teams", "maps a declared team to its permission",
                              f"e.g. teams: {{backend-devs: push}} (permissions: {', '.join(PERMISSIONS)})")
         repos[str(name)] = Repo(
-            name=str(name), role=_choice(r, "role", rw, ROLES), stack=_str(r, "stack", rw, _SLUG),
+            name=str(name), role=_str(r, "role", rw, _SLUG), stack=_str(r, "stack", rw, _SLUG),
             visibility=_choice(r, "visibility", rw, VISIBILITIES, "private"), status=_choice(r, "status", rw, STATUSES, "live"),
             teams={str(t): str(p) for t, p in access.items()}, pin=_pin(r.get("prayog"), f"{rw}.prayog", pin),
             code_owners_extra=[str(x) for x in r.get("code_owners_extra") or []],

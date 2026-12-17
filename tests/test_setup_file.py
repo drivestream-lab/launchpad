@@ -76,3 +76,9 @@ def test_an_unknown_status_is_refused(world) -> None:
 def test_a_repo_not_in_the_setup_file_is_refused(world) -> None:
     with pytest.raises(SetupError, match="has no repo 'example-web' — add it under repos: first"):
         setup(world).repo("example-web")
+
+
+def test_a_role_is_the_contracts_and_passes_to_the_renderer(world) -> None:
+    """Launchpad knows one role, meta; every other role is the pin's contract's (its renderer checks it)."""
+    world.write_setup(world.setup_text().replace("role: service\n", "role: frontend\n"), commit=False)
+    assert setup(world).facts()["repos"]["example-api"]["role"] == "frontend"
