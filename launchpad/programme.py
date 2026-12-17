@@ -106,6 +106,8 @@ def land_content(p: Programme, name: str, *, first_commit: bool, apply: bool, ou
     finally:
         if was and was not in ("HEAD", branch):
             mount.git(d, "checkout", "-q", was, check=False)
+            # the submodule back at the branch's commit (a branch without it leaves the folder untracked)
+            mount.git(d, "-c", "protocol.file.allow=always", "submodule", "update", "-q", mount.PRAYOG_DIR, check=False)
     if first_commit:
         out.append(f"content: the first commit on {branch}")
         return True

@@ -13,6 +13,11 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Fixed
+
+- After a content pull request the clone's `prayog-skills` is back at its branch's commit: it was left at the new
+  pin, so the next repo's apply refused the clone as having uncommitted changes.
+
 ## [0.5.42-rc.3] — 2026-12-17
 
 ### Fixed — the first setup on real GitHub, round 2

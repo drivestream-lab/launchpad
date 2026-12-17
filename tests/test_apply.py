@@ -308,3 +308,17 @@ def test_an_open_pull_request_of_another_shape_is_not_reused(world) -> None:
                            "title": "setup: prayog-skills v3.0.0-rc.9.1", "state": "open", "html_url": "x"})
     programme.add_repo(load(world), "example-api", apply=True)
     assert [p["head"] for p in world.gh.pulls if p["repo"] == "example-api"][-1] == "harness/HARNESS-EX-001"
+
+
+def test_a_pin_move_leaves_each_clone_clean_on_its_branch(world) -> None:
+    """After the content pull request, the clone is back on its branch with the submodule at that branch's
+    commit: the next repo, and the next apply, find it clean."""
+    programme.add_repo(load(world), "example-api", apply=True)
+    make_pin(world.pin.parent, "3.0.0-rc.9.2")
+    world.write_setup(world.setup_text().replace("ref: v3.0.0-rc.9.1", "ref: v3.0.0-rc.9.2"))
+    programme.apply_programme(load(world), ["example-api"], apply=True)
+    clone = world.meta.parent / "example-api"
+    assert git(clone, "branch", "--show-current") == "develop"
+    assert git(clone, "status", "--porcelain", "--untracked-files=no") == ""
+    out = programme.apply_programme(load(world), ["example-api"], apply=True)["example-api"]
+    assert any(l.startswith("content: pull request") for l in out)
