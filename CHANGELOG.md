@@ -13,6 +13,8 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+## [0.5.42-rc.4] — 2026-12-17
+
 ### Fixed
 
 - After a content pull request the clone's `prayog-skills` is back at its branch's commit: it was left at the new

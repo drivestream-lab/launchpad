@@ -1,6 +1,6 @@
 """Launchpad — sets up a prayog-skills programme and applies what each repo's pinned prayog declares.
 
-v0.5.42-rc.3 — applies manifest_schema 1.
+v0.5.42-rc.4 — applies manifest_schema 1.
 """
 
-__version__ = "0.5.42rc3"
+__version__ = "0.5.42rc4"
