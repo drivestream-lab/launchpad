@@ -59,7 +59,7 @@ def test_brownfield_gets_its_content_through_a_pull_request_and_no_protection_ye
     before = git(world.gh.bare("example-api"), "rev-parse", "develop")
     out = programme.add_repo(load(world), "example-api", apply=True)
     assert git(world.gh.bare("example-api"), "rev-parse", "develop") == before, "brownfield never pushes directly"
-    assert world.gh.pulls[0]["base"] == "develop" and world.gh.pulls[0]["head"] == "setup/prayog-v3.0.0-rc.9.1"
+    assert world.gh.pulls[0]["base"] == "develop" and world.gh.pulls[0]["head"] == "harness/HARNESS-EX-001"
     assert "example-api" not in world.gh.rulesets
     assert any(l.startswith("protection: waits") for l in out)
 
@@ -71,14 +71,15 @@ def test_apply_again_before_the_merge_reuses_the_pull_request(world) -> None:
     programme.add_repo(load(world), "example-api", apply=True)
     out = programme.apply_programme(load(world), ["example-api"], apply=True)["example-api"]
     assert len(world.gh.pulls) == 1 and any(l.startswith("content: pull request") for l in out)
-    assert git(world.gh.bare("example-api"), "ls-tree", "setup/prayog-v3.0.0-rc.9.1", ".gitmodules")
+    assert world.gh.pulls[0]["head"] == "harness/HARNESS-EX-001", "the open pull request keeps its id"
+    assert git(world.gh.bare("example-api"), "ls-tree", "harness/HARNESS-EX-001", ".gitmodules")
 
 
 def test_after_the_merge_apply_protects_and_then_is_in_step(world) -> None:
     world.gh.add_repo("example-api", branch="develop")
     programme.add_repo(load(world), "example-api", apply=True)
     bare = world.gh.bare("example-api")
-    git(bare, "update-ref", "refs/heads/develop", git(bare, "rev-parse", "setup/prayog-v3.0.0-rc.9.1"))  # the merge
+    git(bare, "update-ref", "refs/heads/develop", git(bare, "rev-parse", "harness/HARNESS-EX-001"))  # the merge
     programme.apply_programme(load(world), ["example-api"], apply=True)
     assert "example-api" in world.gh.rulesets
     again = programme.apply_programme(load(world), ["example-api"], apply=False)
@@ -94,8 +95,9 @@ def test_a_rule_added_in_prayog_alone_is_applied_once_the_pin_moves(world) -> No
     world.write_setup(world.setup_text().replace("ref: v3.0.0-rc.9.1", "ref: v3.0.0-rc.9.2"))
     out = programme.apply_programme(load(world), ["example-api"], apply=False)
     assert "label risk/high: missing" in out["example-api"]
-    programme.apply_programme(load(world), ["example-api"], apply=True)
+    out = programme.apply_programme(load(world), ["example-api"], apply=True)["example-api"]
     assert "risk/high" in world.gh.labels["example-api"]
+    assert "protection: as it is until the content is on the default branch — run apply again after the merge" in out
 
 
 def test_apply_refuses_off_the_integration_branch(world) -> None:
@@ -283,3 +285,26 @@ def test_a_manual_step_launchpad_cannot_check_is_shown_as_given(world) -> None:
     from launchpad import github
     out = github.manual_steps(world.gh, "example-org", "example-api", [{"kind": "sso", "fix": "authorise the App"}])
     assert out == ["manual: authorise the App (launchpad cannot check a sso step)"]
+
+
+def test_each_repos_change_request_takes_its_own_id_counted_programme_wide(world) -> None:
+    """One id names one item across the programme: two repos' pull requests take two numbers, after every id in
+    use — a branch in another repo, a closed pull request's head, a board marker on an issue."""
+    world.gh.add_repo("example-api", branch="develop")
+    git(world.gh.bare("example-meta"), "branch", "harness/HARNESS-EX-001", "develop")
+    world.gh.pulls.append({"repo": "example-api", "head": "harness/HARNESS-EX-002", "base": "develop",
+                           "title": "an old one", "state": "closed", "html_url": "x"})
+    world.gh.issues["example-meta"] = [{"body": "<!-- prayog-board: HARNESS-EX-003 -->"}]
+    programme.apply_programme(load(world), [], apply=True)
+    heads = sorted(p["head"] for p in world.gh.pulls if p["state"] == "open")
+    assert heads == ["harness/HARNESS-EX-004", "harness/HARNESS-EX-005"]
+
+
+def test_an_open_pull_request_of_another_shape_is_not_reused(world) -> None:
+    """Only an open pull request on the change request's branch shape is the setup's: a same-titled one from any
+    other branch (a branch the contract refuses) gets a new harness branch beside it."""
+    world.gh.add_repo("example-api", branch="develop")
+    world.gh.pulls.append({"repo": "example-api", "head": "setup/prayog-v3.0.0-rc.9.1", "base": "develop",
+                           "title": "setup: prayog-skills v3.0.0-rc.9.1", "state": "open", "html_url": "x"})
+    programme.add_repo(load(world), "example-api", apply=True)
+    assert [p["head"] for p in world.gh.pulls if p["repo"] == "example-api"][-1] == "harness/HARNESS-EX-001"

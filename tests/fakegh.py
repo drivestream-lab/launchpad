@@ -34,6 +34,7 @@ class FakeGitHub:
         self.templates: set[str] = set()
         self.org_secrets: set[str] = set()
         self.members: dict[str, list[str]] = {}
+        self.issues: dict[str, list[dict]] = {}
 
     # ── git-backed repos ──
     def bare(self, repo: str) -> Path:
@@ -114,8 +115,10 @@ class FakeGitHub:
             (r"/repos/{o}/([^/]+)/actions/policies", ("POST", lambda b, p, r: self.policies.setdefault(r, {}).__setitem__(next(self._ids), b))),
             (r"/repos/{o}/([^/]+)/actions/policies/(\d+)", ("GET", lambda b, p, r, i: self.policies[r][int(i)])),
             (r"/repos/{o}/([^/]+)/actions/policies/(\d+)", ("PUT", lambda b, p, r, i: self.policies[r].__setitem__(int(i), b))),
-            (r"/repos/{o}/([^/]+)/pulls", ("GET", lambda b, p, r: [x for x in self.pulls if x["repo"] == r
-                                                                  and f"{self.org}:{x['head']}" == p.get("head")])),
+            (r"/repos/{o}/([^/]+)/pulls", ("GET", self._list_pulls)),
+            (r"/repos/{o}/([^/]+)/branches", ("GET", lambda b, p, r: self._page(
+                [{"name": n} for n in sorted(self.branches(r))] if r in self.repos else [], p))),
+            (r"/repos/{o}/([^/]+)/issues", ("GET", lambda b, p, r: self._page(self.issues.get(r, []), p))),
             (r"/repos/{o}/([^/]+)/pulls", ("POST", self._post_pull)),
         ]
 
@@ -155,8 +158,20 @@ class FakeGitHub:
         self.rulesets.setdefault(r, {})[next(self._ids)] = b
         return {}
 
+    @staticmethod
+    def _page(items: list, p: dict) -> list:
+        n, page = int(p.get("per_page") or 30), int(p.get("page") or 1)
+        return items[(page - 1) * n:page * n]
+
+    def _list_pulls(self, b, p, r):
+        got = [{**x, "head": {"ref": x["head"]}} for x in self.pulls if x["repo"] == r
+               and (not p.get("head") or f"{self.org}:{x['head']}" == p["head"])
+               and (not p.get("base") or x["base"] == p["base"])
+               and p.get("state", "open") in ("all", x["state"])]
+        return self._page(got, p)
+
     def _post_pull(self, b, p, r):
-        pr = {"repo": r, **b, "html_url": f"https://github.test/{self.org}/{r}/pull/{len(self.pulls) + 1}"}
+        pr = {"repo": r, "state": "open", **b, "html_url": f"https://github.test/{self.org}/{r}/pull/{len(self.pulls) + 1}"}
         self.pulls.append(pr)
         return pr
 

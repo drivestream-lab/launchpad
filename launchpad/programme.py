@@ -12,9 +12,6 @@ from typing import Any
 from launchpad import github, mount, pins
 from launchpad.setup_file import Repo, Setup, SetupError, find_setup_file, load_setup
 
-SETUP_BRANCH = "setup/prayog"
-
-
 def remote_url(org: str, repo: str) -> str:
     return f"{os.environ.get('LAUNCHPAD_GIT_BASE', 'https://github.com').rstrip('/')}/{org}/{repo}.git"
 
@@ -25,6 +22,8 @@ class Programme:
     gh: Any
     rendered: dict[str, pins.Rendered] = field(default_factory=dict)
     checkouts: dict[str, pins.Checkout] = field(default_factory=dict)
+    ids_taken: list[str] = field(default_factory=list)  # the item ids this run gave to change requests
+    _ids_in_use: str | None = None
 
     @property
     def workspace(self) -> Path:
@@ -94,7 +93,8 @@ def land_content(p: Programme, name: str, *, first_commit: bool, apply: bool, ou
         out.append(f"content: {base} does not exist yet (the first commit of {name})")
         return False
     was = mount.git(d, "rev-parse", "--abbrev-ref", "HEAD", check=False)
-    branch = base if first_commit else f"{SETUP_BRANCH}-{co.pin.ref}"
+    title = f"setup: prayog-skills {co.pin.ref}"
+    branch = base if first_commit else _change_branch(p, name, base, title)
     if mount.git(d, "rev-parse", "--verify", "-q", "HEAD", check=False):
         mount.git(d, "checkout", "-q", "-B", branch, *([f"origin/{base}"] if on_remote else []))
     else:  # an empty repo: the content is its first commit
@@ -109,10 +109,24 @@ def land_content(p: Programme, name: str, *, first_commit: bool, apply: bool, ou
     if first_commit:
         out.append(f"content: the first commit on {branch}")
         return True
-    url = github.open_pr(p.gh, p.setup.org, name, branch, base, f"setup: prayog-skills {co.pin.ref}",
+    url = github.open_pr(p.gh, p.setup.org, name, branch, base, title,
                          "What the pinned prayog-skills declares for this repo, rendered by its own renderer.")
     out.append(f"content: pull request {url or branch} → {base} (protection waits for its merge)")
     return False
+
+
+def _change_branch(p: Programme, name: str, base: str, title: str) -> str:
+    """The branch of the repo's change request (the manifest's `change_request`): its open one for this pin, else a
+    new id of the kind, counted programme-wide by the pin (one id per repo)."""
+    cr = p.rendered[name].manifest["change_request"]
+    head = github.open_pr_head(p.gh, p.setup.org, name, base, title, cr["branch"])
+    if head:
+        return head
+    if p._ids_in_use is None:
+        p._ids_in_use = github.ids_in_use(p.gh, p.setup.org, list(p.setup.repos))
+    item = pins.propose_id(p.checkouts[name], p.setup, cr["kind"], p._ids_in_use, p.ids_taken)
+    p.ids_taken.append(item)
+    return cr["branch"].replace("{id}", item)
 
 
 def _relink(d: Path, m: dict[str, Any]) -> None:
@@ -150,6 +164,8 @@ def forge(p: Programme, name: str, *, protect: bool, apply: bool) -> list[str]:
     if protect:
         out += github.sync_branches(p.gh, org, name, m, apply)
         out += github.sync_rulesets(p.gh, org, name, m["github"]["rulesets"], apply)
+    elif github.get(p.gh, f"/repos/{org}/{name}/rulesets"):
+        out.append("protection: as it is until the content is on the default branch — run apply again after the merge")
     else:
         out.append("protection: waits until the content is on the default branch — run apply again after the merge")
     return out

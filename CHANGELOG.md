@@ -13,6 +13,13 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Fixed — the first setup on real GitHub, round 2
+
+- The content pull request is the pin's `change_request`: a `harness/{id}` branch with one id per repo from the
+  pin's `prayog ids propose`, counted over the programme's branches, pull request heads and board markers. The
+  policy checks refused the old `setup/prayog-<ref>` branch on every repo. An open one is reused on the next apply.
+- A repo already protected is said to keep its protection until the content merges, not to wait for it.
+
 ## [0.5.42-rc.2] — 2026-12-17
 
 ### Fixed — the first setup on real GitHub

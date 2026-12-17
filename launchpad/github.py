@@ -29,6 +29,17 @@ def get(gh: Any, path: str, headers: dict[str, str] | None = None, **params: Any
         raise
 
 
+def pages(gh: Any, path: str, **params: Any) -> list[Any]:
+    """Every item of a paged list (none when the path is not there)."""
+    out: list[Any] = []
+    for page in range(1, 1000):
+        got = get(gh, path, per_page=100, page=page, **params) or []
+        out += got
+        if len(got) < 100:
+            return out
+    return out
+
+
 def do(apply: bool, line: str, act: Callable[[], Any], out: list[str]) -> None:
     out.append(line)
     if apply:
@@ -322,6 +333,28 @@ def sync_board(gh: Any, org: str, number: int | None, board: dict[str, Any], rep
             do(apply, f"board: {repo} not linked", lambda repo=repo: gh.graphql(
                 _LINK, {"p": project["id"], "r": gh.rest("GET", f"/repos/{org}/{repo}")["node_id"]}), out)
     return out
+
+
+def ids_in_use(gh: Any, org: str, repos: list[str]) -> str:
+    """The programme's text that holds item ids, for the pin's id count: every repo's branches, the head of every
+    pull request in any state, and the issues' bodies (their board markers)."""
+    lines: list[str] = []
+    for repo in repos:
+        lines += [b["name"] for b in pages(gh, f"/repos/{org}/{repo}/branches")]
+        lines += [p["head"]["ref"] for p in pages(gh, f"/repos/{org}/{repo}/pulls", state="all")]
+        lines += [i.get("body") or "" for i in pages(gh, f"/repos/{org}/{repo}/issues", state="all")]
+    return "\n".join(lines)
+
+
+def open_pr_head(gh: Any, org: str, repo: str, base: str, title: str, branch: str) -> str:
+    """The head of the open pull request with this title into base whose head has the branch's shape (`{id}` any
+    id), else ""."""
+    before, _, after = branch.partition("{id}")
+    for pr in get(gh, f"/repos/{org}/{repo}/pulls", state="open", base=base) or []:
+        head = pr["head"]["ref"]
+        if pr["title"] == title and head.startswith(before) and head.endswith(after) and len(head) > len(before + after):
+            return head
+    return ""
 
 
 def open_pr(gh: Any, org: str, repo: str, head: str, base: str, title: str, body: str) -> str:

@@ -37,9 +37,16 @@ repos:
 """
 
 RENDERER = '''#!/usr/bin/env python3
-"""A pin's renderer for tests: records the facts and returns the golden manifest of the repo."""
-import json, sys
+"""A pin's renderer for tests: records the facts and returns the golden manifest of the repo; `ids propose` gives
+the next {KIND}-EX-{nnn} over the ids in the text and --existing."""
+import json, re, sys
 from pathlib import Path
+if sys.argv[1] == "ids":
+    kind = sys.argv[sys.argv.index("--kind") + 1].upper()
+    text = sys.stdin.read() + " " + " ".join(a for i, a in enumerate(sys.argv) if sys.argv[i - 1] == "--existing")
+    n = max([int(x) for x in re.findall(kind + r"-EX-(\\d{3})", text)] or [0]) + 1
+    print(json.dumps({"id": f"{kind}-EX-{n:03d}"}))
+    sys.exit(0)
 args = dict(zip(sys.argv[2::2], sys.argv[3::2]))
 here = Path(__file__).resolve().parent.parent
 facts = json.loads(Path(args["--facts"]).read_text())

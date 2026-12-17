@@ -596,6 +596,10 @@
    }
   ]
  },
+ "change_request": {
+  "kind": "harness",
+  "branch": "harness/{id}"
+ },
  "manual_steps": [
   {
    "kind": "secret",

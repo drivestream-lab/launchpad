@@ -95,3 +95,11 @@ def test_a_pin_given_as_a_commit_is_compared_by_its_version(world) -> None:
     make_pin(world.pin.parent, "3.0.0-rc.10")
     out = programme.status(load(world), ["example-api"])["example-api"]
     assert f"pin {sha} (3.0.0-rc.9.1): behind v3.0.0-rc.10 on pre-release — raise repos.example-api.prayog.ref" in out
+
+
+def test_the_real_pin_proposes_the_change_request_id(world, real_prayog) -> None:
+    """The contract test for ids: the sibling prayog-skills' own `prayog ids propose`, as a separate process."""
+    setup = load_setup(find_setup_file(world.meta))
+    co = pins.Checkout(setup.pin, "", real_prayog)
+    assert pins.propose_id(co, setup, "harness", "harness/HARNESS-EX-001\nharness/HARNESS-EX-004-integrate", ["HARNESS-EX-005"]) \
+        == "HARNESS-EX-006"

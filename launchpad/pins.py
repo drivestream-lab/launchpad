@@ -19,7 +19,8 @@ from launchpad.setup_file import Pin, Setup, SetupError
 # The manifest_schema versions this launchpad applies: the current one and the one before it.
 SUPPORTED_MANIFEST_SCHEMAS = (1,)
 # The manifest keys launchpad applies; a pin whose manifest lacks one is refused, naming them.
-MANIFEST_KEYS = ("files", "skills", "protected_branches", "default_branch", "labels", "board", "github", "manual_steps")
+MANIFEST_KEYS = ("files", "skills", "protected_branches", "default_branch", "labels", "board", "github",
+                 "change_request", "manual_steps")
 CACHE = Path(os.environ.get("LAUNCHPAD_CACHE", Path.home() / ".cache" / "launchpad")) / "prayog"
 
 
@@ -112,6 +113,17 @@ def render(checkout: Checkout, setup: Setup, repo: str) -> Rendered:
         raise RenderError(f"{repo}: the manifest of prayog {checkout.pin.ref} has no {', '.join(missing)} — "
                           f"raise repos.{repo}.prayog.ref to a release that declares it")
     return Rendered(manifest, list(manifest.get("warnings") or []))
+
+
+def propose_id(checkout: Checkout, setup: Setup, kind: str, in_use: str, taken: list[str]) -> str:
+    """The next item id of `kind`, from the pin's own `prayog ids propose`: `in_use` is the programme's text that
+    holds ids (branches, pull request heads, board markers), `taken` the ids this run already gave."""
+    r = subprocess.run([sys.executable, str(checkout.path / "bin" / "prayog"), "ids", "propose", "--kind", kind,
+                        "--meta", str(setup.meta_dir), "--existing-text", "-", *[a for t in taken for a in ("--existing", t)],
+                        "--json"], input=in_use, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RenderError(f"prayog {checkout.pin.ref} ids propose --kind {kind} refused — {r.stderr.strip() or r.stdout.strip()}")
+    return str(json.loads(r.stdout)["id"])
 
 
 def newest(pin: Pin, cache: Path = CACHE) -> str:

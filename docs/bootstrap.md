@@ -49,6 +49,11 @@ Raise `prayog.ref` (the programme's or one repo's) in the setup file through a p
 `launchpad status` shows what changes and `launchpad apply --apply` lands it: the content through a pull request
 per repo, then labels, event policies, rulesets and the board.
 
+The pull request is the pin's change request (`change_request` in its manifest), so the policy checks accept it: a
+`harness/{id}` branch, each repo's id its own, counted programme-wide by the pin's `prayog ids propose`. The
+harness gate's decider and the guarded paths' teams sign it like any harness change. Run `apply` again before it
+merges and it updates the same pull request; run it after the merge and protection follows.
+
 ## 5. Manual steps
 
 Launchpad automates the non-negotiables. What only a person can do, the pin's manifest names (`manual_steps`),
