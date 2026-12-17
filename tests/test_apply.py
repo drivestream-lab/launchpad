@@ -64,6 +64,16 @@ def test_brownfield_gets_its_content_through_a_pull_request_and_no_protection_ye
     assert any(l.startswith("protection: waits") for l in out)
 
 
+def test_apply_again_before_the_merge_reuses_the_pull_request(world) -> None:
+    """The clone is back on its branch with the submodule the setup branch left behind: apply adds it again,
+    updates the same branch and reuses the open pull request."""
+    world.gh.add_repo("example-api", branch="develop")
+    programme.add_repo(load(world), "example-api", apply=True)
+    out = programme.apply_programme(load(world), ["example-api"], apply=True)["example-api"]
+    assert len(world.gh.pulls) == 1 and any(l.startswith("content: pull request") for l in out)
+    assert git(world.gh.bare("example-api"), "ls-tree", "setup/prayog-v3.0.0-rc.9.1", ".gitmodules")
+
+
 def test_after_the_merge_apply_protects_and_then_is_in_step(world) -> None:
     world.gh.add_repo("example-api", branch="develop")
     programme.add_repo(load(world), "example-api", apply=True)
@@ -107,6 +117,15 @@ def test_pins_of_mixed_manifest_schemas_are_refused(world, monkeypatch) -> None:
     monkeypatch.setattr(pins, "SUPPORTED_MANIFEST_SCHEMAS", (1, 2))
     world.write_setup(world.setup_text().replace("role: service\n", "role: service\n    prayog: {ref: v4.0.0}\n"))
     with pytest.raises(SetupError, match=r"the pins mix manifest_schema \(example-api 2, example-meta 1\)"):
+        load(world)
+
+
+def test_a_manifest_without_a_key_launchpad_applies_is_refused(world) -> None:
+    def older(name, m):
+        del m["manual_steps"]
+    make_pin(world.pin.parent, "3.0.0-rc.9.2", edit=older)
+    world.write_setup(world.setup_text().replace("ref: v3.0.0-rc.9.1", "ref: v3.0.0-rc.9.2"))
+    with pytest.raises(RenderError, match="has no manual_steps — raise repos.example-(meta|api).prayog.ref"):
         load(world)
 
 
@@ -196,3 +215,71 @@ def test_status_reads_a_dirty_clone_and_apply_refuses_it(world) -> None:
     world.gh.labels["example-api"].pop("spec/approved")
     with pytest.raises(SetupError, match="has uncommitted changes — commit or stash them"):
         programme.apply_programme(load(world), ["example-api"], apply=True)
+
+
+def test_add_repo_puts_the_repo_on_the_board(world) -> None:
+    """add-repo finishes a repo: on the board too, with no apply after it."""
+    programme.add_repo(load(world), "example-api", apply=True)
+    assert world.gh.project["repos"] == {"example-meta", "example-api"}
+
+
+def test_a_dry_run_add_repo_changes_no_board(world) -> None:
+    out = programme.add_repo(load(world), "example-api", apply=False)
+    assert world.gh.project is None and "and the board" in out[-1]
+
+
+def test_team_access_is_read_with_the_repository_media_type(world) -> None:
+    """GitHub answers a team's repo access with 204 and no permissions without it, so every apply re-put it. Once
+    applied, apply puts nothing; a changed permission is put once."""
+    programme.add_repo(load(world), "example-api", apply=True)
+    programme.apply_programme(load(world), [], apply=True)
+    world.gh.calls.clear()
+    programme.apply_programme(load(world), [], apply=True)
+    assert not [c for c in world.gh.calls if c[0] == "PUT" and "/teams/" in c[1]]
+    world.gh.access[("backend-devs", "example-api")] = "pull"
+    out = programme.apply_programme(load(world), ["example-api"], apply=True)["example-api"]
+    assert "team backend-devs on example-api: pull → push" in out
+    assert world.gh.access[("backend-devs", "example-api")] == "push"
+
+
+def test_the_manual_steps_not_done_are_named_with_their_fix(world) -> None:
+    """The org secret and the decider teams' people are a person's to do; add-repo names each one not done
+   , from the manifest — launchpad knows no secret's name."""
+    world.gh.org_secrets.clear()
+    world.gh.members["pe-team"] = []
+    out = programme.add_repo(load(world), "example-api", apply=True)
+    secret, members = API["manual_steps"]
+    assert f"manual: secret {secret['name']}: not set — {secret['fix']}" in out
+    assert f"manual: team pe-team: no members — {members['fix']}" in out
+    world.gh.org_secrets.add(secret["name"])
+    world.gh.members["pe-team"] = ["pe"]
+    out = programme.apply_programme(load(world), ["example-api"], apply=True)["example-api"]
+    assert not [l for l in out if l.startswith("manual:")]
+
+
+def test_a_repo_secret_counts_and_a_secret_the_token_cannot_read_is_said_so(world, monkeypatch) -> None:
+    from launchpad import github
+    from launchpad.github_client import GitHubError
+    world.gh.org_secrets.clear()
+    steps = [API["manual_steps"][0]]
+    real = world.gh.rest
+
+    def repo_secret(method, path, **kw):
+        if path.endswith("/actions/secrets/PRAYOG_POLICY_TOKEN"):
+            return {"name": "PRAYOG_POLICY_TOKEN"}
+        return real(method, path, **kw)
+    monkeypatch.setattr(world.gh, "rest", repo_secret)
+    assert github.manual_steps(world.gh, "example-org", "example-api", steps) == []
+
+    def forbidden(method, path, **kw):
+        raise GitHubError("forbidden", 403, "")
+    monkeypatch.setattr(world.gh, "rest", forbidden)
+    out = github.manual_steps(world.gh, "example-org", "example-api", steps)
+    assert out == [f"manual: secret PRAYOG_POLICY_TOKEN: this token cannot read secrets — if it is not set, "
+                   f"{steps[0]['fix']}"]
+
+
+def test_a_manual_step_launchpad_cannot_check_is_shown_as_given(world) -> None:
+    from launchpad import github
+    out = github.manual_steps(world.gh, "example-org", "example-api", [{"kind": "sso", "fix": "authorise the App"}])
+    assert out == ["manual: authorise the App (launchpad cannot check a sso step)"]

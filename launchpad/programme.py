@@ -146,6 +146,7 @@ def forge(p: Programme, name: str, *, protect: bool, apply: bool) -> list[str]:
     out += github.sync_teams(p.gh, org, name, p.setup.teams, r.teams, apply)
     out += github.sync_labels(p.gh, org, name, m["labels"], apply)
     out += github.sync_event_policies(p.gh, org, name, m["github"]["event_policies"], apply)
+    out += github.manual_steps(p.gh, org, name, m["manual_steps"])
     if protect:
         out += github.sync_branches(p.gh, org, name, m, apply)
         out += github.sync_rulesets(p.gh, org, name, m["github"]["rulesets"], apply)
@@ -191,9 +192,9 @@ def add_repo(p: Programme, name: str, apply: bool) -> list[str]:
                            p.setup.stacks[r.stack].template if r.stack in p.setup.stacks else "", apply)
     if not apply:
         return out + [f"then: the content as {'a pull request' if existed else 'its first commit'}, "
-                      f"teams, labels, branches, and protection last"]
+                      f"teams, labels, branches, protection last, and the board"]
     done = land_content(p, name, first_commit=not existed, apply=True, out=out)
-    return out + forge(p, name, protect=done, apply=True)
+    return out + forge(p, name, protect=done, apply=True) + board(p, apply=True)
 
 
 def archive_repo(p: Programme, name: str, apply: bool) -> list[str]:
@@ -217,8 +218,9 @@ def status(p: Programme, repos: list[str]) -> dict[str, list[str]]:
     for name in repos or list(p.rendered):
         co, lines = p.checkouts[name], []
         newest = pins.newest(co.pin)
-        if newest and pins.version_key(newest) > (pins.version_key(co.pin.ref) or ()):
-            lines.append(f"pin {co.pin.ref}: behind {newest} on {co.pin.channel} — raise repos.{name}.prayog.ref")
+        if newest and pins.version_key(newest) > (pins.version_key(co.version) or ()):
+            lines.append(f"pin {co.pin.ref} ({co.version}): behind {newest} on {co.pin.channel} — "
+                         f"raise repos.{name}.prayog.ref")
         if github.get(p.gh, f"/repos/{p.setup.org}/{name}") is None:
             lines.append(f"repo {name}: not created — run launchpad add-repo {name}")
         else:

@@ -11,6 +11,8 @@ from launchpad.github_client import GitHubError
 REPOSITORY_ROLE_IDS = {"maintain": 2, "write": 4, "admin": 5}
 ACTOR_TYPES = {"org-admin": "OrganizationAdmin", "team": "Team", "integration": "Integration",
                "repository-role": "RepositoryRole"}
+# Without it GitHub answers a team's repo access with 204 and no permissions.
+REPOSITORY_MEDIA_TYPE = {"Accept": "application/vnd.github.v3.repository+json"}
 FREE_PLAN_HINT = "private repos on GitHub Free take no rulesets: make the repo public, or move the org to GitHub Team"
 
 
@@ -18,9 +20,9 @@ class ForgeError(RuntimeError):
     pass
 
 
-def get(gh: Any, path: str, **params: Any) -> Any:
+def get(gh: Any, path: str, headers: dict[str, str] | None = None, **params: Any) -> Any:
     try:
-        return gh.rest("GET", path, params=params or None)
+        return gh.rest("GET", path, params=params or None, headers=headers)
     except GitHubError as e:
         if e.status == 404:
             return None
@@ -64,11 +66,37 @@ def sync_teams(gh: Any, org: str, repo: str, teams: list[str], access: dict[str,
             do(apply, f"team {t}: missing (create; add its members in GitHub)",
                 lambda t=t: gh.rest("POST", f"/orgs/{org}/teams", json_body={"name": t, "privacy": "closed"}), out)
     for t, perm in access.items():
-        have = _permission(get(gh, f"/orgs/{org}/teams/{t}/repos/{org}/{repo}"))
+        have = _permission(get(gh, f"/orgs/{org}/teams/{t}/repos/{org}/{repo}", headers=REPOSITORY_MEDIA_TYPE))
         if have != perm:
             do(apply, f"team {t} on {repo}: {have or 'no access'} → {perm}",
                 lambda t=t, perm=perm: gh.rest("PUT", f"/orgs/{org}/teams/{t}/repos/{org}/{repo}",
                                                json_body={"permission": perm}), out)
+    return out
+
+
+def manual_steps(gh: Any, org: str, repo: str, steps: list[dict[str, Any]]) -> list[str]:
+    """The manifest's manual steps a person has not done yet, read live where GitHub lets the token read them;
+    launchpad never does them (an org secret, a team's people)."""
+    out: list[str] = []
+    for step in steps:
+        if step["kind"] == "secret":
+            try:
+                org_secrets = get(gh, f"/repos/{org}/{repo}/actions/organization-secrets", per_page=100) or {}
+                done = any(s.get("name") == step["name"] for s in org_secrets.get("secrets") or []) or \
+                    get(gh, f"/repos/{org}/{repo}/actions/secrets/{step['name']}") is not None
+            except GitHubError as e:
+                if e.status != 403:
+                    raise
+                out.append(f"manual: secret {step['name']}: this token cannot read secrets — if it is not set, {step['fix']}")
+                continue
+            if not done:
+                out.append(f"manual: secret {step['name']}: not set — {step['fix']}")
+        elif step["kind"] == "team-members":
+            empty = [t for t in step["teams"] if not get(gh, f"/orgs/{org}/teams/{t}/members", per_page=1)]
+            if empty:
+                out.append(f"manual: team{'s' if len(empty) > 1 else ''} {', '.join(empty)}: no members — {step['fix']}")
+        else:
+            out.append(f"manual: {step['fix']} (launchpad cannot check a {step['kind']} step)")
     return out
 
 

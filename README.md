@@ -20,9 +20,9 @@ launchpad --help
 
 | Command | Does |
 |---|---|
-| `launchpad add-repo NAME` | a repo of the setup file: its stack's template, the constitution and prayog as its first commit, branches, protection last (an existing repo: through a pull request) |
+| `launchpad add-repo NAME` | a repo of the setup file: its stack's template, the constitution and prayog as its first commit, branches, protection, then the board (an existing repo: through a pull request) |
 | `launchpad apply [--repo X]` | every managed repo's manifest from its own pin: the content through a pull request, then the forge state |
-| `launchpad status [--repo X]` | the manifests against live: drift, a pin behind its channel, mixed versions, delivery keys a pin does not apply |
+| `launchpad status [--repo X]` | the manifests against live: drift, a manual step not done, a pin whose version is behind its channel, mixed versions, delivery keys a pin does not apply |
 | `launchpad archive-repo NAME` | archives a repo the setup file marks `archived` |
 | `launchpad doctor` | the token, the org and the setup file |
 

@@ -76,8 +76,11 @@ def write_files(repo: Path, manifest: dict[str, Any]) -> None:
 
 
 def pin_submodule(repo: Path, pin: Pin, sha: str, rel: str = PRAYOG_DIR) -> None:
-    """The pin as a submodule at its commit (a tag or commit), staged."""
-    if not (repo / rel / ".git").exists():
+    """The pin as a submodule at its commit (a tag or commit), staged. Registered by `.gitmodules`, not by the
+    working tree: a submodule left behind by another branch (a pending setup pull request) is added again."""
+    registered = (repo / ".gitmodules").is_file() and \
+        git(repo, "config", "-f", ".gitmodules", "--get", f"submodule.{rel}.path", check=False) == rel
+    if not registered:
         if (repo / rel).exists():
             shutil.rmtree(repo / rel)
         git(repo, "-c", "protocol.file.allow=always", "submodule", "add", "--force", "-q", pin.source, rel)

@@ -13,6 +13,19 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Fixed — the first setup on real GitHub
+
+- `status` compares a pin's `VERSION`, not its ref: a pin given as a commit is no longer always "behind".
+- Team access is read with GitHub's repository media type: it was always drift and re-put by every apply.
+- `add-repo` puts the repo on the board too.
+- `apply` again before a setup pull request merges no longer fails on the submodule the setup branch left behind.
+
+### Added
+
+- The manifest's `manual_steps` (the org secret the policy checks read teams with, people in the decider teams):
+  `add-repo`, `apply` and `status` name each one not done, with its fix; launchpad never hard-codes them.
+- A manifest without a key launchpad applies is refused, naming the key and the pin to raise.
+
 ## [0.5.42-rc.1] — 2026-12-17
 
 Launchpad is a setup tool and takes no part in delivery.

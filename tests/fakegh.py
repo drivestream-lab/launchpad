@@ -32,6 +32,8 @@ class FakeGitHub:
         self.branches_at_ruleset: dict[str, set[str]] = {}
         self._ids = itertools.count(100)
         self.templates: set[str] = set()
+        self.org_secrets: set[str] = set()
+        self.members: dict[str, list[str]] = {}
 
     # ── git-backed repos ──
     def bare(self, repo: str) -> Path:
@@ -70,8 +72,14 @@ class FakeGitHub:
         for pattern, handler in self._routes():
             m = re.fullmatch(pattern.replace("{o}", o), path)
             if m and handler[0] == method:
+                if pattern == self.TEAM_REPO and method == "GET" and (headers or {}).get("Accept") != self.REPO_MEDIA:
+                    self._have((m.group(1), m.group(2)) in self.access, {})
+                    return {}  # GitHub: 204, no permissions, without the repository media type
                 return handler[1](body, params or {}, *m.groups())
         raise GitHubError(f"{method} {path} failed", 404, "not found")
+
+    TEAM_REPO = r"/orgs/{o}/teams/([^/]+)/repos/{o}/([^/]+)"
+    REPO_MEDIA = "application/vnd.github.v3.repository+json"
 
     def _routes(self):
         return [
@@ -81,8 +89,12 @@ class FakeGitHub:
             (r"/repos/([^/]+)/([^/]+)/generate", ("POST", self._generate)),
             (r"/orgs/{o}/teams/([^/]+)", ("GET", lambda b, p, t: self._have(t in self.teams, {"id": self.teams.get(t)}))),
             (r"/orgs/{o}/teams", ("POST", lambda b, p: self.teams.setdefault(b["name"], next(self._ids)) and {})),
-            (r"/orgs/{o}/teams/([^/]+)/repos/{o}/([^/]+)", ("GET", lambda b, p, t, r: self._have(
+            (self.TEAM_REPO, ("GET", lambda b, p, t, r: self._have(
                 (t, r) in self.access, {"permissions": {self.access.get((t, r), ""): True}}))),
+            (r"/orgs/{o}/teams/([^/]+)/members", ("GET", lambda b, p, t: self._have(
+                t in self.teams, self.members.get(t, [])[:int(p.get("per_page") or 30)]))),
+            (r"/repos/{o}/([^/]+)/actions/organization-secrets", ("GET", lambda b, p, r: {
+                "secrets": [{"name": n} for n in sorted(self.org_secrets)]})),
             (r"/orgs/{o}/teams/([^/]+)/repos/{o}/([^/]+)", ("PUT", lambda b, p, t, r: self.access.__setitem__((t, r), b["permission"]))),
             (r"/repos/{o}/([^/]+)/branches/([^/]+)", ("GET", lambda b, p, r, br: self._have(br in self.branches(r), {}))),
             (r"/repos/{o}/([^/]+)/git/ref/heads/(.+)", ("GET", lambda b, p, r, br: {

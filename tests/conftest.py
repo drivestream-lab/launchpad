@@ -122,6 +122,8 @@ def world(tmp_path, monkeypatch) -> World:
     monkeypatch.setenv("LAUNCHPAD_GIT_BASE", f"file://{remotes}")
     pin = make_pin(tmp_path / "upstream", "3.0.0-rc.9.1")
     gh = FakeGitHub(remotes, ORG)
+    gh.org_secrets.add("PRAYOG_POLICY_TOKEN")  # the manual steps, done by a person
+    gh.members.update({"pm-team": ["pm"], "pe-team": ["pe"]})
     files = {f".prayog/{p.name}": p.read_text() for p in (PRAYOG / ".prayog").iterdir()}
     files[f".prayog/setup-{ORG}.yaml"] = SETUP.replace("PIN", str(pin)).replace("REF", "v3.0.0-rc.9.1")
     gh.add_repo("example-meta", files=files, branch="develop")

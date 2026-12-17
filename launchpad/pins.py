@@ -18,6 +18,8 @@ from launchpad.setup_file import Pin, Setup, SetupError
 
 # The manifest_schema versions this launchpad applies: the current one and the one before it.
 SUPPORTED_MANIFEST_SCHEMAS = (1,)
+# The manifest keys launchpad applies; a pin whose manifest lacks one is refused, naming them.
+MANIFEST_KEYS = ("files", "skills", "protected_branches", "default_branch", "labels", "board", "github", "manual_steps")
 CACHE = Path(os.environ.get("LAUNCHPAD_CACHE", Path.home() / ".cache" / "launchpad")) / "prayog"
 
 
@@ -105,6 +107,10 @@ def render(checkout: Checkout, setup: Setup, repo: str) -> Rendered:
     manifest = json.loads(r.stdout)
     if manifest.get("manifest_schema") not in SUPPORTED_MANIFEST_SCHEMAS:
         raise RenderError(f"{repo}: manifest_schema {manifest.get('manifest_schema')} is not supported")
+    missing = [k for k in MANIFEST_KEYS if k not in manifest]
+    if missing:
+        raise RenderError(f"{repo}: the manifest of prayog {checkout.pin.ref} has no {', '.join(missing)} — "
+                          f"raise repos.{repo}.prayog.ref to a release that declares it")
     return Rendered(manifest, list(manifest.get("warnings") or []))
 
 

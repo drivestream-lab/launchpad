@@ -42,7 +42,7 @@ def test_a_repo_behind_its_channel(world) -> None:
     applied(world)
     make_pin(world.pin.parent, "3.0.0-rc.10")
     out = programme.status(load(world), ["example-api"])["example-api"]
-    assert "pin v3.0.0-rc.9.1: behind v3.0.0-rc.10 on pre-release — raise repos.example-api.prayog.ref" in out
+    assert "pin v3.0.0-rc.9.1 (3.0.0-rc.9.1): behind v3.0.0-rc.10 on pre-release — raise repos.example-api.prayog.ref" in out
 
 
 def test_the_stable_channel_skips_release_candidates(world) -> None:
@@ -82,3 +82,16 @@ def test_the_real_renderer_gives_the_golden_manifests_from_launchpads_facts(worl
     for repo in ("example-api", "example-meta"):
         got = pins.render(co, setup, repo).manifest
         assert got == json.loads((PRAYOG / f"{repo}.json").read_text()), f"{repo}: re-vendor tests/fixtures/prayog"
+
+
+def test_a_pin_given_as_a_commit_is_compared_by_its_version(world) -> None:
+    """A commit has no version in its ref: its VERSION is the one compared. A
+    commit after the newest tag, at that version, is in step; a commit whose VERSION is older is behind."""
+    applied(world)
+    git(world.pin, "commit", "-q", "--allow-empty", "-m", "after the tag")
+    sha = git(world.pin, "rev-parse", "HEAD")
+    world.write_setup(world.setup_text().replace("ref: v3.0.0-rc.9.1", f"ref: {sha}"))
+    assert not [l for l in programme.status(load(world), ["example-api"])["example-api"] if l.startswith("pin ")]
+    make_pin(world.pin.parent, "3.0.0-rc.10")
+    out = programme.status(load(world), ["example-api"])["example-api"]
+    assert f"pin {sha} (3.0.0-rc.9.1): behind v3.0.0-rc.10 on pre-release — raise repos.example-api.prayog.ref" in out

@@ -39,7 +39,7 @@ launchpad --client example add-repo example-api --apply
 ```
 
 A new repo gets, in order: its stack's template (the foundation), the stack's constitution and prayog-skills at
-its pin with the rendered content (the first commit), its branches, and protection. A repo that already exists
+its pin with the rendered content (the first commit), its branches, protection, and its place on the board. A repo that already exists
 gets the content through a pull request; protection follows once it merges (`launchpad apply --apply` again).
 Set its status to `live` when it takes work.
 
@@ -51,8 +51,12 @@ per repo, then labels, event policies, rulesets and the board.
 
 ## 5. Manual steps
 
-Launchpad automates the non-negotiables and names the rest:
+Launchpad automates the non-negotiables. What only a person can do, the pin's manifest names (`manual_steps`),
+and `add-repo`, `apply` and `status` print each one not done yet, as `manual: … — <fix>`:
 
-- team members: add them in GitHub;
-- the token the policy check reads teams with: an org secret, as the pin's workflow names it;
-- a planned repo build waits on (`waiting-on-setup` in the lanes): `add-repo`.
+- the org secret the policy checks read the teams with (its name is the pin's) — read live where the token may
+  read secrets, otherwise named as one launchpad cannot check;
+- people in the decider teams — a team with no members is named.
+
+`status` counts a manual step not done as drift. A planned repo build waits on (`waiting-on-setup` in the lanes)
+needs `add-repo`.
