@@ -13,6 +13,8 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+## [0.5.42-rc.2] — 2026-12-17
+
 ### Fixed — the first setup on real GitHub
 
 - `status` compares a pin's `VERSION`, not its ref: a pin given as a commit is no longer always "behind".
