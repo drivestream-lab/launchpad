@@ -23,11 +23,11 @@ HEAD = "b" * 40
 PARENT = "c" * 40
 V = "0.5.41-rc.1"
 TAG = f"v{V}"
-CONTRACT = "sdd-delivery/v3"
+CONTRACT = "manifest_schema 1"
 PYPROJECT = '[project]\nname = "launchpad"\nversion = "0.5.41rc1"\n'
 INIT = '"""Launchpad.\n\nv0.5.41-rc.1 — sdd-delivery/v3.\n"""\n\n__version__ = "0.5.41rc1"\n'
-CONTRACT_PY = f'LOCK_NAME = "x"\nSUPPORTED_CONTRACTS = ("{CONTRACT}",)\n'
-README = f"sets up any prayog-skills release whose contract is **`{CONTRACT}`**.\n"
+CONTRACT_PY = 'SUPPORTED_MANIFEST_SCHEMAS = (1,)\n'
+README = f"applies any prayog-skills release whose manifest is **`{CONTRACT}`**.\n"
 CHANGELOG = f"## [Unreleased]\n\n## [{V}] — 2026-12-16\n"
 PR_JSON = f'[{{"number":9,"baseRefName":"contract-v3","mergeCommit":{{"oid":"{SHA}"}},"headRefOid":"{HEAD}"}}]'
 
@@ -40,7 +40,7 @@ DEFAULTS: dict[str, object] = {
     r"^git merge-base --is-ancestor": (0, ""),
     r"^git show \S+:pyproject.toml": (0, PYPROJECT),
     r"^git show \S+:launchpad/__init__.py": (0, INIT),
-    r"^git show \S+:launchpad/v3/contract.py": (0, CONTRACT_PY),
+    r"^git show \S+:launchpad/pins.py": (0, CONTRACT_PY),
     r"^git show \S+:README.md": (0, README),
     r"^git show \S+:CHANGELOG.md": (0, CHANGELOG),
     r"^git rev-list --parents": (0, f"{SHA} {PARENT} {HEAD}"),
@@ -49,7 +49,7 @@ DEFAULTS: dict[str, object] = {
     r"^gh api repos/\S+/commits/main": (0, "d" * 40),
     rf"^gh api repos/\S+/commits/{re.escape(TAG)}": (0, SHA),
     r"^gh api repos/\S+/compare/": (0, "diverged"),
-    r"^gh api repos/\S+/contents/launchpad/v3/contract.py": (0, CONTRACT_PY),
+    r"^gh api repos/\S+/contents/launchpad/pins.py": (0, CONTRACT_PY),
     r"^gh release view .* isPrerelease": (0, '{"isPrerelease":true,"tagName":"%s"}' % TAG),
     r"^gh release view": (1, "release not found"),
     r" -m venv ": (0, ""),
@@ -131,12 +131,12 @@ def test_pep440_spelling(version: str, pep: str) -> None:
     assert release.pep440(version) == pep
 
 
-def test_pure_edits_bump_versions_and_read_the_supported_contracts() -> None:
+def test_pure_edits_bump_versions_and_read_the_supported_schemas() -> None:
     assert 'version = "0.5.41rc2"' in release.set_pyproject(PYPROJECT, "0.5.41-rc.2")
     init = release.set_init(INIT, "0.5.41-rc.2")
     assert '__version__ = "0.5.41rc2"' in init and "v0.5.41-rc.2 — sdd" in init
-    assert release.contracts_of(CONTRACT_PY) == [CONTRACT]
-    assert release.contracts_of('SUPPORTED_CONTRACTS = ("a/v3", "a/v4")\n') == ["a/v3", "a/v4"]
+    assert release.schemas_of(CONTRACT_PY) == [CONTRACT]
+    assert release.schemas_of("SUPPORTED_MANIFEST_SCHEMAS = (1, 2)\n") == ["manifest_schema 1", "manifest_schema 2"]
 
 
 # ---- prepare -----------------------------------------------------------------
@@ -185,19 +185,19 @@ def test_prepare_refuses_dirty_tree_and_existing_tag() -> None:
 
 
 # ---- pr ----------------------------------------------------------------------
-def test_pr_dry_run_opens_against_contract_v3_naming_the_contracts() -> None:
+def test_pr_dry_run_opens_against_contract_v3_naming_the_schemas() -> None:
     rc, out, fake = run([V, "pr"])
     assert rc == 0, out
     assert "gh pr create -R drivestream-lab/launchpad --base contract-v3" in out
-    assert f"Release {TAG} (sets up {CONTRACT})" in out
+    assert f"Release {TAG} (applies {CONTRACT})" in out
     assert acts(fake) == []
 
 
 @pytest.mark.parametrize("override,expect", [
     ({r"^git show \S+:pyproject.toml": (0, PYPROJECT.replace("rc1", "rc0"))}, "pyproject version"),
     ({r"^git show \S+:launchpad/__init__.py": (0, INIT.replace('"0.5.41rc1"', '"0.5.41rc0"'))}, "__version__"),
-    ({r"^git show \S+:launchpad/v3/contract.py": (0, "LOCK_NAME = 'x'\n")}, "declares no SUPPORTED_CONTRACTS"),
-    ({r"^git show \S+:README.md": (0, f"Kit tag {TAG}.")}, f"does not name the contract {CONTRACT}"),
+    ({r"^git show \S+:launchpad/pins.py": (0, "X = 1\n")}, "declares no SUPPORTED_MANIFEST_SCHEMAS"),
+    ({r"^git show \S+:README.md": (0, f"Kit tag {TAG}.")}, f"does not name {CONTRACT}"),
     ({r"^git show \S+:CHANGELOG.md": (0, "## [Unreleased]\n")}, f"## [{V}]"),
     ({r"^git rev-parse --abbrev-ref HEAD": (0, "contract-v3")}, f"git switch release/{TAG}"),
     ({r"^git merge-base": (1, "")}, "git rebase origin/contract-v3"),
@@ -213,14 +213,14 @@ def test_pr_refusals_name_the_fix(override: dict, expect: str) -> None:
 def test_tag_tags_the_verified_merge_commit() -> None:
     rc, out, fake = run([V, "tag", "--apply"], {r"^git (tag|push)": (0, "")})
     assert rc == 0, out
-    assert acts(fake) == [f"git tag -a {TAG} {SHA} -m {TAG} (sets up {CONTRACT})", f"git push -q origin refs/tags/{TAG}"]
+    assert acts(fake) == [f"git tag -a {TAG} {SHA} -m {TAG} (applies {CONTRACT})", f"git push -q origin refs/tags/{TAG}"]
 
 
 @pytest.mark.parametrize("override,expect", [
     ({r"^gh pr list": (0, PR_JSON.replace("contract-v3", "main"))}, "not contract-v3"),
     ({r"^git rev-list --parents": (0, f"{SHA} {PARENT}")}, "merge commit"),
     ({r"^gh pr list": (0, "[]")}, f"scripts/release.py {V} pr --apply"),
-    ({r"^git show \S+:README.md": (0, "no contract")}, f"does not name the contract {CONTRACT}"),
+    ({r"^git show \S+:README.md": (0, "no contract")}, f"does not name {CONTRACT}"),
 ])
 def test_tag_refusals(override: dict, expect: str) -> None:
     rc, out, fake = run([V, "tag", "--apply"], override)
@@ -298,14 +298,14 @@ def test_verify_checks_a_clean_install() -> None:
     rc, out, fake = run([V, "verify"])
     assert rc == 0, out
     assert any(f"pip install -q git+https://github.com/drivestream-lab/launchpad@{TAG}" in line for line in fake.ran)
-    assert f"clean install of {TAG}: launchpad 0.5.41rc1, sets up {CONTRACT}" in out
+    assert f"clean install of {TAG}: launchpad 0.5.41rc1, applies {CONTRACT}" in out
 
 
 @pytest.mark.parametrize("override,expect", [
     ({r"^gh api repos/\S+/releases/latest": (0, TAG)}, "--latest"),
     ({r"^gh api repos/\S+/compare/": (0, "identical")}, "main contains"),
     ({r"/bin/launchpad --version": (0, "launchpad 0.5.41rc0")}, "clean install"),
-    ({r"/bin/python -c": (0, "")}, "sets up no contract"),
+    ({r"/bin/python -c": (0, "")}, "applies no manifest schema"),
     ({r"^gh release view .* isPrerelease": (0, '{"isPrerelease":false,"tagName":"x"}')}, "--prerelease"),
 ])
 def test_verify_failures(override: dict, expect: str) -> None:

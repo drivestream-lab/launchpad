@@ -1,0 +1,33 @@
+# <meta>/.prayog/setup-example-org.yaml — the programme's setup facts (docs/setup-file.md).
+# Delivery rules go in .prayog/delivery-example-org.yaml and delivery knowledge in
+# .prayog/service-catalog-example-org.yaml: both prayog formats (prayog docs/delivery-file.md).
+apiVersion: launchpad/v1
+kind: Setup
+org: example-org
+code_host: github
+prayog:                                   # the programme's default pin; a repo may set its own
+  source: https://github.com/drivestream-lab/prayog-skills.git
+  ref: v3.0.0-rc.9.1
+  channel: pre-release                    # status compares each pin with its channel's newest
+branches: {integration: develop, release: main}
+board: {name: example-org Board}          # add number: N once the board exists, to pin it
+teams: [pm-team, pe-team, backend-devs]   # members are added by hand in GitHub
+stacks:
+  python-backend:
+    template: example-org/python-template # the foundation of a new repo (its first commit)
+    constitution: {repo: example-org/python-rules, ref: v1, path: constitution}
+    ci_checks: {integration: [ci], feature: [ci], release: [ci]}
+repos:
+  example-meta: {role: meta, stack: meta-pm, visibility: private, teams: {pm-team: maintain}}
+  example-api:
+    role: service
+    stack: python-backend
+    visibility: private
+    status: live                          # planned | live | archived | external
+    teams: {backend-devs: push, pe-team: maintain}
+    code_owners_extra: ["/migrations/ @backend-devs"]
+  example-web:
+    role: service
+    stack: python-backend
+    status: planned
+    prayog: {ref: v3.0.0-rc.9.2}          # this repo moves ahead of the programme default

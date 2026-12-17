@@ -1,0 +1,124 @@
+"""Each repo's prayog-skills pin: fetched once per commit into a cache, then its own renderer, run as a separate
+process (`bin/prayog render-setup`), turns the setup facts and the meta repo's delivery files into that repo's
+manifest. Launchpad never imports prayog and never interprets what the manifest says."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from launchpad.setup_file import Pin, Setup, SetupError
+
+# The manifest_schema versions this launchpad applies: the current one and the one before it.
+SUPPORTED_MANIFEST_SCHEMAS = (1,)
+CACHE = Path(os.environ.get("LAUNCHPAD_CACHE", Path.home() / ".cache" / "launchpad")) / "prayog"
+
+
+class RenderError(RuntimeError):
+    pass
+
+
+def _git(*args: str, cwd: Path | None = None) -> str:
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RenderError(f"git {' '.join(args)}: {r.stderr.strip() or r.stdout.strip()}")
+    return r.stdout.strip()
+
+
+@dataclass
+class Checkout:
+    """A pin checked out at one commit."""
+    pin: Pin
+    sha: str
+    path: Path
+
+    @property
+    def lock(self) -> dict[str, Any]:
+        return json.loads((self.path / "delivery-contract.lock.json").read_text(encoding="utf-8"))
+
+    @property
+    def version(self) -> str:
+        return (self.path / "VERSION").read_text(encoding="utf-8").strip()
+
+    @property
+    def manifest_schema(self) -> int:
+        return int(self.lock.get("manifest_schema") or 0)
+
+
+def fetch(pin: Pin, cache: Path = CACHE) -> Checkout:
+    """The pin at its commit, checked out once per commit under the cache (a local path works as a source)."""
+    src = cache / ("src-" + hashlib.sha256(pin.source.encode()).hexdigest()[:16])
+    if not (src / "HEAD").is_file():
+        src.parent.mkdir(parents=True, exist_ok=True)
+        _git("clone", "-q", "--bare", pin.source, str(src))
+    _git("fetch", "-q", "--tags", "--force", pin.source, "+refs/heads/*:refs/heads/*", cwd=src)
+    try:
+        sha = _git("rev-parse", "--verify", f"{pin.ref}^{{commit}}", cwd=src)
+    except RenderError:
+        raise SetupError(f"prayog pin {pin.ref}", f"is not a tag, branch or commit of {pin.source}",
+                         "set prayog.ref to a release of prayog-skills") from None
+    dest = cache / sha
+    if not (dest / "bin" / "prayog").is_file():
+        dest.mkdir(parents=True, exist_ok=True)
+        tar = subprocess.run(["git", "archive", sha], cwd=src, capture_output=True, check=True).stdout
+        subprocess.run(["tar", "-x", "-C", str(dest)], input=tar, check=True)
+    return Checkout(pin, sha, dest)
+
+
+def check_schemas(checkouts: dict[str, Checkout]) -> None:
+    """Every pin speaks a manifest_schema this launchpad applies, and the programme does not mix them."""
+    for repo, co in checkouts.items():
+        if co.manifest_schema not in SUPPORTED_MANIFEST_SCHEMAS:
+            raise SetupError(f"repos.{repo}.prayog", f"its pin {co.pin.ref} speaks manifest_schema {co.manifest_schema}",
+                             f"this launchpad applies {', '.join(map(str, SUPPORTED_MANIFEST_SCHEMAS))}: "
+                             f"upgrade launchpad, or pin a prayog release of a supported schema")
+    schemas = {co.manifest_schema for co in checkouts.values()}
+    if len(schemas) > 1:
+        by = ", ".join(f"{r} {c.manifest_schema}" for r, c in sorted(checkouts.items()))
+        raise SetupError("repos.*.prayog", f"the pins mix manifest_schema ({by})",
+                         "move every repo to pins of one manifest_schema")
+
+
+@dataclass
+class Rendered:
+    manifest: dict[str, Any]
+    warnings: list[str] = field(default_factory=list)
+
+
+def render(checkout: Checkout, setup: Setup, repo: str) -> Rendered:
+    """The repo's manifest from its own pin's renderer, run as a separate process."""
+    with tempfile.TemporaryDirectory() as d:
+        facts = Path(d) / "facts.json"
+        facts.write_text(json.dumps(setup.facts()), encoding="utf-8")
+        r = subprocess.run([sys.executable, str(checkout.path / "bin" / "prayog"), "render-setup", "--facts", str(facts),
+                            "--meta", str(setup.meta_dir), "--repo", repo], capture_output=True, text=True)
+    lines = [re.sub(r"^(WARN|FAIL)\s+", "", line) for line in r.stderr.splitlines() if line.strip()]
+    if r.returncode != 0:
+        raise RenderError(f"{repo}: the renderer of prayog {checkout.pin.ref} refused — " + ("; ".join(lines) or r.stdout))
+    manifest = json.loads(r.stdout)
+    if manifest.get("manifest_schema") not in SUPPORTED_MANIFEST_SCHEMAS:
+        raise RenderError(f"{repo}: manifest_schema {manifest.get('manifest_schema')} is not supported")
+    return Rendered(manifest, list(manifest.get("warnings") or []))
+
+
+def newest(pin: Pin, cache: Path = CACHE) -> str:
+    """The newest release tag of the pin's channel (pre-release takes rc tags too)."""
+    tags = [t.rsplit("/", 1)[-1] for t in _git("ls-remote", "--tags", "--refs", pin.source).split()[1::2]]
+    keyed = [(version_key(t), t) for t in tags if version_key(t) and (pin.channel == "pre-release" or "-rc" not in t)]
+    return max(keyed)[1] if keyed else ""
+
+
+def version_key(tag: str) -> tuple | None:
+    """v3.0.0-rc.9 < v3.0.0-rc.9.1 < v3.0.0-rc.10 < v3.0.0."""
+    m = re.match(r"^v?(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+)(?:\.(\d+))?)?$", tag)
+    if not m:
+        return None
+    a, b, c, rc, lane = m.groups()
+    return (int(a), int(b), int(c), 0 if rc else 1, int(rc or 0), int(lane or 0))

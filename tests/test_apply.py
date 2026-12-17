@@ -1,0 +1,198 @@
+"""apply (#196) and add-repo / archive-repo (#206): the pin's manifest applied as given; the content lands before
+protection; a brownfield repo gets it through a pull request; apply runs only from meta's integration branch."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from conftest import PRAYOG, World, git, load, make_pin
+from launchpad import programme
+from launchpad.pins import RenderError
+from launchpad.setup_file import SetupError
+
+API = json.loads((PRAYOG / "example-api.json").read_text())
+
+
+def show(world: World, repo: str, branch: str, path: str) -> str:
+    return git(world.gh.bare(repo), "show", f"{branch}:{path}")
+
+
+def test_add_repo_lays_the_foundation_first_and_protection_last(world) -> None:
+    world.write_setup(world.setup_text().replace("stacks:\n  python-backend:\n",
+                                                 "stacks:\n  python-backend:\n    template: example-org/python-template\n"))
+    out = programme.add_repo(load(world), "example-api", apply=True)
+    gh = world.gh
+    assert "example-org/python-template" in gh.templates, "the stack's template is the foundation"
+    assert show(world, "example-api", "develop", "FOUNDATION.md")
+    assert show(world, "example-api", "develop", ".github/workflows/policy.yml") == API["files"][".github/workflows/policy.yml"].rstrip("\n")
+    gitlink = git(gh.bare("example-api"), "ls-tree", "develop", "prayog-skills").split()
+    assert gitlink[1] == "commit" and gitlink[2] == git(world.pin, "rev-parse", "v3.0.0-rc.9.1")
+    assert gh.default_branch("example-api") == "develop"
+    assert gh.branches_at_ruleset["example-api"] >= {"develop", "main"}, "branches are cut before protection"
+    assert [n["name"] for n in gh.rulesets["example-api"].values()] == [r["name"] for r in API["github"]["rulesets"]]
+    assert gh.access[("backend-devs", "example-api")] == "push"
+    assert "content: the first commit on develop" in out
+    assert not gh.pulls, "a new repo needs no pull request"
+
+
+def test_rulesets_resolve_symbolic_ids_and_the_event_policies_apply_as_given(world) -> None:
+    programme.add_repo(load(world), "example-api", apply=True)
+    integration = next(r for r in world.gh.rulesets["example-api"].values() if r["name"] == "sdd-governed-integration")
+    assert integration["bypass_actors"] == [{"actor_id": 1, "actor_type": "OrganizationAdmin", "bypass_mode": "always"}]
+    checks = next(r for r in integration["rules"] if r["type"] == "required_status_checks")
+    assert {"context": "policy-gate", "integration_id": 15368} in checks["parameters"]["required_status_checks"]
+    assert list(world.gh.policies["example-api"].values()) == API["github"]["event_policies"]
+    assert set(world.gh.labels["example-api"]) == {l["name"] for l in API["labels"]}
+
+
+def test_the_skills_are_linked_and_git_ignored(world) -> None:
+    programme.add_repo(load(world), "example-api", apply=True)
+    clone = world.meta.parent / "example-api"
+    for root in (".harness/skills", ".claude/skills", ".agents/skills"):
+        assert (clone / root / "test-driven-development" / "SKILL.md").is_file()
+    assert ".claude/skills/" in show(world, "example-api", "develop", ".gitignore")
+
+
+def test_brownfield_gets_its_content_through_a_pull_request_and_no_protection_yet(world) -> None:
+    world.gh.add_repo("example-api", branch="develop")
+    before = git(world.gh.bare("example-api"), "rev-parse", "develop")
+    out = programme.add_repo(load(world), "example-api", apply=True)
+    assert git(world.gh.bare("example-api"), "rev-parse", "develop") == before, "brownfield never pushes directly"
+    assert world.gh.pulls[0]["base"] == "develop" and world.gh.pulls[0]["head"] == "setup/prayog-v3.0.0-rc.9.1"
+    assert "example-api" not in world.gh.rulesets
+    assert any(l.startswith("protection: waits") for l in out)
+
+
+def test_after_the_merge_apply_protects_and_then_is_in_step(world) -> None:
+    world.gh.add_repo("example-api", branch="develop")
+    programme.add_repo(load(world), "example-api", apply=True)
+    bare = world.gh.bare("example-api")
+    git(bare, "update-ref", "refs/heads/develop", git(bare, "rev-parse", "setup/prayog-v3.0.0-rc.9.1"))  # the merge
+    programme.apply_programme(load(world), ["example-api"], apply=True)
+    assert "example-api" in world.gh.rulesets
+    again = programme.apply_programme(load(world), ["example-api"], apply=False)
+    assert again["example-api"] == []
+
+
+def test_a_rule_added_in_prayog_alone_is_applied_once_the_pin_moves(world) -> None:
+    programme.add_repo(load(world), "example-api", apply=True)
+
+    def new_rule(name, m):
+        m["labels"].append({"name": "risk/high", "color": "B60205", "description": "a new prayog rule"})
+    make_pin(world.pin.parent, "3.0.0-rc.9.2", edit=new_rule)
+    world.write_setup(world.setup_text().replace("ref: v3.0.0-rc.9.1", "ref: v3.0.0-rc.9.2"))
+    out = programme.apply_programme(load(world), ["example-api"], apply=False)
+    assert "label risk/high: missing" in out["example-api"]
+    programme.apply_programme(load(world), ["example-api"], apply=True)
+    assert "risk/high" in world.gh.labels["example-api"]
+
+
+def test_apply_refuses_off_the_integration_branch(world) -> None:
+    git(world.meta, "checkout", "-q", "-b", "feature/x")
+    with pytest.raises(SetupError, match="not its integration branch develop"):
+        programme.apply_programme(load(world), [], apply=False)
+
+
+def test_an_unsupported_manifest_schema_is_refused(world) -> None:
+    make_pin(world.pin.parent, "4.0.0", manifest_schema=2)
+    world.write_setup(world.setup_text().replace("ref: v3.0.0-rc.9.1", "ref: v4.0.0"))
+    with pytest.raises(SetupError, match="speaks manifest_schema 2 — this launchpad applies 1"):
+        load(world)
+
+
+def test_pins_of_mixed_manifest_schemas_are_refused(world, monkeypatch) -> None:
+    from launchpad import pins
+    make_pin(world.pin.parent, "4.0.0", manifest_schema=2)
+    monkeypatch.setattr(pins, "SUPPORTED_MANIFEST_SCHEMAS", (1, 2))
+    world.write_setup(world.setup_text().replace("role: service\n", "role: service\n    prayog: {ref: v4.0.0}\n"))
+    with pytest.raises(SetupError, match=r"the pins mix manifest_schema \(example-api 2, example-meta 1\)"):
+        load(world)
+
+
+def test_a_renderer_refusal_names_the_pin(world) -> None:
+    world.write_setup(world.setup_text() + "  example-web: {role: service, stack: python-backend}\n")
+    with pytest.raises(RenderError, match="example-web: the renderer of prayog v3.0.0-rc.9.1 refused"):
+        load(world)
+
+
+def test_archived_and_external_repos_are_not_applied(world) -> None:
+    world.write_setup(world.setup_text() + "  example-old: {role: service, stack: python-backend, status: archived}\n")
+    p = load(world)
+    assert "example-old" not in p.rendered
+    with pytest.raises(SetupError, match="is archived — only planned and live repos are applied"):
+        programme.apply_programme(p, ["example-old"], apply=False)
+    with pytest.raises(SetupError, match="is archived — set it to planned or live"):
+        programme.add_repo(p, "example-old", apply=False)
+
+
+def test_archive_repo_needs_the_archived_status_then_archives(world) -> None:
+    world.gh.add_repo("example-api")
+    with pytest.raises(SetupError, match="set its status to archived in the setup file first"):
+        programme.archive_repo(load(world), "example-api", apply=True)
+    world.write_setup(world.setup_text().replace("    role: service\n", "    role: service\n    status: archived\n"))
+    assert programme.archive_repo(load(world), "example-api", apply=True) == ["repo example-api: archive on GitHub"]
+    assert world.gh.repos["example-api"]["archived"] is True
+
+
+def test_the_board_is_the_union_of_every_repos_declaration(world) -> None:
+    def extra_state(name, m):
+        if name == "example-api":
+            m["board"]["states"].insert(3, "in-review")
+            m["board"]["fields"]["Lane"]["options"].append("data")
+    make_pin(world.pin.parent, "3.0.0-rc.9.2", edit=extra_state)
+    world.write_setup(world.setup_text().replace("role: service\n", "role: service\n    prayog: {ref: v3.0.0-rc.9.2}\n"))
+    programme.add_repo(load(world), "example-api", apply=True)
+    programme.apply_programme(load(world), [], apply=True)
+    status = [o["name"] for o in world.gh.project["fields"]["Status"]["options"]]
+    assert status == ["planned", "in-progress", "blocked", "in-review", "done", "stopped"]
+    assert "data" in [o["name"] for o in world.gh.project["fields"]["Lane"]["options"]]
+    assert world.gh.project["repos"] == {"example-meta", "example-api"}
+
+
+def test_a_new_repo_is_named_for_add_repo_not_created_by_apply(world) -> None:
+    out = programme.apply_programme(load(world), ["example-api"], apply=True)
+    assert out["example-api"] == ["repo example-api: not created — run launchpad add-repo example-api"]
+    assert "example-api" not in world.gh.repos
+
+
+def test_day_one_the_meta_repo_is_created_from_the_local_clone(tmp_path, world) -> None:
+    """The meta repo does not exist yet: its local history and its content are its first push; main follows."""
+    import shutil
+    shutil.rmtree(world.gh.bare("example-meta"))
+    del world.gh.repos["example-meta"]
+    git(world.meta, "remote", "remove", "origin")
+    out = programme.add_repo(load(world), "example-meta", apply=True)
+    bare = world.gh.bare("example-meta")
+    assert git(bare, "show", "develop:.prayog/setup-example-org.yaml"), "the local history is kept"
+    assert git(bare, "show", "develop:.prayog/programme.json")
+    assert git(bare, "rev-parse", "main") == git(bare, "rev-parse", "develop"), "main is cut from develop"
+    assert world.gh.default_branch("example-meta") == "develop"
+    assert world.gh.rulesets["example-meta"] and not world.gh.pulls
+    assert "content: the first commit on develop" in out
+
+
+def test_a_new_repo_without_a_template_starts_empty(world) -> None:
+    programme.add_repo(load(world), "example-api", apply=True)
+    bare = world.gh.bare("example-api")
+    assert git(bare, "rev-list", "--count", "develop") == "1"
+    assert git(bare, "rev-parse", "main") == git(bare, "rev-parse", "develop")
+
+
+def test_apply_relinks_the_skills_of_a_fresh_clone_in_step(world) -> None:
+    import shutil
+    programme.add_repo(load(world), "example-api", apply=True)
+    clone = world.meta.parent / "example-api"
+    shutil.rmtree(clone)
+    assert programme.apply_programme(load(world), ["example-api"], apply=True)["example-api"] == []
+    assert (clone / ".claude" / "skills" / "test-driven-development" / "SKILL.md").is_file()
+
+
+def test_status_reads_a_dirty_clone_and_apply_refuses_it(world) -> None:
+    programme.add_repo(load(world), "example-api", apply=True)
+    clone = world.meta.parent / "example-api"
+    (clone / ".github" / "CODEOWNERS").write_text("* @someone\n")
+    assert programme.status(load(world), ["example-api"])["example-api"] == []
+    world.gh.labels["example-api"].pop("spec/approved")
+    with pytest.raises(SetupError, match="has uncommitted changes — commit or stash them"):
+        programme.apply_programme(load(world), ["example-api"], apply=True)

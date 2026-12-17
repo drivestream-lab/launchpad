@@ -1,4 +1,0 @@
-apiVersion: prayog/v1
-kind: SkillWorkflow
-id: sdd-delivery
-contract: sdd-delivery/v3

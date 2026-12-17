@@ -1,0 +1,15 @@
+# Delivery knowledge only, keyed by repo name (docs/delivery-file.md).
+# Stack, teams and status are setup facts: the setup file holds them.
+apiVersion: prayog/v1
+kind: ServiceCatalog
+services:
+  example-meta:
+    owner: pm-team
+    type: meta
+  example-api:
+    owner: backend-devs
+    type: service
+    description: Orders and their lifecycle
+    providesApis: [orders-api]
+    consumesApis: [payments-api]
+    dependsOn: [example-db]

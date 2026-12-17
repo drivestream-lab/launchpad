@@ -1,8 +1,0 @@
-apiVersion: launchpad/v1
-kind: Programme
-programme: EXAMPLE
-programme_slug: example
-org: example-org
-meta_repo: example-meta
-forge:
-  provider: github

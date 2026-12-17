@@ -1,6 +1,6 @@
-"""Launchpad automation — GitHub factory setup (PAT / GITHUB_TOKEN).
+"""Launchpad — sets up a prayog-skills programme and applies what each repo's pinned prayog declares.
 
-v0.5.41-rc.1 — sdd-delivery/v3 PM lane on the v3 prompt architecture.
+v0.5.41-rc.1 — applies manifest_schema 1.
 """
 
 __version__ = "0.5.41rc1"

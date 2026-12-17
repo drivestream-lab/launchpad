@@ -1,4 +1,0 @@
-# A minimal v3 pin for launchpad's skill resolution tests (the real contract lives in prayog-skills).
-id: sdd-delivery
-version: 3
-workflow: workflow.yaml

@@ -22,9 +22,8 @@ def test_load_client_env_overrides_ambient_github_token(
     monkeypatch.setenv("GITHUB_TOKEN", "github_pat_STALE_SHELL")
     monkeypatch.setenv("GH_TOKEN", "gho_STALE_GH")
 
-    loaded = clients_mod.load_client_env("drivestream")
+    clients_mod.apply_client_context("drivestream")
 
-    assert loaded == env_d / "drivestream.env"
     assert clients_mod.os.environ["GITHUB_TOKEN"] == "github_pat_FROM_ENV_D"
 
 
@@ -40,6 +39,6 @@ def test_load_client_env_export_prefix_overrides(
     monkeypatch.setattr(clients_mod, "ENV_D_DIR", env_d)
     monkeypatch.setenv("GITHUB_TOKEN", "stale")
 
-    clients_mod.load_client_env("drivestream")
+    clients_mod.apply_client_context("drivestream")
 
     assert clients_mod.os.environ["GITHUB_TOKEN"] == "github_pat_EXPORT_STYLE"

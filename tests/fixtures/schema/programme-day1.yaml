@@ -1,8 +1,0 @@
-apiVersion: launchpad/v1
-kind: Programme
-programme: KOLA
-programme_slug: kola
-org: apex-common
-meta_repo: kola-meta
-forge:
-  provider: github

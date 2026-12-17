@@ -7,18 +7,18 @@ An rc (0.5.40-rc.8, pyproject 0.5.40rc8) is a pre-release from contract-v3:
 never Latest, never main. A stable version (0.5.41) is refused unless --stable
 is given; it then runs the same steps from main and becomes Latest.
 
-Launchpad pins no prayog-skills release: it sets up any release whose
-contract it supports (SUPPORTED_CONTRACTS in launchpad/v3/contract.py). The
-README and the release notes name those contracts.
+Launchpad pins no prayog-skills release: it applies the manifest of any release
+whose manifest_schema it supports (SUPPORTED_MANIFEST_SCHEMAS in launchpad/pins.py).
+The README and the release notes name those schemas.
 
 Steps, in order. Each is a dry run that prints every action unless --apply:
   prepare   branch release/vVERSION from origin/<base>; write pyproject + __version__
             (a version already set is kept)
-  pr        check the branch (versions, contracts named, CHANGELOG), push it, open the PR
+  pr        check the branch (versions, schemas named, CHANGELOG), push it, open the PR
   tag       after the PR merges: tag its merge commit vVERSION, push the tag
   notes     check the release notes file (--apply writes a template when it is missing)
   publish   create the release from --notes; rc: --prerelease --latest=false; Latest and main must not move
-  verify    release kind, Latest and main untouched, a clean install of the tag reports its version and contracts
+  verify    release kind, Latest and main untouched, a clean install of the tag reports its version and schemas
 
 Every refusal names its fix; every run ends with a NEXT box. Exit 0 = done or
 dry run clean, 1 = refused or a post-check failed, 2 = usage.
@@ -39,9 +39,9 @@ RC_BASE = "contract-v3"
 STABLE_BASE = "main"
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+(-rc\.\d+)?$")
 STEPS = ("prepare", "pr", "tag", "notes", "publish", "verify")
-CONTRACT_PY = "launchpad/v3/contract.py"
+SCHEMAS_PY = "launchpad/pins.py"
 BUMPED = ("pyproject.toml", "launchpad/__init__.py")
-NOTES_TEMPLATE = """**Pre-release.** Sets up any prayog-skills release whose contract is {contracts}; pin the prayog release in `harness-<org>.yaml` (the interview offers the newest on your channel). `main` and the Latest release are unchanged.
+NOTES_TEMPLATE = """**Pre-release.** Applies any prayog-skills release whose manifest is {schemas}; pin the prayog release in `setup-<org>.yaml` (`launchpad status` names the newest on your channel). `main` and the Latest release are unchanged.
 
 ```bash
 pipx install --force "launchpad @ git+https://github.com/{repo}@{tag}"
@@ -105,9 +105,9 @@ class Runner:
 
 
 def next_box(lines: list[str]) -> None:
-    sys.path.insert(0, str(ROOT))
-    from launchpad.ui import print_next_box
-    print_next_box(lines)
+    print("NEXT:")
+    for line in lines:
+        print(f"  {line}")
 
 
 def terms_pattern(root: Path = ROOT) -> re.Pattern:
@@ -131,10 +131,10 @@ def set_init(text: str, version: str) -> str:
     return re.sub(r"^v\d\S* — ", f"v{version} — ", text, count=1, flags=re.M)
 
 
-def contracts_of(contract_py: str) -> list[str]:
-    """SUPPORTED_CONTRACTS as written in launchpad/v3/contract.py."""
-    m = re.search(r"^SUPPORTED_CONTRACTS = \(([^)]*)\)", contract_py, re.M)
-    return re.findall(r'"([^"]+)"', m.group(1)) if m else []
+def schemas_of(pins_py: str) -> list[str]:
+    """SUPPORTED_MANIFEST_SCHEMAS as written in launchpad/pins.py, each as `manifest_schema N`."""
+    m = re.search(r"^SUPPORTED_MANIFEST_SCHEMAS = \(([^)]*)\)", pins_py, re.M)
+    return [f"manifest_schema {n}" for n in re.findall(r"\d+", m.group(1))] if m else []
 
 
 class Release:
@@ -180,7 +180,7 @@ class Release:
         return self.run.out("git", "show", f"{ref}:{path}")
 
     def check_tree(self, ref: str, where: str) -> str:
-        """Versions agree with the tag and the README names the supported contracts at ref; returns them."""
+        """Versions agree with the tag and the README names the supported schemas at ref; returns them."""
         want = pep440(self.version)
         have = re.search(r'^version = "(.*)"$', self.show(ref, "pyproject.toml"), re.M)
         if not have or have.group(1) != want:
@@ -190,16 +190,16 @@ class Release:
         if not init or init.group(1) != want:
             raise Refusal(f"launchpad.__version__ on {where} is {init.group(1) if init else '?'!r}, not {want}",
                           f"set __version__ = \"{want}\" in launchpad/__init__.py on {self.branch}")
-        contracts = contracts_of(self.show(ref, CONTRACT_PY))
-        if not contracts:
-            raise Refusal(f"{CONTRACT_PY} on {where} declares no SUPPORTED_CONTRACTS",
-                          "name the contracts this launchpad sets up there")
+        schemas = schemas_of(self.show(ref, SCHEMAS_PY))
+        if not schemas:
+            raise Refusal(f"{SCHEMAS_PY} on {where} declares no SUPPORTED_MANIFEST_SCHEMAS",
+                          "name the manifest schemas this launchpad applies there")
         readme = self.show(ref, "README.md")
-        for name in contracts:
+        for name in schemas:
             if name not in readme:
-                raise Refusal(f"README.md on {where} does not name the contract {name}",
-                              f"name every supported contract ({', '.join(contracts)}) in the README header")
-        return contracts
+                raise Refusal(f"README.md on {where} does not name {name}",
+                              f"name every supported schema ({', '.join(schemas)}) in the README header")
+        return schemas
 
     def merged_pr(self) -> tuple[int, str]:
         raw = self.run.out("gh", "pr", "list", "-R", REPO, "--state", "merged", "--head", self.branch,
@@ -222,7 +222,7 @@ class Release:
             raise Refusal(f"{sha[:7]} is not on origin/{self.base}", f"run git fetch origin {self.base}, then re-run")
         return pr["number"], sha
 
-    def check_notes(self, contracts: list[str]) -> None:
+    def check_notes(self, schemas: list[str]) -> None:
         if self.notes is None:
             raise Refusal("no release notes file given", "pass --notes FILE (the notes step writes a template)",
                           f"{self.cmd} notes --notes rn-{self.version}.md --apply")
@@ -237,10 +237,10 @@ class Release:
                           "use a neutral example (INIT-SHOP-012, shop-api / shop-web) and re-run")
         if "TODO" in text:
             raise Refusal("release notes still contain TODO", f"fill every TODO in {self.notes}")
-        for name in (self.tag, *contracts):
+        for name in (self.tag, *schemas):
             if name not in text:
                 raise Refusal(f"release notes do not name {name}",
-                              f"name the kit tag {self.tag} and the contracts it sets up ({', '.join(contracts)}) "
+                              f"name the kit tag {self.tag} and the schemas it applies ({', '.join(schemas)}) "
                               f"in {self.notes}")
 
     def latest(self) -> str:
@@ -297,7 +297,7 @@ class Release:
         if self.run.read("git", "merge-base", "--is-ancestor", f"origin/{self.base}", "HEAD")[0] != 0:
             raise Refusal(f"{self.branch} is not based on the tip of origin/{self.base}",
                           f"git rebase origin/{self.base}, then re-run")
-        contracts = self.check_tree("HEAD", self.branch)
+        schemas = self.check_tree("HEAD", self.branch)
         changelog = self.show("HEAD", "CHANGELOG.md")
         if not re.search(rf"^## \[{re.escape(self.version)}\]", changelog, re.M):
             raise Refusal(f"CHANGELOG.md has no `## [{self.version}]` section",
@@ -305,7 +305,7 @@ class Release:
         self.run.act("git", "push", "-q", "-u", "origin", self.branch)
         self.run.act("gh", "pr", "create", "-R", REPO, "--base", self.base, "--head", self.branch,
                      "--title", f"release: {self.tag}",
-                     "--body", f"Release {self.tag} (sets up {', '.join(contracts)}): versions, README, CHANGELOG. "
+                     "--body", f"Release {self.tag} (applies {', '.join(schemas)}): versions, README, CHANGELOG. "
                                f"Merge with a merge commit; then `{self.cmd} tag --apply`.")
         return ["Get the PR reviewed and merged with a merge commit, then:", f"{self.cmd} tag"]
 
@@ -314,29 +314,29 @@ class Release:
         self.check_no_tag()
         self.run.out("git", "fetch", "-q", "origin", self.base)
         number, sha = self.merged_pr()
-        contracts = self.check_tree(sha, f"merge commit {sha[:7]}")
-        print(f"  verified   PR #{number} merge commit {sha[:7]} on {self.base}, sets up {', '.join(contracts)}")
-        self.run.act("git", "tag", "-a", self.tag, sha, "-m", f"{self.tag} (sets up {', '.join(contracts)})")
+        schemas = self.check_tree(sha, f"merge commit {sha[:7]}")
+        print(f"  verified   PR #{number} merge commit {sha[:7]} on {self.base}, applies {', '.join(schemas)}")
+        self.run.act("git", "tag", "-a", self.tag, sha, "-m", f"{self.tag} (applies {', '.join(schemas)})")
         self.run.act("git", "push", "-q", "origin", f"refs/tags/{self.tag}")
         return [f"{self.cmd} notes --notes rn-{self.version}.md --apply   (then fill it)",
                 f"{self.cmd} publish --notes rn-{self.version}.md"]
 
-    def contracts_at_tag(self) -> list[str]:
-        return contracts_of(self.run.out("gh", "api", f"repos/{REPO}/contents/{CONTRACT_PY}?ref={self.tag}",
+    def schemas_at_tag(self) -> list[str]:
+        return schemas_of(self.run.out("gh", "api", f"repos/{REPO}/contents/{SCHEMAS_PY}?ref={self.tag}",
                                          "-H", "Accept: application/vnd.github.raw"))
 
     def notes_step(self) -> list[str]:
         if self.notes is not None and not self.notes.exists():
             print(f"  {'write' if self.run.apply else 'would write':<10} {self.notes} from the template")
             if self.run.apply:
-                contracts = ", ".join(contracts_of((self.root / CONTRACT_PY).read_text(encoding="utf-8")))
-                self.notes.write_text(NOTES_TEMPLATE.format(contracts=contracts, repo=REPO, tag=self.tag,
+                schemas = ", ".join(schemas_of((self.root / SCHEMAS_PY).read_text(encoding="utf-8")))
+                self.notes.write_text(NOTES_TEMPLATE.format(schemas=schemas, repo=REPO, tag=self.tag,
                                                             pep=pep440(self.version)), encoding="utf-8")
                 return [f"Fill every TODO in {self.notes}, then:", f"{self.cmd} notes --notes {self.notes}"]
             return [f"{self.cmd} notes --notes {self.notes} --apply"]
-        contracts = self.contracts_at_tag()
-        self.check_notes(contracts)
-        print(f"  checked    {self.notes}: names {self.tag} and {', '.join(contracts)}, no TODO, "
+        schemas = self.schemas_at_tag()
+        self.check_notes(schemas)
+        print(f"  checked    {self.notes}: names {self.tag} and {', '.join(schemas)}, no TODO, "
               "no test programme names")
         return [f"{self.cmd} publish --notes {self.notes}"]
 
@@ -401,14 +401,14 @@ class Release:
             if pep440(self.version) not in version.split():
                 raise Refusal(f"a clean install of {self.tag} reports {version!r}",
                               "the tag is on the wrong commit; stop and ask the release decider")
-            contracts = self.run.out(str(venv / "bin" / "python"), "-c",
-                                     "from launchpad.v3.contract import SUPPORTED_CONTRACTS as c; print(' '.join(c))")
-            if not contracts.split():
-                raise Refusal(f"a clean install of {self.tag} sets up no contract",
+            schemas = self.run.out(str(venv / "bin" / "python"), "-c",
+                                     "from launchpad.pins import SUPPORTED_MANIFEST_SCHEMAS as s; print(', '.join(f'manifest_schema {n}' for n in s))")
+            if not schemas.split():
+                raise Refusal(f"a clean install of {self.tag} applies no manifest schema",
                               "the tag is on the wrong commit; stop and ask the release decider")
-        print(f"  checked    clean install of {self.tag}: launchpad {pep440(self.version)}, sets up {contracts}")
-        return [f"Announce {self.tag} (sets up {contracts}): programmes install it, then run",
-                "launchpad --client <id> apply-harness --meta (dry run first)."]
+        print(f"  checked    clean install of {self.tag}: launchpad {pep440(self.version)}, applies {schemas}")
+        return [f"Announce {self.tag} (applies {schemas}): programmes install it, then run",
+                "launchpad --client <id> status, then apply (dry run first)."]
 
 
 def main(argv: list[str] | None = None, run: Runner | None = None, root: Path = ROOT) -> int:

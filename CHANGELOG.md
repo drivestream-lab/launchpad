@@ -4,7 +4,7 @@ All notable changes to the launchpad kit. Install a release tag:
 
 ```bash
 pipx install "launchpad @ git+https://github.com/drivestream-lab/launchpad@<tag>"
-launchpad --version   # should match <slug>-meta/.launchpad-version
+launchpad --version
 ```
 
 Pick `<tag>` from the latest section below or [GitHub Releases](https://github.com/drivestream-lab/launchpad/releases).
@@ -14,6 +14,31 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 ## [Unreleased]
 
 Launchpad is a setup tool and takes no part in delivery.
+
+### Setup-only: apply what each pin declares (#196, #205, #206, #207)
+
+- **One setup file** (#205): `<meta>/.prayog/setup-<org>.yaml` holds the setup facts — org, code host, repos
+  (role, stack, visibility, team access, status, an optional prayog pin), stacks (template, constitution, CI
+  checks), the default pin, teams, branches, board. Launchpad reads nothing else. The old layout
+  (`governance-*`, `harness-*`, `programme-*`) is refused with [docs/migration-setup-file.md](docs/migration-setup-file.md);
+  so are delivery keys, an unknown code host, and pins of a `manifest_schema` it does not apply or of mixed ones.
+- **`launchpad apply`** (#196): each managed repo's own pin is fetched (cached by commit) and its renderer run as
+  a separate process; the manifest is applied as given. Content lands through a pull request; labels, event
+  policies, rulesets (bypass and check Apps resolved to GitHub ids) and the board (the union of every pin's
+  declaration) follow. Protection waits until the content is on the default branch. Apply runs only from the
+  meta clone's integration branch.
+- **`add-repo` and `archive-repo`** (#206): a new repo gets its stack's template, then the constitution and
+  prayog as its first commit, its branches, and protection last; an existing one gets its content through a pull
+  request. On Day 1 the meta repo is created from the local clone. `archive-repo` archives a repo the setup file
+  marks archived.
+- **`status`** (#207) is one comparison: each manifest against live — files on the default branch, the pin's
+  commit, forge state — plus a pin behind its channel's newest, mixed prayog versions, and a delivery key one
+  repo's pin does not apply ("raise its pin to apply it"). Exit 1 on drift.
+- **Removed**: the contract interpreter and every renderer of delivery content (`v3/`: policies, rulesets,
+  CODEOWNERS, issue forms, folders, readiness, team checks), the schema of the five YAML files, the onboarding
+  interview, `init-client`, `apply-scaffold`, `apply-harness`, `reset-harness`, `apply-gates`, `apply-rulesets`,
+  `board-bind`, `apply-forge-templates`, `workspace-sync`, the kit templates, and the cookiecutter dependency.
+- Release guards name the `manifest_schema` launchpad applies (`SUPPORTED_MANIFEST_SCHEMAS` in `launchpad/pins.py`).
 
 - **The programme's files live in `<meta>/.prayog/`** (was `config/`), as the
   pinned prayog-skills reads them; `.prayog/` is a guarded path in every repo.

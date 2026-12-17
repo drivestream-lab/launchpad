@@ -1,17 +1,7 @@
-# ~/.config/launchpad/clients.yaml
-# One entry per programme on this machine.
-# Generated automatically by `launchpad onboard interview`.
-# You can also edit manually — the format is:
-#
-#   id:      programme_slug from programme.yaml (must match exactly)
-#   path:    local path to the meta repo (supports ~)
-#   forge:   "github" (only supported provider in v0.5.10)
-
+# ~/.config/launchpad/clients.yaml — one entry per programme on this machine.
+#   id:    your name for the programme (env.d/<id>.env holds its token)
+#   path:  the meta clone; the other repos are cloned beside it
+default: example
 clients:
-  - id: kola
-    path: ~/Workspace/kola/kola-meta
-    forge: github
-
-  # - id: acme
-  #   path: ~/Workspace/acme/acme-meta
-  #   forge: github
+  - id: example
+    path: ~/Workspace/example/example-meta

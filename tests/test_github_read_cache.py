@@ -38,8 +38,3 @@ def test_repeated_reads_hit_github_once_inside_cached_reads(monkeypatch) -> None
     a.rest("GET", "/orgs/acme/teams/ops/members", params={"per_page": 100})
     assert [c[1] for c in calls].count("/orgs/acme/teams/ops/members") == 3  # outside the block: no cache
 
-
-def test_status_runs_inside_cached_reads_and_reads_labels_once() -> None:
-    from pathlib import Path
-    src = (Path(__file__).resolve().parent.parent / "launchpad" / "commands" / "status.py").read_text(encoding="utf-8")
-    assert "cached_reads()" in src and "get_label(" not in src

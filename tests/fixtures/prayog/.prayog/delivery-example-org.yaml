@@ -1,0 +1,31 @@
+# The programme's delivery choices (docs/delivery-file.md). Each fact is
+# written once; a key left out takes the contract's default.
+apiVersion: prayog/v1
+kind: Delivery
+
+# the team of each decider role (people are added to the teams by hand)
+deciders:
+  intent-decider: pm-team
+  design-decider: pe-team
+  release-decider: pe-team
+  housekeeping-decider: pe-team
+
+# programme scope: the contract's governance keys
+programme_code: EX
+verify_independent: true
+agents:
+  - {login: "example-agent[bot]", type: app, model: example-model}
+autonomy:
+  verify: {"*": agent}
+bypass:
+  - {type: org-admin}
+
+# repo scope, per repo (validated by that repo's pin)
+repos:
+  example-meta: {code: META}
+  example-api: {code: API, task_gate: verified, required_checks: {feature: [pytest]}}
+
+# extra skills per stack; prayog's own skills always mount
+stacks:
+  python-backend:
+    skills: [test-driven-development]

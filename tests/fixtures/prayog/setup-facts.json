@@ -1,0 +1,14 @@
+{
+  "org": "example-org",
+  "code_host": "github",
+  "meta_repo": "example-meta",
+  "tracker": {"kind": "github"},
+  "branches": {"integration": "develop", "release": "main"},
+  "board": {"name": "example-org Board"},
+  "teams": ["pm-team", "pe-team", "backend-devs"],
+  "repos": {
+    "example-meta": {"role": "meta", "stack": "meta-pm", "visibility": "public", "status": "live"},
+    "example-api": {"role": "service", "stack": "python-backend", "visibility": "public", "status": "live",
+                    "code_owners_extra": ["/migrations/ @backend-devs"], "ci_checks": {"integration": ["ci"], "feature": ["ci"], "release": ["ci"]}}
+  }
+}

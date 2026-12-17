@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Prove launchpad against the pinned contract. Checks only gain.
+# Prove launchpad: setup facts in, each pin's manifest applied as given. Checks only gain.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -47,22 +47,15 @@ check() {
 # bootstrap
 check "scripts/prove.sh is executable" test -x scripts/prove.sh
 
-# the governed-repo factory: pin, labels, CODEOWNERS, folders, generated policy checks, readiness
-check "scripts/prove_factory.py is executable" test -x scripts/prove_factory.py
-check "v3 factory fixture and ruleset defaults" "$PYTHON" scripts/prove_factory.py
-
-# launchpad reads the delivery model from the pinned contract
-check "code-owner teams are checked against GitHub" "$PYTHON" -m pytest -q tests/test_team_check.py tests/test_contract_lock.py
-check "policy checks, rulesets and event policies come from the contract" "$PYTHON" -m pytest -q tests/test_policies.py
-check "issue forms and board columns come from the contract" "$PYTHON" -m pytest -q tests/test_forms_board.py
-
-# v3human: a recorded programme config; governance read from the contract
-check "scripts/prove_v3human.py is executable" test -x scripts/prove_v3human.py
-check "v3human config" "$PYTHON" scripts/prove_v3human.py
-check "github_ops maps done to closed" grep -q "github_issue_state" launchpad/github_ops.py
-check "docs/bootstrap.md and docs/join.md exist" test -f docs/bootstrap.md -a -f docs/join.md
-check "no v2 migration doc (greenfield v3)" test ! -e docs/v2-to-v3.md
-check "launchpad ships no contract lock and no prayog version" test ! -e launchpad/contract -a ! -e launchpad/decisions
+# setup-only: launchpad applies what each repo's pin declares and decides no rule
+check "the setup file, apply, add-repo, archive-repo, status and the commands" "$PYTHON" -m pytest -q tests
+check "launchpad never imports prayog" bash -c '! grep -rnE "^(from|import) prayog" launchpad'
+check "no contract interpreter: no lock reading, no rendering of a delivery file" \
+  bash -c '! grep -rnE "delivery-contract.yaml|governance-|harness-<org>|LOCK_NAME|SUPPORTED_CONTRACTS" launchpad --include=*.py | grep -v "OLD_LAYOUT\|governance-\*"'
+check "the example setup file loads" "$PYTHON" -c "from pathlib import Path; from launchpad.setup_file import load_setup; load_setup(Path('examples/setup-example-org.yaml'))"
+check "launchpad ships no templates of delivery content" test ! -e launchpad/templates
+check "docs/setup-file.md, docs/migration-setup-file.md, docs/bootstrap.md and docs/join.md exist" \
+  test -f docs/setup-file.md -a -f docs/migration-setup-file.md -a -f docs/bootstrap.md -a -f docs/join.md
 
 printf '\npassed=%s failed=%s\n' "$pass" "$fail"
 if [[ "$fail" -ne 0 ]]; then

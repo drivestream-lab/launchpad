@@ -1,70 +1,54 @@
 # Launchpad
 
-**YAML-driven forge factory for programmes that deliver with prayog-skills.**
+**Sets up a programme that delivers with prayog-skills, and applies what each repo's pinned prayog declares.**
 
-Launchpad stands up a programme on GitHub from five YAML files: teams, repos,
-gitflow, the project board, rulesets and the generated policy checks. It pins
-the prayog-skills delivery contract and skills into every repo, for Cursor and
-Claude Code. The pinned contract owns the delivery rules; launchpad applies
-them and checks that GitHub matches.
+Launchpad creates the repos, teams and board, and mounts prayog-skills into every repo. It never interprets a
+delivery rule: each repo's own prayog pin renders that repo's manifest (`prayog render-setup`, run as a separate
+process), and launchpad applies it as given — the policy files and evaluator, workflows, CODEOWNERS, issue forms,
+labels, protected branches and their required checks, Actions event policies, and the board.
 
-**v3 (this branch):** sets up any prayog-skills release whose contract is
-**`sdd-delivery/v3`**; launchpad carries no prayog version of its own. The
-onboarding interview offers the newest prayog release on the programme's
-channel; an rc pin needs `channel: pre-release` in `harness-<org>.yaml`.
-Launchpad releases on its own line, not paired with prayog-skills releases.
-
----
+Launchpad releases on its own line; it applies any prayog-skills release whose manifest is **`manifest_schema 1`**.
 
 ## Install
 
-Pick a tag from [CHANGELOG.md](CHANGELOG.md) or
-[GitHub Releases](https://github.com/drivestream-lab/launchpad/releases):
-
 ```bash
 pipx install "launchpad @ git+https://github.com/drivestream-lab/launchpad@<tag>"
-launchpad --version   # should match <slug>-meta/.launchpad-version
-launchpad --help      # every command and flag
+launchpad --help
 ```
 
----
+## The commands
 
-## The sequence
-
-Day 0 `launchpad onboard interview`, then `doctor`. Day 1 the meta repo, Day N
-each app repo: the commands and their order are in
-[docs/bootstrap.md](docs/bootstrap.md#3-day-1--the-meta-repo). Every apply
-command is a dry run until you pass `--apply`, takes `--meta` or
-`--repo <name>`, and ends with a NEXT box naming the next command. YAML is the
-single source of truth: no CLI argument overrides it.
-
----
-
-## Five YAML files
-
-| File | Holds |
+| Command | Does |
 |---|---|
-| `.prayog/programme.yaml` | Identity: name, slug, org, meta repo, forge |
-| `.prayog/governance-<org>.yaml` | Teams, repos, stacks, task gates, autonomy, agents, bypass, board |
-| `.prayog/harness-<org>.yaml` | Contract pin, channel, decider teams, skills and constitution per stack |
-| `.prayog/scaffold-<org>.yaml` | Cookiecutter template per repo (optional) |
-| `.prayog/service-catalog-<org>.yaml` | Service map |
+| `launchpad add-repo NAME` | a repo of the setup file: its stack's template, the constitution and prayog as its first commit, branches, protection last (an existing repo: through a pull request) |
+| `launchpad apply [--repo X]` | every managed repo's manifest from its own pin: the content through a pull request, then the forge state |
+| `launchpad status [--repo X]` | the manifests against live: drift, a pin behind its channel, mixed versions, delivery keys a pin does not apply |
+| `launchpad archive-repo NAME` | archives a repo the setup file marks `archived` |
+| `launchpad doctor` | the token, the org and the setup file |
 
-Every key: [docs/SCHEMA.md](docs/SCHEMA.md).
+`apply`, `add-repo` and `archive-repo` print the plan until you pass `--apply`. `apply` runs only from the meta
+clone's integration branch: what is applied is what was merged.
 
----
+## The files
+
+| File | Owner | Holds |
+|---|---|---|
+| `<meta>/.prayog/setup-<org>.yaml` | launchpad | the setup facts: org, repos, stacks, teams, branches, board, prayog pins ([docs/setup-file.md](docs/setup-file.md)) |
+| `<meta>/.prayog/delivery-<org>.yaml` | prayog | the delivery rules |
+| `<meta>/.prayog/service-catalog-<org>.yaml` | prayog | delivery knowledge per repo |
 
 ## Docs
 
 | You | Read |
 |---|---|
-| Stand up a new programme | [docs/bootstrap.md](docs/bootstrap.md) |
-| Join a programme (PM, engineer) | [docs/join.md](docs/join.md) |
-| What a YAML key means | [docs/SCHEMA.md](docs/SCHEMA.md) |
+| Stand up a new programme, add a repo | [docs/bootstrap.md](docs/bootstrap.md) |
+| Run launchpad for a programme on your machine | [docs/join.md](docs/join.md) |
+| What a setup key means | [docs/setup-file.md](docs/setup-file.md) |
+| Moving from the governance and harness files | [docs/migration-setup-file.md](docs/migration-setup-file.md) |
 | Hack on or release launchpad | [docs/contributing.md](docs/contributing.md) |
 | Release notes | [CHANGELOG.md](CHANGELOG.md) |
 
-GitHub is the supported forge; GitLab is refused with a clear error.
+GitHub is the only supported code host and tracker.
 
 ## License
 
