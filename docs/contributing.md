@@ -16,7 +16,8 @@ bin/launchpad --help
 | `launchpad/mount.py` | a manifest's content in a clone: files, folders, the pin as a submodule, skill links |
 | `launchpad/github.py` | the GitHub adapter: one `sync_*` per resource, a plan without `apply` and the change with it |
 | `launchpad/programme.py` | `apply`, `add-repo`, `archive-repo`, `status` |
-| `launchpad/cli.py`, `clients.py`, `github_client.py` | the commands, the client registry, the REST and GraphQL client |
+| `launchpad/kickoff.py` | the kickoff: what the org's token may do, what the setup needs of each repo and team, the Actions policy |
+| `launchpad/cli.py`, `clients.py`, `github_client.py` | the commands; the org tokens and the programme registry; the REST and GraphQL client, its host and the org-policy refusals |
 
 Launchpad never imports prayog and never decides a rule: a change that needs a delivery rule belongs in
 prayog-skills' renderer.
@@ -42,15 +43,15 @@ tie is the manifest: `SUPPORTED_MANIFEST_SCHEMAS` in `launchpad/pins.py`. Releas
 prints each action, `--apply` acts, and each run ends with a NEXT box.
 
 ```bash
-scripts/release.py 0.5.41-rc.1 prepare --apply
-#   release/v0.5.41-rc.1 from contract-v3: pyproject 0.5.41rc1 and __version__
+scripts/release.py 0.5.42-rc.7 prepare --apply
+#   release/v0.5.42-rc.7 from contract-v3: pyproject 0.5.42rc7 and __version__
 #   (kept when already set); lists files still naming the old tag. Edit CHANGELOG, commit.
-scripts/release.py 0.5.41-rc.1 pr --apply        # checks versions, README names the schemas, CHANGELOG; PR to contract-v3
+scripts/release.py 0.5.42-rc.7 pr --apply        # checks versions, README names the schemas, CHANGELOG; PR to contract-v3
 # PR reviewed and merged with a merge commit
-scripts/release.py 0.5.41-rc.1 tag --apply       # tags the verified merge commit
-scripts/release.py 0.5.41-rc.1 notes --notes rn.md --apply   # template; fill it
-scripts/release.py 0.5.41-rc.1 publish --notes rn.md --apply # --prerelease --latest=false
-scripts/release.py 0.5.41-rc.1 verify            # pre-release, Latest and main untouched, clean install
+scripts/release.py 0.5.42-rc.7 tag --apply       # tags the verified merge commit
+scripts/release.py 0.5.42-rc.7 notes --notes rn.md --apply   # template; fill it
+scripts/release.py 0.5.42-rc.7 publish --notes rn.md --apply # --prerelease --latest=false
+scripts/release.py 0.5.42-rc.7 verify            # pre-release, Latest and main untouched, clean install
 ```
 
 Guards: an rc comes only from `contract-v3` and is never Latest; `main` is

@@ -21,6 +21,25 @@ def test_in_step_after_apply(world) -> None:
     assert out["(programme)"] == []
 
 
+def test_status_reads_no_pull_request_or_issue(world) -> None:
+    """Setup only (#202): status compares setup state; what a pull request needs is the policy checks' business."""
+    applied(world)
+    (world.meta.parent / "example-api" / "README.md").write_text("drift\n")  # a repo out of step reads no more
+    world.gh.calls.clear()
+    programme.status(load(world), [])
+    read = [path for _, path in world.gh.calls if "/pulls" in path or "/issues" in path]
+    assert world.gh.calls and read == []
+
+
+def test_setup_never_writes_a_teams_members(world) -> None:
+    """Teams are created, never populated (#203): people are added by hand in GitHub."""
+    world.gh.calls.clear()
+    applied(world)
+    writes = [(m, path) for m, path in world.gh.calls
+              if m != "GET" and "/teams/" in path and ("/members" in path or "/memberships" in path)]
+    assert any(m == "POST" and path.endswith("/teams") for m, path in world.gh.calls) and writes == []
+
+
 def test_drift_in_files_and_forge_is_named(world) -> None:
     applied(world)
     clone = world.meta.parent / "example-api"

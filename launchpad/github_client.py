@@ -212,8 +212,6 @@ class GitHubClient:
         return {}
 
     def graphql(self, query: str, variables: dict | None = None) -> dict:
-        if self.dry_run and self.token == "dry-run":
-            return {}
         if self.dry_run and "mutation" in query.lower():
             print(f"[dry-run] GraphQL mutation")
             return {}
@@ -257,12 +255,3 @@ class GitHubClient:
         if last_error:
             raise last_error
         return {}
-
-    def org_ok(self, org: str) -> bool:
-        if self.dry_run and self.token == "dry-run":
-            return True
-        try:
-            self.rest("GET", f"/orgs/{org}")
-            return True
-        except GitHubError:
-            return False

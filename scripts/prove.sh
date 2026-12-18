@@ -50,8 +50,10 @@ check "scripts/prove.sh is executable" test -x scripts/prove.sh
 # setup-only: launchpad applies what each repo's pin declares and decides no rule
 check "the setup file, apply, add-repo, archive-repo, status and the commands" "$PYTHON" -m pytest -q tests
 check "launchpad never imports prayog" bash -c '! grep -rnE "^(from|import) prayog" launchpad'
-check "no contract interpreter: no lock reading, no rendering of a delivery file" \
-  bash -c '! grep -rnE "delivery-contract.yaml|governance-|harness-<org>|LOCK_NAME|SUPPORTED_CONTRACTS" launchpad --include=*.py | grep -v "OLD_LAYOUT\|governance-\*"'
+check "no contract interpreter: no delivery file read or rendered" \
+  bash -c '! grep -rnE "delivery-contract.yaml|governance-|harness-<org>|SUPPORTED_CONTRACTS" launchpad --include=*.py | grep -v "OLD_LAYOUT\|governance-\*"'
+check "the lock is read for manifest_schema only, in one place" \
+  bash -c 'test "$(grep -rn "LOCK_FILE\|lock.json" launchpad --include=*.py | wc -l)" -eq 2 && grep -q "lock.get(\"manifest_schema\")" launchpad/pins.py && test "$(grep -rn "lock\.get\|lock\[" launchpad --include=*.py | wc -l)" -eq 1'
 check "the example setup file loads" "$PYTHON" -c "from pathlib import Path; from launchpad.setup_file import load_setup; load_setup(Path('examples/setup-example-org.yaml'))"
 check "launchpad ships no templates of delivery content" test ! -e launchpad/templates
 check "docs/setup-file.md, docs/migration-setup-file.md, docs/bootstrap.md and docs/kickoff.md exist" \

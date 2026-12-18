@@ -13,6 +13,20 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Removed
+
+- `GitHubClient.org_ok` (never called) and the `"dry-run"` token case it relied on.
+
+### Fixed
+
+- prove.sh claimed "no lock reading"; launchpad reads the pin's lock for `manifest_schema`, in one place
+  (`pins.Checkout.manifest_schema`). The check now says so and proves it, apart from "no delivery file read or
+  rendered".
+- Negative tests restored: `status` reads no pull request or issue (#202); the setup never writes a team's members
+  (#203).
+- CHANGELOG 0.5.42-rc.1: the bullets left from the uncut 0.5.41-rc.2 (`--config-dir`, `v3/rules.py`, the interview,
+  decider lists, no programme-wide ids) are rewritten to what shipped.
+
 ### Docs
 
 - docs/kickoff.md lists a fine-grained setup token's fields and each repository and organization permission,
@@ -115,41 +129,16 @@ Launchpad is a setup tool and takes no part in delivery.
 - A repo's `role` is the pin's contract's (its renderer checks it); launchpad knows only that one repo is `meta`.
 - Release guards name the `manifest_schema` launchpad applies (`SUPPORTED_MANIFEST_SCHEMAS` in `launchpad/pins.py`).
 
-- **The programme's files live in `<meta>/.prayog/`** (was `config/`), as the
-  pinned prayog-skills reads them; `.prayog/` is a guarded path in every repo.
-  `--config-dir` keeps its name and takes the `.prayog/` directory.
-- **No policy evaluator of its own.** `launchpad/v3/policy_eval.py` is gone. The
-  setup copies the pinned prayog-skills' policy checks (contract
-  `github.evaluator`, text carried by the lock) under `.github/prayog/` and the
-  workflows run `PYTHONPATH=.github/prayog python3 -m prayog.ci.github <mode>`;
-  item-id formats, guarded paths and policy.json's schema come from the same
-  pinned rules (`launchpad/v3/rules.py`).
-- **policy.json schema 2**: it names each decider's team, never its people (the
-  evaluator reads the teams live with the contract's `token_secret`). Gone with
-  it: the committed decider lists and their drift check in `status`, the
-  `owners` list, and governance `decider_source` (refused as an unknown key —
-  the contract names the secret).
-- **The interview asks setup facts only** (#201): programme, org, workspace,
-  channel and prayog pin, a team per decider, visibility, the programme and
-  meta repo codes, and the agents' logins. Every delivery rule keeps the
-  contract's default; the governance-key questions, the generic contract
-  questions (#195) and member lists are gone. Decider teams are read live.
-- **`status` reports setup only** (#202): generated files, rulesets and their
-  configured bypass actors, default branch, Actions event policies, teams. It
-  no longer prints what each pull request needs, policy-audit findings and
-  repair hints, unlisted bots, pushes that bypassed the rulesets, the
-  independence warning or the governance echo; their helpers are removed. A
-  negative test fails if status reads pull requests or issues.
-- **Teams are created, never populated** (#203): `init-client` creates each
-  team and never adds or removes people; add them by hand in GitHub. A
-  `members:` key under `teams:` is refused with that fix. `status` flags an
-  empty decider team and an agent login in a decider team (agents never sign
-  gates). Without a token, `status` compares the committed decider lists as
-  they are and says so.
-- **Launchpad's own changes: a branch and a PR** (#204): the `harness/<id>`
-  branch takes the next free id in that repo. Launchpad no longer counts ids
-  across the programme's repos (sibling clones, GitHub searches, pull request
-  heads) and no longer reserves branches in git config.
+- **The programme's files live in `<meta>/.prayog/`** (was `config/`), as the pinned prayog-skills reads them;
+  `.prayog/` is a guarded path in every repo.
+- **No policy evaluator and no rules of its own**: the policy checks, their workflows, item-id formats and guarded
+  paths are files and forge state in the pin's manifest, applied as given.
+- **No interview** (#201): the setup file is the only input; `init-client` is gone.
+- **Teams are created, never populated** (#203): add people by hand in GitHub; launchpad never writes a team's
+  members.
+- **`status` reports setup only** (#202): it reads no pull request, issue or audit finding.
+- **Launchpad's own changes go through a pull request** (#204), never a direct push to a protected branch, and it
+  reserves nothing in git config. (The branch and its id come from the pin since 0.5.42-rc.3.)
 
 ## [0.5.41-rc.1] — 2026-12-15
 

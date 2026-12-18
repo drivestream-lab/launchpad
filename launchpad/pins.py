@@ -18,6 +18,7 @@ from launchpad.setup_file import Pin, Setup, SetupError
 
 # The manifest_schema versions this launchpad applies: the current one and the one before it.
 SUPPORTED_MANIFEST_SCHEMAS = (1,)
+LOCK_FILE = "delivery-contract.lock.json"
 # The manifest keys launchpad applies; a pin whose manifest lacks one is refused, naming them.
 MANIFEST_KEYS = ("files", "skills", "protected_branches", "default_branch", "labels", "board", "github",
                  "change_request", "manual_steps")
@@ -43,16 +44,14 @@ class Checkout:
     path: Path
 
     @property
-    def lock(self) -> dict[str, Any]:
-        return json.loads((self.path / "delivery-contract.lock.json").read_text(encoding="utf-8"))
-
-    @property
     def version(self) -> str:
         return (self.path / "VERSION").read_text(encoding="utf-8").strip()
 
     @property
     def manifest_schema(self) -> int:
-        return int(self.lock.get("manifest_schema") or 0)
+        """The one key launchpad reads from the pin's lock (prayog docs/setup-interface.md)."""
+        lock = json.loads((self.path / LOCK_FILE).read_text(encoding="utf-8"))
+        return int(lock.get("manifest_schema") or 0)
 
 
 def fetch(pin: Pin, cache: Path = CACHE) -> Checkout:
