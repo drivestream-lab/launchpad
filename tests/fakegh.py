@@ -153,9 +153,22 @@ class FakeGitHub:
             (r"/repos/{o}/([^/]+)/pulls", ("GET", self._list_pulls)),
             (r"/repos/{o}/([^/]+)/branches", ("GET", lambda b, p, r: self._page(
                 [{"name": n} for n in sorted(self.branches(r))] if r in self.repos else [], p))),
+            (r"/repos/{o}/([^/]+)/commits", ("GET", self._commits)),
             (r"/repos/{o}/([^/]+)/issues", ("GET", lambda b, p, r: self._page(self.issues.get(r, []), p))),
             (r"/repos/{o}/([^/]+)/pulls", ("POST", self._post_pull)),
         ]
+
+    def _commits(self, b, p, r):
+        """A branch's commits, newest first (none for a repo or branch not there)."""
+        if r not in self.repos or p.get("sha") not in self.branches(r):
+            raise GitHubError("not found", 404, "")
+        log = _git(self.bare(r), "log", p["sha"], "--format=%H %P%x1f%s%x1e")
+        out = []
+        for rec in filter(None, (x.strip() for x in log.split("\x1e"))):
+            shas, subject = rec.split("\x1f", 1)
+            sha, *parents = shas.split()
+            out.append({"sha": sha, "parents": [{"sha": x} for x in parents], "commit": {"message": subject}})
+        return self._page(out, p)
 
     @staticmethod
     def _have(ok: bool, value: Any) -> Any:

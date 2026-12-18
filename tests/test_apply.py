@@ -344,6 +344,41 @@ def test_each_repos_change_request_takes_its_own_id_counted_programme_wide(world
     assert heads == ["harness/HARNESS-EX-004", "harness/HARNESS-EX-005"]
 
 
+def test_a_stacks_constitution_is_mounted_at_its_ref(world) -> None:
+    """A stack's constitution (#206) is a submodule of each new repo of the stack, at its path and ref, in the
+    repo's first commit beside the pin."""
+    world.gh.add_repo("rules", branch="main")
+    git(world.gh.bare("rules"), "tag", "v1", "main")
+    want = git(world.gh.bare("rules"), "rev-parse", "v1^{commit}")
+    world.write_setup(world.setup_text().replace(
+        "  python-backend:\n", "  python-backend:\n    constitution: {repo: example-org/rules, ref: v1, path: rules}\n"))
+    programme.add_repo(load(world), "example-api", apply=True)
+    bare = world.gh.bare("example-api")
+    branch = world.gh.default_branch("example-api")
+    entry = git(bare, "ls-tree", branch, "rules").split()
+    assert entry[:2] == ["160000", "commit"] and entry[2] == want
+    modules = git(bare, "show", f"{branch}:.gitmodules")
+    assert 'path = rules' in modules and "example-org/rules.git" in modules and "path = prayog-skills" in modules
+
+
+def test_an_id_left_only_in_a_merge_subject_is_counted(world) -> None:
+    """A merged branch that was deleted, merged without a pull request, keeps its id only in the integration branch's
+    merge subject: the count reads it, so the id is never given again."""
+    bare, work = world.gh.bare("example-meta"), world.root / "merge-work"
+    git(world.root, "clone", "-q", "-b", "develop", str(bare), str(work))
+    git(work, "checkout", "-q", "-b", "harness/HARNESS-EX-006")
+    (work / "note.md").write_text("x\n")
+    git(work, "add", "note.md")
+    git(work, "commit", "-qm", "note")
+    git(work, "checkout", "-q", "develop")
+    git(work, "merge", "-q", "--no-ff", "-m", "Merge branch 'harness/HARNESS-EX-006' into develop", "harness/HARNESS-EX-006")
+    git(work, "push", "-q", "origin", "develop")
+    git(world.meta, "pull", "-q")
+    world.gh.add_repo("example-api", branch="develop")
+    programme.apply_programme(load(world), ["example-api"], apply=True)
+    assert [p["head"] for p in world.gh.pulls if p["repo"] == "example-api"][-1] == "harness/HARNESS-EX-007"
+
+
 def test_an_open_pull_request_of_another_shape_is_not_reused(world) -> None:
     """Only an open pull request on the change request's branch shape is the setup's: a same-titled one from any
     other branch (a branch the contract refuses) gets a new harness branch beside it."""

@@ -32,7 +32,7 @@ Repository permissions:
 | Permission | Access | What launchpad does with it |
 |---|---|---|
 | Administration | Read and write | creates repos (from a stack's template too), sets visibility and the default branch, rulesets, the repo's Actions event policies, gives teams access; reads the Actions policy (`doctor`) |
-| Contents | Read and write | reads branches, creates the change-request branch |
+| Contents | Read and write | reads branches and the integration branch's merges (ids in use), creates the change-request branch |
 | Workflows | Read and write | that branch carries the policy workflows: GitHub refuses a ref with workflow files without it |
 | Pull requests | Read and write | opens the change request, finds an open one to reuse |
 | Issues | Read and write | creates and updates labels, reads issues (the ids in use) |

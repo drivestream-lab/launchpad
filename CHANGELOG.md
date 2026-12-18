@@ -22,6 +22,9 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 - prove.sh claimed "no lock reading"; launchpad reads the pin's lock for `manifest_schema`, in one place
   (`pins.Checkout.manifest_schema`). The check now says so and proves it, apart from "no delivery file read or
   rendered".
+- The change request's id is counted from the integration branch's merge subjects too, as the contract's id
+  sources list (a deleted branch merged without a pull request kept its id only there).
+- A test for a stack's constitution: mounted as a submodule at its path and ref in the new repo's first commit.
 - Negative tests restored: `status` reads no pull request or issue (#202); the setup never writes a team's members
   (#203).
 - CHANGELOG 0.5.42-rc.1: the bullets left from the uncut 0.5.41-rc.2 (`--config-dir`, `v3/rules.py`, the interview,

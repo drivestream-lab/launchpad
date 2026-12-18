@@ -127,7 +127,7 @@ def _change_branch(p: Programme, name: str, base: str, title: str) -> str:
     if head:
         return head
     if p._ids_in_use is None:
-        p._ids_in_use = github.ids_in_use(p.gh, p.setup.org, list(p.setup.repos))
+        p._ids_in_use = github.ids_in_use(p.gh, p.setup.org, list(p.setup.repos), p.setup.branches["integration"])
     item = pins.propose_id(p.checkouts[name], p.setup, cr["kind"], p._ids_in_use, p.ids_taken)
     p.ids_taken.append(item)
     return cr["branch"].replace("{id}", item)

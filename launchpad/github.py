@@ -335,14 +335,17 @@ def sync_board(gh: Any, org: str, number: int | None, board: dict[str, Any], rep
     return out
 
 
-def ids_in_use(gh: Any, org: str, repos: list[str]) -> str:
-    """The programme's text that holds item ids, for the pin's id count: every repo's branches, the head of every
-    pull request in any state, and the issues' bodies (their board markers)."""
+def ids_in_use(gh: Any, org: str, repos: list[str], integration: str) -> str:
+    """The programme's text that holds item ids, for the pin's id count (the contract's nnn sources): every repo's
+    branches, the head of every pull request in any state, the issues' bodies (their board markers) and the subjects
+    of the merges on its integration branch."""
     lines: list[str] = []
     for repo in repos:
         lines += [b["name"] for b in pages(gh, f"/repos/{org}/{repo}/branches")]
         lines += [p["head"]["ref"] for p in pages(gh, f"/repos/{org}/{repo}/pulls", state="all")]
         lines += [i.get("body") or "" for i in pages(gh, f"/repos/{org}/{repo}/issues", state="all")]
+        lines += [c["commit"]["message"].split("\n", 1)[0] for c in pages(gh, f"/repos/{org}/{repo}/commits", sha=integration)
+                  if len(c.get("parents") or []) > 1]
     return "\n".join(lines)
 
 
