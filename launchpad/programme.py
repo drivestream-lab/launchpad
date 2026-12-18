@@ -12,8 +12,9 @@ from typing import Any
 from launchpad import github, mount, pins
 from launchpad.setup_file import Repo, Setup, SetupError, find_setup_file, load_setup
 
-def remote_url(org: str, repo: str) -> str:
-    return f"{os.environ.get('LAUNCHPAD_GIT_BASE', 'https://github.com').rstrip('/')}/{org}/{repo}.git"
+def remote_url(host: str, org: str, repo: str) -> str:
+    """A repo's git URL on the org's GitHub host (LAUNCHPAD_GIT_BASE replaces `https://<host>`, for tests)."""
+    return f"{os.environ.get('LAUNCHPAD_GIT_BASE', f'https://{host}').rstrip('/')}/{org}/{repo}.git"
 
 
 @dataclass
@@ -55,7 +56,7 @@ def _ensure_clone(p: Programme, name: str, writes: bool) -> Path:
     """The repo's clone beside the meta clone (cloned if missing), its prayog-skills at the branch's commit (launchpad
     owns that folder: a pull that moved the pin leaves it behind), fetched; one that is written must be clean."""
     d = p.clone(name)
-    url = remote_url(p.setup.org, name)
+    url = remote_url(p.gh.host, p.setup.org, name)
     if not (d / ".git").exists():
         mount.git(p.workspace, "clone", "-q", url, str(d))
     elif not mount.git(d, "remote", check=False):
@@ -139,7 +140,7 @@ def _write(p: Programme, name: str, d: Path) -> None:
     mount.pin_submodule(d, co.pin, co.sha)
     cons = p.setup.stacks[r.stack].constitution if r.stack in p.setup.stacks else {}
     if cons:
-        mount.pin_submodule(d, pins.Pin(remote_url(*cons["repo"].split("/", 1)), cons["ref"]), cons["ref"],
+        mount.pin_submodule(d, pins.Pin(remote_url(p.gh.host, *cons["repo"].split("/", 1)), cons["ref"]), cons["ref"],
                             cons.get("path") or "constitution")
     mount.link_skills(d, mount.skill_links(m, co.path))
     paths = [*m["files"], *(m.get("folders") or []), *(m.get("empty_files") or []), *mount.LINK_ROOTS, ".gitignore"]

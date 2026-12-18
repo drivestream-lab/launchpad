@@ -22,8 +22,9 @@ def config(tmp_path, monkeypatch):
 def run(world, config, monkeypatch, capsys):
     tokens: list[str] = []
 
-    def client(token, dry_run=True):
+    def client(token, host="github.com", dry_run=True):
         tokens.append(token)
+        world.gh.host = host
         return world.gh
     monkeypatch.setattr(cli, "GitHubClient", client)
     monkeypatch.setenv("GITHUB_TOKEN", "github_pat_EXPORTED")
@@ -92,7 +93,7 @@ def test_org_add_stores_nothing_for_a_token_that_cannot_set_the_org_up(run, worl
 
 def test_a_fine_grained_token_is_checked_by_what_it_may_read(run, world, monkeypatch) -> None:
     world.gh.scopes = None
-    world.gh.forbidden = {f"/orgs/{ORG}/actions/secrets"}
+    world.gh.forbidden = {f"/orgs/{ORG}/actions/secrets": ""}
     rc, out, _ = run("doctor")
     assert rc == 1 and "a fine-grained token" in out and f"FAIL  the token cannot read Secrets (the policy token) in {ORG}" in out
 
@@ -107,6 +108,101 @@ def test_doctor_names_the_plan_ownership_and_the_orgs_other_programmes(run, worl
     assert rc == 0 and "on GitHub Free: rulesets need public repos" in out
     assert "operator is not an owner of" in out
     assert "programme other is in example-org too: shares the teams backend-devs, pe-team, pm-team" in out
+
+
+def test_org_add_keeps_the_orgs_host(run, world, config, monkeypatch) -> None:
+    import io
+    monkeypatch.setattr("sys.stdin", io.StringIO("github_pat_GHES\n"))
+    rc, out, _ = run("org", "add", ORG, "--host", "git.acme.test", meta=False)
+    assert rc == 0 and world.gh.host == "git.acme.test" and config.org_host(ORG) == "git.acme.test"
+    rc, out, _ = run("doctor")
+    assert world.gh.host == "git.acme.test" and f"org {ORG} on git.acme.test" in out
+
+
+def test_an_org_on_github_com_names_no_host(config) -> None:
+    assert config.org_host(ORG) == "github.com" and "GITHUB_HOST" not in config.token_file(ORG).read_text()
+
+
+def test_org_add_names_the_org_policy_that_refuses_the_token(run, world, config, monkeypatch) -> None:
+    import io
+    config.token_file(ORG).unlink()
+    world.gh.forbidden = {f"/orgs/{ORG}": "the org enforces SAML single sign-on — authorise the token for it"}
+    monkeypatch.setattr("sys.stdin", io.StringIO("github_pat_SSO\n"))
+    rc, _, err = run("org", "add", ORG, meta=False)
+    assert rc == 1 and "FAIL  the org enforces SAML single sign-on" in err and not config.token_file(ORG).exists()
+
+
+def test_a_classic_token_missing_one_scope_is_told_to_add_it(run, world) -> None:
+    world.gh.scopes = {"repo", "workflow", "project"}
+    rc, out, _ = run("doctor")
+    assert rc == 1 and "the classic token lacks admin:org — add it, or use a fine-grained token" in out
+
+
+def _with_api(run, world) -> None:
+    run("add-repo", "example-api", "--apply")
+
+
+def test_doctor_needs_admin_of_each_existing_repo(run, world) -> None:
+    _with_api(run, world)
+    world.gh.not_admin = {"example-api"}
+    rc, out, _ = run("doctor")
+    assert rc == 1 and "FAIL  operator is not an admin of example-api" in out
+
+
+def test_doctor_names_what_a_non_owner_needs_delegated(run, world) -> None:
+    world.gh.role = "member"
+    world.gh.maintainers = {"pm-team": ["operator"]}
+    world.gh.teams.update({"pm-team": 1, "pe-team": 2})
+    rc, out, _ = run("doctor")
+    assert rc == 0 and "example-api is not created yet: creating it needs the right to create repos" in out
+    assert "operator is not a maintainer of team pe-team" in out and "maintainer of team pm-team" not in out
+    assert "team backend-devs is not created yet" in out
+
+
+def test_an_owner_is_told_nothing_to_delegate(run, world) -> None:
+    rc, out, _ = run("doctor")
+    assert rc == 0 and "not created yet" not in out and "maintainer" not in out
+
+
+def test_doctor_fails_when_the_actions_policy_blocks_a_used_action(run, world) -> None:
+    _with_api(run, world)
+    world.gh.actions["example-api"] = {"enabled": True, "allowed_actions": "local_only"}
+    rc, out, _ = run("doctor")
+    assert rc == 1 and "FAIL  the Actions policy of example-api blocks actions/checkout@v4" in out
+
+
+def test_selected_actions_pass_by_github_owned_or_pattern_and_fail_otherwise(run, world) -> None:
+    _with_api(run, world)
+    world.gh.actions["example-api"] = {"enabled": True, "allowed_actions": "selected"}
+    world.gh.selected["example-api"] = {"github_owned_allowed": True, "patterns_allowed": []}
+    assert run("doctor")[0] == 0
+    world.gh.selected["example-api"] = {"github_owned_allowed": False, "patterns_allowed": ["actions/*"]}
+    assert run("doctor")[0] == 0
+    world.gh.selected["example-api"] = {"github_owned_allowed": False, "patterns_allowed": ["acme/*"]}
+    rc, out, _ = run("doctor")
+    assert rc == 1 and "blocks actions/checkout@v4" in out
+    world.gh.selected["example-api"] = {"github_owned_allowed": False, "verified_allowed": True, "patterns_allowed": []}
+    rc, out, _ = run("doctor")
+    assert rc == 0 and "example-api: it allows verified creators' actions: check that actions/checkout@v4 are" in out
+
+
+def test_actions_turned_off_fail(run, world) -> None:
+    _with_api(run, world)
+    world.gh.actions["example-api"] = {"enabled": False}
+    rc, out, _ = run("doctor")
+    assert rc == 1 and "FAIL  Actions are off in example-api" in out
+
+
+def test_a_repo_not_created_yet_is_checked_against_the_orgs_actions_policy(run, world) -> None:
+    world.gh.org_actions = {"enabled_repositories": "none"}
+    rc, out, _ = run("doctor")
+    assert rc == 1 and f"FAIL  {ORG} has Actions turned off — the policy checks of example-api cannot run" in out
+    world.gh.org_actions = {"enabled_repositories": "selected", "allowed_actions": "all"}
+    rc, out, _ = run("doctor")
+    assert rc == 0 and f"{ORG} runs Actions in selected repos only — the owner adds example-api once created" in out
+    world.gh.forbidden = {f"/orgs/{ORG}/actions/permissions": ""}
+    rc, out, _ = run("doctor")
+    assert rc == 0 and f"example-api: cannot read {ORG}'s Actions policy — the owner allows actions/checkout@v4" in out
 
 
 def test_register_names_the_programme_once(run, world, config) -> None:

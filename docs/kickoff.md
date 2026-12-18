@@ -23,11 +23,13 @@ Create a PAT as the person who sets the org's programmes up (an owner, or whom t
 
 ```bash
 launchpad org add example-org        # paste the PAT at the prompt (or pipe it in)
+launchpad org add example-org --host git.example.com   # an org on a GitHub Enterprise Server or <name>.ghe.com
 ```
 
-It is checked before it is stored in `~/.config/launchpad/env.d/example-org.env` (mode 600): the token is valid,
-its login is a member of the org (an owner, or noted), the org's plan (GitHub Free: rulesets need public repos), a
-classic token's scopes, a fine-grained token's reads. Launchpad reads no other token — not `gh`, not an exported
+It is checked before it is stored in `~/.config/launchpad/env.d/example-org.env` (mode 600), with the org's host
+when it is not github.com: the token is valid, the org's policies admit it, its login is a member of the org (an
+owner, or noted), the org's plan (GitHub Free: rulesets need public repos), a classic token's scopes, a
+fine-grained token's reads. Launchpad reads no other token — not `gh`, not an exported
 `GITHUB_TOKEN`. Example file: [../examples/env.d/org.env.example](../examples/env.d/org.env.example).
 
 ## 3. Register the programme — once per programme
@@ -41,8 +43,9 @@ launchpad --client example doctor
 
 `clients.yaml` keeps the name and the meta clone ([../examples/clients.yaml.example](../examples/clients.yaml.example));
 the org is the setup file's. `--client example` and `--meta <clone>` then use the same org token. `doctor` checks
-the token again and names the org's other registered programmes and the teams they share: a shared team's people
-decide for every programme that names it.
+the token again, then what the setup needs of each repo and team (below) and the Actions policy against the
+actions the repos' workflows use, and names the org's other registered programmes and the teams they share: a
+shared team's people decide for every programme that names it.
 
 ## 4. What the org shares, and stays a person's
 
@@ -53,6 +56,21 @@ decide for every programme that names it.
 | Team names | the setup files | the org's teams are shared by its programmes: prefix them with the programme unless they are meant to be shared |
 
 Then stand the programme up: [bootstrap.md](bootstrap.md).
+
+## Under an enterprise
+
+When the org belongs to a GitHub enterprise, its admins set policies the setup must fit. Agree these with the
+enterprise or org admin before the kickoff; launchpad names each one it meets.
+
+| Policy | What to arrange | Where launchpad says so |
+|---|---|---|
+| SAML single sign-on | authorise the PAT for the org (the token's *Configure SSO*) | `org add`, `doctor`, any call: the authorise link |
+| Classic tokens forbidden, a lifetime cap, approval of fine-grained tokens | a fine-grained PAT within the cap, approved by the org owner (*Pending requests*) | `org add`, `doctor` |
+| An IP allow list | run launchpad from an allowed network, and allow the runners | `org add`, `doctor` |
+| The PM is not an owner | a role (custom, or a team) that is admin of the repos and maintains the teams; the right to create repos and teams, or the owner creates them | `doctor`: each repo it is not admin of fails; repos and teams it cannot create are noted |
+| The Actions policy | Actions on for the programme's repos; the actions its workflows use allowed | `doctor`: a blocked action fails, naming it |
+| Enterprise-managed users | every decider is a managed user | not checked: the setup file names teams, not people |
+| A host other than github.com | `org add --host` | `doctor` prints the host |
 
 ## On Windows
 

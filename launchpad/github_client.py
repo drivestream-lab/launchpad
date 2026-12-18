@@ -22,11 +22,50 @@ _TRANSIENT_EXC = (
 )
 
 
+GITHUB_COM = "github.com"
+
+
+def api_urls(host: str) -> tuple[str, str]:
+    """(REST base, GraphQL endpoint) of a GitHub host: github.com, a data-residency `<name>.ghe.com`, or a GitHub
+    Enterprise Server."""
+    if host == GITHUB_COM:
+        return "https://api.github.com", "https://api.github.com/graphql"
+    if host.endswith(".ghe.com"):
+        return f"https://api.{host}", f"https://api.{host}/graphql"
+    return f"https://{host}/api/v3", f"https://{host}/api/graphql"
+
+
+# An org's policy refuses a token with a 403 whose message says which policy; each is named with its fix.
+_REFUSALS = (
+    ("ip allow list", "the org's IP allow list does not admit this machine's address — its owner adds the address, "
+                      "or run from an allowed network"),
+    ("personal access token (classic)", "the org forbids classic tokens — use a fine-grained token"),
+    ("lifetime", "the org caps the lifetime of fine-grained tokens — create one that expires sooner"),
+    ("resource not accessible by personal access token",
+     "the token lacks this permission, or the org has not approved it yet — grant it on the token, or the org "
+     "owner approves it (Settings → Personal access tokens → Pending requests)"),
+)
+
+
+def refusal(status: int, headers: Any, text: str) -> str:
+    """Which org policy refused the call, with its fix; "" when no policy is named."""
+    if status != 403:
+        return ""
+    sso = headers.get("X-GitHub-SSO", "")
+    if sso:
+        url = sso.partition("url=")[2].strip()
+        return f"the org enforces SAML single sign-on — authorise the token for it{f' ({url})' if url else ''}"
+    low = text.lower()
+    return next((fix for needle, fix in _REFUSALS if needle in low), "")
+
+
 class GitHubError(RuntimeError):
-    def __init__(self, message: str, status: int | None = None, body: str = "") -> None:
-        super().__init__(message)
+    def __init__(self, message: str, status: int | None = None, body: str = "", reason: str = "") -> None:
+        """`reason`: the org policy that refused the call, with its fix (see refusal)."""
+        super().__init__(f"{message}: {reason}" if reason else message)
         self.status = status
         self.body = body
+        self.reason = reason
 
 
 def _api_retries() -> int:
@@ -76,12 +115,15 @@ def _cached(key: tuple[str, ...], read: Any) -> Any:
 
 
 class GitHubClient:
-    def __init__(self, token: str, *, dry_run: bool = True) -> None:
-        """`token`: the org's setup token (launchpad org add); launchpad reads no token from the environment."""
+    def __init__(self, token: str, *, host: str = GITHUB_COM, dry_run: bool = True) -> None:
+        """`token`: the org's setup token and `host` its GitHub (launchpad org add); launchpad reads no token from
+        the environment."""
         self.token = token
+        self.host = host
         self.dry_run = dry_run
+        rest_url, self._graphql_url = api_urls(host)
         self._rest = httpx.Client(
-            base_url="https://api.github.com",
+            base_url=rest_url,
             headers={
                 "Authorization": f"Bearer {self.token}",
                 "Accept": "application/vnd.github+json",
@@ -156,7 +198,8 @@ class GitHubClient:
                 time.sleep(delay)
                 continue
             if r.status_code >= 400:
-                last_error = GitHubError(f"{method} {path} failed", r.status_code, r.text)
+                last_error = GitHubError(f"{method} {path} failed", r.status_code, r.text,
+                                         refusal(r.status_code, r.headers, r.text))
                 if attempt + 1 < _api_retries() and r.status_code in _TRANSIENT_HTTP:
                     time.sleep(_retry_delay_seconds(attempt))
                     continue
@@ -185,7 +228,7 @@ class GitHubClient:
             try:
                 r = self._request(
                     "POST",
-                    "/graphql",
+                    self._graphql_url,
                     json_body={"query": query, "variables": variables or {}},
                 )
             except GitHubError:
@@ -204,6 +247,7 @@ class GitHubClient:
                     "GraphQL error",
                     r.status_code,
                     json.dumps(data.get("errors", data), indent=2),
+                    refusal(r.status_code, r.headers, r.text),
                 )
                 if attempt + 1 < _api_retries():
                     time.sleep(_retry_delay_seconds(attempt))

@@ -24,9 +24,9 @@ launchpad --help
 | `launchpad apply [--repo X]` | every managed repo's manifest from its own pin: the content through a pull request, then the forge state |
 | `launchpad status [--repo X]` | the manifests against live: drift, a manual step not done, a pin whose version is behind its channel, mixed versions, delivery keys a pin does not apply |
 | `launchpad archive-repo NAME` | archives a repo the setup file marks `archived` |
-| `launchpad org add ORG` | the kickoff: stores the org's setup token (a PAT) once it is checked |
+| `launchpad org add ORG [--host H]` | the kickoff: stores the org's setup token (a PAT), and its GitHub host if not github.com, once it is checked |
 | `launchpad register NAME --meta M` | the kickoff: names the programme whose meta clone is `M` |
-| `launchpad doctor` | the org's token, the org, the setup file, the org's other programmes |
+| `launchpad doctor` | the org's token, what the setup needs of each repo and team, the Actions policy, the org's other programmes |
 | `launchpad clients` | the programmes on this machine, each with its org |
 
 Only whoever sets programmes up runs launchpad, with the org's token (`~/.config/launchpad/env.d/<org>.env`).

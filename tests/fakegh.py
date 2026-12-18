@@ -19,7 +19,7 @@ def _git(cwd: Path, *args: str) -> str:
 
 class FakeGitHub:
     def __init__(self, remotes: Path, org: str) -> None:
-        self.remotes, self.org = remotes, org
+        self.remotes, self.org, self.host = remotes, org, "github.com"
         self.repos: dict[str, dict[str, Any]] = {}
         self.teams: dict[str, int] = {}
         self.access: dict[tuple[str, str], str] = {}
@@ -38,7 +38,13 @@ class FakeGitHub:
         # the token: its login, its org membership, the org's plan, a classic token's scopes (None: fine-grained)
         self.login, self.role, self.plan = "operator", "admin", "team"
         self.scopes: set[str] | None = {"repo", "admin:org", "workflow", "project"}
-        self.forbidden: set[str] = set()  # paths this token may not read
+        self.forbidden: dict[str, str] = {}  # paths this token may not read → the org policy that refuses it
+        # each repo's answers for the token's user: admin (else not), its Actions policy and allowed actions
+        self.not_admin: set[str] = set()
+        self.actions: dict[str, dict] = {}
+        self.selected: dict[str, dict] = {}
+        self.org_actions: dict = {"enabled_repositories": "all", "allowed_actions": "all"}
+        self.maintainers: dict[str, list[str]] = {}
 
     # ── git-backed repos ──
     def bare(self, repo: str) -> Path:
@@ -73,7 +79,7 @@ class FakeGitHub:
              headers: dict | None = None) -> Any:
         self.calls.append((method, path))
         if path in self.forbidden:
-            raise GitHubError(f"{method} {path} failed", 403, "forbidden")
+            raise GitHubError(f"{method} {path} failed", 403, "forbidden", self.forbidden[path])
         body = json_body or {}
         o = re.escape(self.org)
         for pattern, handler in self._routes():
@@ -107,6 +113,13 @@ class FakeGitHub:
             (r"/orgs/{o}/teams", ("GET", lambda b, p: [{"slug": t} for t in self.teams])),
             (r"/orgs/{o}/actions/secrets", ("GET", lambda b, p: {"secrets": [{"name": n} for n in self.org_secrets]})),
             (r"/repos/{o}/([^/]+)", ("GET", self._get_repo)),
+            (r"/repos/{o}/([^/]+)/actions/permissions", ("GET", lambda b, p, r: self.actions.get(
+                r, {"enabled": True, "allowed_actions": "all"}))),
+            (r"/repos/{o}/([^/]+)/actions/permissions/selected-actions", ("GET", lambda b, p, r: self.selected[r])),
+            (r"/orgs/{o}/actions/permissions", ("GET", lambda b, p: self.org_actions)),
+            (r"/orgs/{o}/actions/permissions/selected-actions", ("GET", lambda b, p: self.selected[""])),
+            (r"/orgs/{o}/teams/([^/]+)/memberships/([^/]+)", ("GET", lambda b, p, t, u: self._have(
+                u in self.maintainers.get(t, []), {"role": "maintainer", "state": "active"}))),
             (r"/repos/{o}/([^/]+)", ("PATCH", self._patch_repo)),
             (r"/orgs/{o}/repos", ("POST", lambda b, p: self._create(b["name"], b["visibility"], b["auto_init"]))),
             (r"/repos/([^/]+)/([^/]+)/generate", ("POST", self._generate)),
@@ -153,7 +166,8 @@ class FakeGitHub:
     def _get_repo(self, b, p, r):
         if r not in self.repos:
             raise GitHubError("not found", 404, "")
-        return {**self.repos[r], "default_branch": self.default_branch(r), "node_id": f"R_{r}"}
+        return {**self.repos[r], "default_branch": self.default_branch(r), "node_id": f"R_{r}",
+                "permissions": {"admin": r not in self.not_admin}}
 
     def _patch_repo(self, b, p, r):
         if "default_branch" in b:

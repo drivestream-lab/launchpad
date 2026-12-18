@@ -4,8 +4,8 @@
   add-repo NAME          create a repo of the setup file: foundation, constitution, harness, protection last
   archive-repo NAME      stop managing a repo the setup file marks archived
   status [--repo X]      desired (the manifests) against live
-  doctor                 the org's token, the org, the setup file, the org's other programmes
-  org add ORG            the kickoff: store the org's setup token (a PAT) and check what it may do
+  doctor                 the org's token, what the setup needs of each repo and team, the Actions policy
+  org add ORG [--host H] the kickoff: store the org's setup token (a PAT) and check what it may do
   register NAME --meta M the kickoff: name the programme whose meta clone is M
   clients                the programmes on this machine
 
@@ -20,7 +20,7 @@ from pathlib import Path
 
 from launchpad import __version__, clients
 from launchpad.clients import ClientRegistryError
-from launchpad.github_client import GitHubClient, GitHubError
+from launchpad.github_client import GITHUB_COM, GitHubClient, GitHubError
 
 
 def _meta(args: argparse.Namespace) -> Path:
@@ -34,7 +34,7 @@ def _meta(args: argparse.Namespace) -> Path:
 
 def _gh(org: str, writes: bool) -> GitHubClient:
     """The org's setup token — the same for --meta and --client."""
-    return GitHubClient(clients.org_token(org), dry_run=not writes)
+    return GitHubClient(clients.org_token(org), host=clients.org_host(org), dry_run=not writes)
 
 
 def _print(report: dict[str, list[str]] | list[str], verb: str) -> int:
@@ -85,14 +85,19 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
-    from launchpad import kickoff
+    from launchpad import kickoff, programme
     from launchpad.setup_file import find_setup_file, load_setup
     setup = load_setup(find_setup_file(_meta(args)))
     print(f"setup file: {setup.path} ({len(setup.repos)} repos)")
     print(f"token: {clients.token_file(setup.org)}")
     with _gh(setup.org, False) as gh:
         login, notes, problems = kickoff.check_token(gh, setup.org)
-    print(f"org {setup.org}: as {login or '(no login)'}")
+        print(f"org {setup.org} on {gh.host}: as {login or '(no login)'}")
+        if not problems:  # what the setup needs of each repo: its pins render the workflows (the actions used)
+            rendered = programme.load(setup.meta_dir, gh).rendered
+            more, problems = kickoff.check_repos(gh, setup.org, login, {n: r.manifest for n, r in rendered.items()},
+                                                 setup.teams)
+            notes += more
     for line in [*notes, *kickoff.shared_with(setup, clients.programmes()), kickoff.windows_note()]:
         if line:
             print(f"  note: {line}")
@@ -110,7 +115,7 @@ def cmd_org_add(args: argparse.Namespace) -> int:
              else sys.stdin.readline()).strip()
     if not token:
         raise ClientRegistryError(f"no token given — paste the PAT for {args.org}")
-    with GitHubClient(token, dry_run=False) as gh:
+    with GitHubClient(token, host=args.host, dry_run=False) as gh:
         login, notes, problems = kickoff.check_token(gh, args.org)
     for line in notes:
         print(f"  note: {line}")
@@ -118,7 +123,7 @@ def cmd_org_add(args: argparse.Namespace) -> int:
         for line in problems:
             print(f"  FAIL  {line}", file=sys.stderr)
         return 1
-    print(f"org {args.org}: token of {login} stored in {clients.write_org_token(args.org, token)}")
+    print(f"org {args.org}: token of {login} stored in {clients.write_org_token(args.org, token, args.host)}")
     return 0
 
 
@@ -158,11 +163,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("status", help="desired against live")
     p.add_argument("--repo", action="append", default=[])
     p.set_defaults(func=cmd_status)
-    sub.add_parser("doctor", help="the org's token, the org, the setup file, the org's other programmes"
+    sub.add_parser("doctor", help="the org's token, what the setup needs of each repo and team, the Actions policy"
                    ).set_defaults(func=cmd_doctor)
     org = sub.add_parser("org", help="the org's setup token").add_subparsers(dest="org_command", required=True)
     p = org.add_parser("add", help="store and check the org's setup token (read from the prompt or stdin)")
     p.add_argument("org")
+    p.add_argument("--host", default=GITHUB_COM, help="the org's GitHub: an Enterprise Server's host, or "
+                                                       "<name>.ghe.com (default: github.com)")
     p.set_defaults(func=cmd_org_add)
     p = sub.add_parser("register", help="name a programme by its meta clone")
     p.add_argument("name")

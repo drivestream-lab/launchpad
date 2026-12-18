@@ -13,6 +13,20 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Added — orgs under an enterprise
+
+- An org on a GitHub Enterprise Server or `<name>.ghe.com`: `launchpad org add <org> --host HOST` keeps the host
+  beside the token; the API, GraphQL and git remotes follow it.
+- A refusal by an org policy is named with its fix, wherever a call meets it: SAML single sign-on (with the
+  authorise link), an IP allow list, classic tokens forbidden, a token lifetime cap, a fine-grained token not
+  approved or not granted.
+- `doctor` checks what the setup needs of the token's user, by each repo's own answer (a custom role or a team
+  counts, not only ownership): admin of each existing repo (else it fails); for a non-owner, the repos and teams it
+  would create and the teams it does not maintain are noted. It also checks the Actions policy (the repo's, or the
+  org's for a repo not created yet) against the actions the rendered workflows use: Actions off or a blocked action
+  fails; a policy it cannot read, or one that allows verified creators, is noted.
+- The classic-scope refusal says "add it" for one missing scope.
+
 ## [0.5.42-rc.5] — 2026-12-18
 
 ### Changed — the kickoff, the org's token, committed skill links

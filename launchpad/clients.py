@@ -1,7 +1,8 @@
 """This machine's launchpad config, under `~/.config/launchpad/`:
 
-- `env.d/<org>.env` — the setup token (a PAT) of one GitHub org, shared by every programme in it. Launchpad reads
-  no other token: not `gh`, not an exported GITHUB_TOKEN. `launchpad org add <org>` writes it.
+- `env.d/<org>.env` — the setup token (a PAT) of one GitHub org, shared by every programme in it, and the org's
+  GitHub host when it is not github.com (an Enterprise Server or a `<name>.ghe.com`). Launchpad reads no other
+  token: not `gh`, not an exported GITHUB_TOKEN. `launchpad org add <org> [--host HOST]` writes it.
 - `clients.yaml` — each programme's name and meta clone; its org is its setup file's, never repeated here.
   `launchpad register <name> --meta <clone>` writes it.
 
@@ -16,10 +17,13 @@ from typing import Any
 
 import yaml
 
+from launchpad.github_client import GITHUB_COM
+
 CONFIG_DIR = Path.home() / ".config" / "launchpad"
 CLIENTS_FILE = CONFIG_DIR / "clients.yaml"
 ENV_D_DIR = CONFIG_DIR / "env.d"
 TOKEN_KEY = "GITHUB_TOKEN"
+HOST_KEY = "GITHUB_HOST"
 
 
 class ClientRegistryError(RuntimeError):
@@ -33,23 +37,38 @@ def token_file(org: str) -> Path:
     return ENV_D_DIR / f"{org}.env"
 
 
-def org_token(org: str) -> str:
-    """The org's setup token from env.d/<org>.env."""
+def _org_env(org: str) -> dict[str, str]:
     path = token_file(org)
+    out: dict[str, str] = {}
     if path.is_file():
         for line in path.read_text(encoding="utf-8").splitlines():
             key, _, value = line.strip().removeprefix("export ").partition("=")
-            if key.strip() == TOKEN_KEY and value.strip().strip("'\""):
-                return value.strip().strip("'\"")
-    raise ClientRegistryError(f"no setup token for the org {org} ({path}) — run launchpad org add {org}")
+            if value.strip().strip("'\""):
+                out[key.strip()] = value.strip().strip("'\"")
+    return out
 
 
-def write_org_token(org: str, token: str) -> Path:
+def org_token(org: str) -> str:
+    """The org's setup token from env.d/<org>.env."""
+    token = _org_env(org).get(TOKEN_KEY)
+    if not token:
+        raise ClientRegistryError(f"no setup token for the org {org} ({token_file(org)}) — run launchpad org add {org}")
+    return token
+
+
+def org_host(org: str) -> str:
+    """The org's GitHub host from env.d/<org>.env: github.com when it names none."""
+    return _org_env(org).get(HOST_KEY, GITHUB_COM)
+
+
+def write_org_token(org: str, token: str, host: str = GITHUB_COM) -> Path:
     path = token_file(org)
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(f"# the setup token of the GitHub org {org} (launchpad org add)\n{TOKEN_KEY}={token}\n")
+        if host != GITHUB_COM:
+            fh.write(f"{HOST_KEY}={host}\n")
     path.chmod(0o600)
     return path
 
