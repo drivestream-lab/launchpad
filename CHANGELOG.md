@@ -13,6 +13,8 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+## [0.5.42-rc.5] — 2026-12-18
+
 ### Changed — the kickoff, the org's token, committed skill links
 
 - The setup token is the org's: `~/.config/launchpad/env.d/<org>.env`, chosen by the setup file's `org:`, the same
