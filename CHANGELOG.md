@@ -15,6 +15,8 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ### Removed
 
+- The step that took out the `.gitignore` block an earlier launchpad wrote for the skill links: the one
+  programme that had it is migrated.
 - `GitHubClient.org_ok` (never called) and the `"dry-run"` token case it relied on.
 
 ### Fixed

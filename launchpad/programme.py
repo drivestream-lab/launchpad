@@ -143,7 +143,7 @@ def _write(p: Programme, name: str, d: Path) -> None:
         mount.pin_submodule(d, pins.Pin(remote_url(p.gh.host, *cons["repo"].split("/", 1)), cons["ref"]), cons["ref"],
                             cons.get("path") or "constitution")
     mount.link_skills(d, mount.skill_links(m, co.path))
-    paths = [*m["files"], *(m.get("folders") or []), *(m.get("empty_files") or []), *mount.LINK_ROOTS, ".gitignore"]
+    paths = [*m["files"], *(m.get("folders") or []), *(m.get("empty_files") or []), *mount.LINK_ROOTS]
     tracked = set(mount.git(d, "ls-files", "--", *mount.LINK_ROOTS).splitlines())
     mount.git(d, "add", "-A", "--", *[x for x in paths if os.path.lexists(d / x) or any(t.startswith(x) for t in tracked)])
 

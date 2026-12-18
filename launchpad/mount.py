@@ -16,8 +16,6 @@ PRAYOG_DIR = "prayog-skills"
 HUB = ".harness/skills"
 RUNTIMES = (".agents/skills", ".claude/skills")
 LINK_ROOTS = (HUB, *RUNTIMES)
-# The block an earlier launchpad wrote to git-ignore the links: removed, the links are committed now.
-OLD_GITIGNORE_MARKER = "# launchpad: skill links (re-created by launchpad apply)"
 
 
 @dataclass
@@ -125,8 +123,7 @@ def skill_links(manifest: dict[str, Any], prayog: Path, rel: str = PRAYOG_DIR) -
 
 
 def link_skills(repo: Path, links: dict[str, str]) -> None:
-    """The links as symlinks in the clone, any other link under the link roots removed, and the block an earlier
-    launchpad wrote to git-ignore them taken out of .gitignore."""
+    """The links as symlinks in the clone, any other link under the link roots removed."""
     for root in LINK_ROOTS:
         d = repo / root
         if d.is_dir():
@@ -139,16 +136,3 @@ def link_skills(repo: Path, links: dict[str, str]) -> None:
         if link.is_symlink() or link.exists():
             link.unlink()
         link.symlink_to(target, target_is_directory=True)
-    gi = repo / ".gitignore"
-    if gi.is_file() and OLD_GITIGNORE_MARKER in gi.read_text(encoding="utf-8"):
-        lines, skip = [], False
-        for line in gi.read_text(encoding="utf-8").splitlines():
-            if line == OLD_GITIGNORE_MARKER:
-                skip = True
-                continue
-            if skip and line.rstrip("/") in LINK_ROOTS:
-                continue
-            skip = False
-            lines.append(line)
-        text = "\n".join(lines).rstrip("\n")
-        gi.write_text(text + "\n" if text else "", encoding="utf-8")

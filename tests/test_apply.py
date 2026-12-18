@@ -83,17 +83,6 @@ def test_a_skill_link_out_of_step_is_drift(world) -> None:
     assert "file .claude/skills/stray: not declared" in out
 
 
-def test_the_block_that_git_ignored_the_links_is_removed(world) -> None:
-    """An earlier launchpad git-ignored the links; the next content change takes its block out, keeping the rest."""
-    world.gh.add_repo("example-api", branch="develop", files={".gitignore": "node_modules/\n\n"
-                      "# launchpad: skill links (re-created by launchpad apply)\n.harness/skills/\n.agents/skills/\n"
-                      ".claude/skills/\n"})
-    programme.add_repo(load(world), "example-api", apply=True)
-    assert show(world, "example-api", "harness/HARNESS-EX-001", ".gitignore") == "node_modules/"
-    assert "120000" in git(world.gh.bare("example-api"), "ls-tree", "harness/HARNESS-EX-001",
-                           ".claude/skills/test-driven-development")
-
-
 def test_brownfield_gets_its_content_through_a_pull_request_and_no_protection_yet(world) -> None:
     world.gh.add_repo("example-api", branch="develop")
     before = git(world.gh.bare("example-api"), "rev-parse", "develop")
