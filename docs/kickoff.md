@@ -15,11 +15,46 @@ pipx install "launchpad @ git+https://github.com/drivestream-lab/launchpad@<tag>
 
 ## 2. The org's setup token — once per org
 
-Create a PAT as the person who sets the org's programmes up (an owner, or whom the owner delegated to):
+Create a PAT as the person who sets the org's programmes up (an owner, or whom the owner delegated to). Either:
 
-- **fine-grained**, resource owner the org, all repositories: Administration, Contents, Workflows, Pull requests,
-  Issues, Secrets (write) on repositories; Members, Secrets, Projects (write) on the org; or
-- **classic**: `repo`, `admin:org`, `workflow`, `project`.
+- **classic** (*Settings → Developer settings → Personal access tokens → Tokens (classic)*): `repo`, `admin:org`,
+  `workflow`, `project`; or
+- **fine-grained** (*… → Fine-grained tokens → Generate new token*), set as below.
+
+| Field | Set it to |
+|---|---|
+| Resource owner | the org (not your account). If the org is not listed, its owner has not allowed fine-grained tokens |
+| Expiration | within the org's cap, if it sets one; `launchpad org add` again with the new token when it expires |
+| Repository access | **All repositories** — the setup creates repos, and a token limited to selected repos cannot reach a new one |
+
+Repository permissions:
+
+| Permission | Access | What launchpad does with it |
+|---|---|---|
+| Administration | Read and write | creates repos (from a stack's template too), sets visibility and the default branch, rulesets, the repo's Actions event policies, gives teams access; reads the Actions policy (`doctor`) |
+| Contents | Read and write | reads branches, creates the change-request branch |
+| Workflows | Read and write | that branch carries the policy workflows: GitHub refuses a ref with workflow files without it |
+| Pull requests | Read and write | opens the change request, finds an open one to reuse |
+| Issues | Read and write | creates and updates labels, reads issues (the ids in use) |
+| Secrets | Read-only | checks that each repo can see the policy checks' org secret |
+| Metadata | Read-only | always on (GitHub requires it) |
+
+Organization permissions:
+
+| Permission | Access | What launchpad does with it |
+|---|---|---|
+| Members | Read and write | creates teams, reads their members and maintainers |
+| Projects | Read and write | creates the board, its fields, links it to the repos |
+| Secrets | Read-only | checks the policy checks' org secret exists (a person sets it: launchpad never writes a secret) |
+| Administration | Read-only | reads the org's Actions policy for repos not created yet (`doctor`) |
+| Custom repository roles | Read-only | only when a ruleset's bypass actor is a custom repository role |
+
+Leave every other permission at *No access*. If the org requires approval of fine-grained tokens, the token works
+only once its owner approves it (*org Settings → Personal access tokens → Pending requests*); `org add` says so.
+`org add` and `doctor` prove the reads; a missing write shows when `apply` first uses it, naming the call.
+
+The token is for the GitHub API only. `git clone` and `git push` use your own git credential (a credential helper,
+or SSH), which needs write access to the repos and, over HTTPS, the `workflow` scope.
 
 ```bash
 launchpad org add example-org        # paste the PAT at the prompt (or pipe it in)

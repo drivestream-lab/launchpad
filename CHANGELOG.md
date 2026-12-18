@@ -13,6 +13,11 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Docs
+
+- docs/kickoff.md lists a fine-grained setup token's fields and each repository and organization permission,
+  with what launchpad does with it; org Secrets is read-only (launchpad never writes a secret).
+
 ## [0.5.42-rc.6] — 2026-12-18
 
 ### Added — orgs under an enterprise
