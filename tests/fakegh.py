@@ -35,6 +35,10 @@ class FakeGitHub:
         self.org_secrets: set[str] = set()
         self.members: dict[str, list[str]] = {}
         self.issues: dict[str, list[dict]] = {}
+        # the token: its login, its org membership, the org's plan, a classic token's scopes (None: fine-grained)
+        self.login, self.role, self.plan = "operator", "admin", "team"
+        self.scopes: set[str] | None = {"repo", "admin:org", "workflow", "project"}
+        self.forbidden: set[str] = set()  # paths this token may not read
 
     # ── git-backed repos ──
     def bare(self, repo: str) -> Path:
@@ -68,6 +72,8 @@ class FakeGitHub:
     def rest(self, method: str, path: str, *, json_body: dict | None = None, params: dict | None = None,
              headers: dict | None = None) -> Any:
         self.calls.append((method, path))
+        if path in self.forbidden:
+            raise GitHubError(f"{method} {path} failed", 403, "forbidden")
         body = json_body or {}
         o = re.escape(self.org)
         for pattern, handler in self._routes():
@@ -82,8 +88,24 @@ class FakeGitHub:
     TEAM_REPO = r"/orgs/{o}/teams/([^/]+)/repos/{o}/([^/]+)"
     REPO_MEDIA = "application/vnd.github.v3.repository+json"
 
+    def whoami(self) -> str:
+        return self.login
+
+    def token_scopes(self) -> set[str] | None:
+        return self.scopes
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args) -> None:
+        pass
+
     def _routes(self):
         return [
+            (r"/user/memberships/orgs/{o}", ("GET", lambda b, p: {"state": "active", "role": self.role})),
+            (r"/orgs/{o}", ("GET", lambda b, p: {"login": self.org, "plan": {"name": self.plan}})),
+            (r"/orgs/{o}/teams", ("GET", lambda b, p: [{"slug": t} for t in self.teams])),
+            (r"/orgs/{o}/actions/secrets", ("GET", lambda b, p: {"secrets": [{"name": n} for n in self.org_secrets]})),
             (r"/repos/{o}/([^/]+)", ("GET", self._get_repo)),
             (r"/repos/{o}/([^/]+)", ("PATCH", self._patch_repo)),
             (r"/orgs/{o}/repos", ("POST", lambda b, p: self._create(b["name"], b["visibility"], b["auto_init"]))),

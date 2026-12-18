@@ -46,12 +46,52 @@ def test_rulesets_resolve_symbolic_ids_and_the_event_policies_apply_as_given(wor
     assert set(world.gh.labels["example-api"]) == {l["name"] for l in API["labels"]}
 
 
-def test_the_skills_are_linked_and_git_ignored(world) -> None:
+def test_the_skill_links_are_committed_relative_symlinks(world) -> None:
+    programme.add_repo(load(world), "example-api", apply=True)
+    bare = world.gh.bare("example-api")
+    tree = {l.split("\t")[1]: l.split()[0] for l in git(bare, "ls-tree", "-r", "develop", "--", ".harness", ".claude",
+                                                         ".agents").splitlines()}
+    assert tree[".harness/skills/test-driven-development"] == "120000"
+    assert show(world, "example-api", "develop", ".harness/skills/test-driven-development") == \
+        "../../prayog-skills/skills/test-driven-development"
+    assert show(world, "example-api", "develop", ".claude/skills/test-driven-development") == \
+        "../../.harness/skills/test-driven-development"
+    assert ".gitignore" not in git(bare, "ls-tree", "--name-only", "develop").split()
+
+
+def test_a_fresh_clone_with_its_submodule_has_the_skills_without_launchpad(world, tmp_path) -> None:
+    """A developer's clone: git clone, then git submodule update --init — no launchpad, no token."""
+    programme.add_repo(load(world), "example-api", apply=True)
+    dev = tmp_path / "dev"
+    git(tmp_path, "clone", "-q", str(world.gh.bare("example-api")), str(dev))
+    assert not (dev / ".claude" / "skills" / "test-driven-development" / "SKILL.md").exists(), "no submodule yet"
+    git(dev, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q")
+    for root in (".harness/skills", ".claude/skills", ".agents/skills"):
+        assert (dev / root / "test-driven-development" / "SKILL.md").is_file()
+
+
+def test_a_skill_link_out_of_step_is_drift(world) -> None:
     programme.add_repo(load(world), "example-api", apply=True)
     clone = world.meta.parent / "example-api"
-    for root in (".harness/skills", ".claude/skills", ".agents/skills"):
-        assert (clone / root / "test-driven-development" / "SKILL.md").is_file()
-    assert ".claude/skills/" in show(world, "example-api", "develop", ".gitignore")
+    (clone / ".claude" / "skills" / "test-driven-development").unlink()
+    (clone / ".claude" / "skills" / "stray").symlink_to("../../.harness/skills/stray")
+    git(clone, "add", "-A")
+    git(clone, "commit", "-qm", "hand edit")
+    git(clone, "push", "-q", "origin", "develop")
+    out = programme.status(load(world), ["example-api"])["example-api"]
+    assert "file .claude/skills/test-driven-development: missing" in out
+    assert "file .claude/skills/stray: not declared" in out
+
+
+def test_the_block_that_git_ignored_the_links_is_removed(world) -> None:
+    """An earlier launchpad git-ignored the links; the next content change takes its block out, keeping the rest."""
+    world.gh.add_repo("example-api", branch="develop", files={".gitignore": "node_modules/\n\n"
+                      "# launchpad: skill links (re-created by launchpad apply)\n.harness/skills/\n.agents/skills/\n"
+                      ".claude/skills/\n"})
+    programme.add_repo(load(world), "example-api", apply=True)
+    assert show(world, "example-api", "harness/HARNESS-EX-001", ".gitignore") == "node_modules/"
+    assert "120000" in git(world.gh.bare("example-api"), "ls-tree", "harness/HARNESS-EX-001",
+                           ".claude/skills/test-driven-development")
 
 
 def test_brownfield_gets_its_content_through_a_pull_request_and_no_protection_yet(world) -> None:
@@ -200,13 +240,17 @@ def test_a_new_repo_without_a_template_starts_empty(world) -> None:
     assert git(bare, "rev-parse", "main") == git(bare, "rev-parse", "develop")
 
 
-def test_apply_relinks_the_skills_of_a_fresh_clone_in_step(world) -> None:
-    import shutil
+def test_a_pull_that_moved_the_pin_leaves_no_dirty_clone(world) -> None:
+    """A plain git pull moves the gitlink, not the submodule's checkout: apply brings it to the branch's commit
+    (launchpad owns that folder) instead of refusing the clone as having uncommitted changes."""
     programme.add_repo(load(world), "example-api", apply=True)
     clone = world.meta.parent / "example-api"
-    shutil.rmtree(clone)
+    git(clone / "prayog-skills", "checkout", "-q", "--detach", "HEAD~0")
+    make_pin(world.pin.parent, "3.0.0-rc.9.2")
+    git(clone / "prayog-skills", "-c", "protocol.file.allow=always", "fetch", "-q", "--tags", "origin")
+    git(clone / "prayog-skills", "checkout", "-q", "--detach", "v3.0.0-rc.9.2")
+    assert git(clone, "status", "--porcelain", "--untracked-files=no")
     assert programme.apply_programme(load(world), ["example-api"], apply=True)["example-api"] == []
-    assert (clone / ".claude" / "skills" / "test-driven-development" / "SKILL.md").is_file()
 
 
 def test_status_reads_a_dirty_clone_and_apply_refuses_it(world) -> None:

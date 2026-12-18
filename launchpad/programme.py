@@ -52,13 +52,15 @@ def require_integration_branch(p: Programme) -> None:
 
 
 def _ensure_clone(p: Programme, name: str, writes: bool) -> Path:
-    """The repo's clone beside the meta clone (cloned if missing), fetched; one that is written must be clean."""
+    """The repo's clone beside the meta clone (cloned if missing), its prayog-skills at the branch's commit (launchpad
+    owns that folder: a pull that moved the pin leaves it behind), fetched; one that is written must be clean."""
     d = p.clone(name)
     url = remote_url(p.setup.org, name)
     if not (d / ".git").exists():
         mount.git(p.workspace, "clone", "-q", url, str(d))
     elif not mount.git(d, "remote", check=False):
         mount.git(d, "remote", "add", "origin", url)
+    mount.git(d, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q", mount.PRAYOG_DIR, check=False)
     if writes and mount.git(d, "status", "--porcelain", "--untracked-files=no"):
         raise SetupError(str(d), "has uncommitted changes", "commit or stash them, then run it again")
     mount.git(d, "fetch", "-q", "origin", check=False)
@@ -78,15 +80,14 @@ def land_content(p: Programme, name: str, *, first_commit: bool, apply: bool, ou
     base = m["default_branch"]
     on_remote = _remote_has(d, base)
     if on_remote:
-        drift = mount.plan_ref(d, f"origin/{base}", m)
+        drift = mount.plan_ref(d, f"origin/{base}", m, mount.skill_links(m, co.path))
         gitlink = mount.git(d, "ls-tree", f"origin/{base}", mount.PRAYOG_DIR, check=False).split()
         pinned = len(gitlink) > 2 and gitlink[2] == co.sha
         if not drift.any and pinned:
-            if apply:
-                _relink(d, m)
             return True
         if not apply:
             out += [f"file {f}: missing" for f in drift.added] + [f"file {f}: differs" for f in drift.changed]
+            out += [f"file {f}: not declared" for f in drift.removed]
             out += [] if pinned else [f"{mount.PRAYOG_DIR}: not at {co.pin.ref} ({co.sha[:7]})"]
             return False
     elif not apply:
@@ -131,13 +132,6 @@ def _change_branch(p: Programme, name: str, base: str, title: str) -> str:
     return cr["branch"].replace("{id}", item)
 
 
-def _relink(d: Path, m: dict[str, Any]) -> None:
-    """The skill links of a clone already in step (they are git-ignored, so a fresh clone lacks them)."""
-    mount.git(d, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q", mount.PRAYOG_DIR, check=False)
-    if (d / mount.PRAYOG_DIR / "skills").is_dir():
-        mount.link_skills(d, m)
-
-
 def _write(p: Programme, name: str, d: Path) -> None:
     """The manifest's files, the prayog pin and the stack's constitution as submodules, the skill links; staged."""
     r, m, co = p.setup.repos[name], p.rendered[name].manifest, p.checkouts[name]
@@ -147,8 +141,10 @@ def _write(p: Programme, name: str, d: Path) -> None:
     if cons:
         mount.pin_submodule(d, pins.Pin(remote_url(*cons["repo"].split("/", 1)), cons["ref"]), cons["ref"],
                             cons.get("path") or "constitution")
-    mount.link_skills(d, m)
-    mount.git(d, "add", "-A", "--", *m["files"], *(m.get("folders") or []), *(m.get("empty_files") or []), ".gitignore")
+    mount.link_skills(d, mount.skill_links(m, co.path))
+    paths = [*m["files"], *(m.get("folders") or []), *(m.get("empty_files") or []), *mount.LINK_ROOTS, ".gitignore"]
+    tracked = set(mount.git(d, "ls-files", "--", *mount.LINK_ROOTS).splitlines())
+    mount.git(d, "add", "-A", "--", *[x for x in paths if os.path.lexists(d / x) or any(t.startswith(x) for t in tracked)])
 
 
 def forge(p: Programme, name: str, *, protect: bool, apply: bool) -> list[str]:

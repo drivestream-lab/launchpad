@@ -3,7 +3,7 @@
 | You | Read |
 |---|---|
 | Stand up a new programme, add a repo | [bootstrap.md](bootstrap.md) |
-| Run launchpad for a programme on your machine | [join.md](join.md) |
+| Kick a programme off: the org's token, the programme on this machine | [kickoff.md](kickoff.md) |
 | What a setup key means | [setup-file.md](setup-file.md) |
 | Moving from the governance and harness files | [migration-setup-file.md](migration-setup-file.md) |
 | Hack on or release launchpad | [contributing.md](contributing.md) |

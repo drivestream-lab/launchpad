@@ -4,11 +4,13 @@
   add-repo NAME          create a repo of the setup file: foundation, constitution, harness, protection last
   archive-repo NAME      stop managing a repo the setup file marks archived
   status [--repo X]      desired (the manifests) against live
-  doctor                 the token, the org and the setup file
-  clients | whoami
+  doctor                 the org's token, the org, the setup file, the org's other programmes
+  org add ORG            the kickoff: store the org's setup token (a PAT) and check what it may do
+  register NAME --meta M the kickoff: name the programme whose meta clone is M
+  clients                the programmes on this machine
 
-The setup facts are `<meta>/.prayog/setup-<org>.yaml` (docs/setup-file.md). apply, add-repo and archive-repo
-print the plan unless --apply is given.
+The setup facts are `<meta>/.prayog/setup-<org>.yaml` (docs/setup-file.md); the token is the org's
+(`~/.config/launchpad/env.d/<org>.env`). apply, add-repo and archive-repo print the plan unless --apply is given.
 """
 from __future__ import annotations
 
@@ -16,18 +18,23 @@ import argparse
 import sys
 from pathlib import Path
 
-from launchpad import __version__
-from launchpad.clients import ClientRegistryError, apply_client_context, format_clients_table, meta_path
+from launchpad import __version__, clients
+from launchpad.clients import ClientRegistryError
 from launchpad.github_client import GitHubClient, GitHubError
 
 
 def _meta(args: argparse.Namespace) -> Path:
     if args.meta:
         return Path(args.meta).expanduser().resolve()
-    client = apply_client_context(args.client)
+    client = clients.resolve_client_id(args.client)
     if not client:
-        raise ClientRegistryError("no programme: pass --meta <meta clone> or --client <id> (launchpad clients)")
-    return meta_path(client)
+        raise ClientRegistryError("no programme: pass --client <name> or --meta <meta clone> (launchpad clients)")
+    return clients.meta_path(client)
+
+
+def _gh(org: str, writes: bool) -> GitHubClient:
+    """The org's setup token — the same for --meta and --client."""
+    return GitHubClient(clients.org_token(org), dry_run=not writes)
 
 
 def _print(report: dict[str, list[str]] | list[str], verb: str) -> int:
@@ -43,7 +50,9 @@ def _print(report: dict[str, list[str]] | list[str], verb: str) -> int:
 
 def _programme(args: argparse.Namespace, writes: bool):
     from launchpad import programme
-    return programme.load(_meta(args), GitHubClient(dry_run=not writes))
+    from launchpad.setup_file import find_setup_file, load_setup
+    meta = _meta(args)
+    return programme.load(meta, _gh(load_setup(find_setup_file(meta)).org, writes))
 
 
 def cmd_apply(args: argparse.Namespace) -> int:
@@ -76,24 +85,56 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 
 def cmd_doctor(args: argparse.Namespace) -> int:
+    from launchpad import kickoff
     from launchpad.setup_file import find_setup_file, load_setup
     setup = load_setup(find_setup_file(_meta(args)))
-    with GitHubClient(dry_run=False) as gh:
-        print(f"token: {gh.whoami()}")
-        print(f"org {setup.org}: {'reachable' if gh.org_ok(setup.org) else 'not reachable — check the token’s org access'}")
     print(f"setup file: {setup.path} ({len(setup.repos)} repos)")
+    print(f"token: {clients.token_file(setup.org)}")
+    with _gh(setup.org, False) as gh:
+        login, notes, problems = kickoff.check_token(gh, setup.org)
+    print(f"org {setup.org}: as {login or '(no login)'}")
+    for line in [*notes, *kickoff.shared_with(setup, clients.programmes()), kickoff.windows_note()]:
+        if line:
+            print(f"  note: {line}")
+    for line in problems:
+        print(f"  FAIL  {line}")
+    return 1 if problems else 0
+
+
+def cmd_org_add(args: argparse.Namespace) -> int:
+    """Store the org's setup token once it is checked; nothing is written for a token that cannot set the org up."""
+    import getpass
+
+    from launchpad import kickoff
+    token = (getpass.getpass(f"setup token (PAT) for {args.org}: ") if sys.stdin.isatty()
+             else sys.stdin.readline()).strip()
+    if not token:
+        raise ClientRegistryError(f"no token given — paste the PAT for {args.org}")
+    with GitHubClient(token, dry_run=False) as gh:
+        login, notes, problems = kickoff.check_token(gh, args.org)
+    for line in notes:
+        print(f"  note: {line}")
+    if problems:
+        for line in problems:
+            print(f"  FAIL  {line}", file=sys.stderr)
+        return 1
+    print(f"org {args.org}: token of {login} stored in {clients.write_org_token(args.org, token)}")
+    return 0
+
+
+def cmd_register(args: argparse.Namespace) -> int:
+    from launchpad.setup_file import find_setup_file, load_setup
+    meta = Path(args.meta).expanduser().resolve()
+    setup = load_setup(find_setup_file(meta))
+    clients.register(args.name, meta)
+    print(f"programme {args.name}: {meta} (org {setup.org})")
+    if not clients.token_file(setup.org).is_file():
+        print(f"  next: launchpad org add {setup.org}")
     return 0
 
 
 def cmd_clients(args: argparse.Namespace) -> int:
-    print(format_clients_table())
-    return 0
-
-
-def cmd_whoami(args: argparse.Namespace) -> int:
-    apply_client_context(args.client)
-    with GitHubClient(dry_run=False) as gh:
-        print(gh.whoami())
+    print(clients.format_clients_table())
     return 0
 
 
@@ -117,9 +158,17 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("status", help="desired against live")
     p.add_argument("--repo", action="append", default=[])
     p.set_defaults(func=cmd_status)
-    sub.add_parser("doctor", help="the token, the org and the setup file").set_defaults(func=cmd_doctor)
+    sub.add_parser("doctor", help="the org's token, the org, the setup file, the org's other programmes"
+                   ).set_defaults(func=cmd_doctor)
+    org = sub.add_parser("org", help="the org's setup token").add_subparsers(dest="org_command", required=True)
+    p = org.add_parser("add", help="store and check the org's setup token (read from the prompt or stdin)")
+    p.add_argument("org")
+    p.set_defaults(func=cmd_org_add)
+    p = sub.add_parser("register", help="name a programme by its meta clone")
+    p.add_argument("name")
+    p.add_argument("--meta", dest="meta", required=True, help="the programme's meta clone")
+    p.set_defaults(func=cmd_register)
     sub.add_parser("clients", help="the programmes on this machine").set_defaults(func=cmd_clients)
-    sub.add_parser("whoami", help="the token's login").set_defaults(func=cmd_whoami)
     return parser
 
 

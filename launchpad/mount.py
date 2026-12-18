@@ -1,5 +1,6 @@
 """Write a manifest's repo content into a local clone: its files, folders and empty files, the prayog-skills pin as a
-submodule, and the skills it names linked where each runtime looks for them. Nothing here reads what a file says."""
+submodule, and the skills it names linked where each runtime looks for them. The links are committed (relative
+symlinks into the submodule), so a clone with its submodule has them. Nothing here reads what a file says."""
 from __future__ import annotations
 
 import os
@@ -14,19 +15,21 @@ from launchpad.setup_file import Pin
 PRAYOG_DIR = "prayog-skills"
 HUB = ".harness/skills"
 RUNTIMES = (".agents/skills", ".claude/skills")
-GITIGNORE_MARKER = "# launchpad: skill links (re-created by launchpad apply)"
-GITIGNORE_BLOCK = f"{GITIGNORE_MARKER}\n{HUB}/\n" + "".join(f"{r}/\n" for r in RUNTIMES)
+LINK_ROOTS = (HUB, *RUNTIMES)
+# The block an earlier launchpad wrote to git-ignore the links: removed, the links are committed now.
+OLD_GITIGNORE_MARKER = "# launchpad: skill links (re-created by launchpad apply)"
 
 
 @dataclass
 class Changes:
-    """What differs from the manifest, by path: missing, or (a file) with other text."""
+    """What differs from the manifest, by path: missing, other text (a link: another target), or not declared."""
     added: list[str] = field(default_factory=list)
     changed: list[str] = field(default_factory=list)
+    removed: list[str] = field(default_factory=list)
 
     @property
     def any(self) -> bool:
-        return bool(self.added or self.changed)
+        return bool(self.added or self.changed or self.removed)
 
 
 def git(repo: Path, *args: str, check: bool = True) -> str:
@@ -36,8 +39,8 @@ def git(repo: Path, *args: str, check: bool = True) -> str:
     return r.stdout.strip()
 
 
-def plan_ref(repo: Path, ref: str, manifest: dict[str, Any]) -> Changes:
-    """Compare the manifest's files, folders and empty files with a commit (no checkout)."""
+def plan_ref(repo: Path, ref: str, manifest: dict[str, Any], links: dict[str, str]) -> Changes:
+    """Compare the manifest's files, folders and empty files, and the skill links, with a commit (no checkout)."""
     out = Changes()
     tree = set(git(repo, "ls-tree", "-r", "--name-only", ref).splitlines())
     for path, text in manifest["files"].items():
@@ -54,6 +57,17 @@ def plan_ref(repo: Path, ref: str, manifest: dict[str, Any]) -> Changes:
     for path in manifest.get("empty_files") or []:
         if path not in tree:
             out.added.append(path)
+    have = {}
+    for line in git(repo, "ls-tree", "-r", ref, "--", *LINK_ROOTS).splitlines():
+        meta, path = line.split("\t", 1)
+        mode, _, sha = meta.split()
+        have[path] = git(repo, "cat-file", "-p", sha) if mode == "120000" else ""
+    for path, target in links.items():
+        if path not in have:
+            out.added.append(path)
+        elif have[path] != target:
+            out.changed.append(path)
+    out.removed += sorted(set(have) - set(links))
     return out
 
 
@@ -96,28 +110,45 @@ def _source(prayog: Path, name: str) -> Path | None:
     return None
 
 
-def link_skills(repo: Path, manifest: dict[str, Any], rel: str = PRAYOG_DIR) -> None:
-    """Link each skill the manifest names (its profile's plus the stack's extra) into the hub and every runtime root,
-    removing links it no longer names; the links are git-ignored and re-created by each apply."""
-    names = [*manifest["skills"]["skills"], *manifest["skills"].get("extra", [])]
-    for root in (HUB, *RUNTIMES):
+def skill_links(manifest: dict[str, Any], prayog: Path, rel: str = PRAYOG_DIR) -> dict[str, str]:
+    """Each skill link the manifest names (its profile's plus the stack's extra) and its relative target: the hub
+    links into the submodule `rel` (laid out as the pin `prayog`), each runtime root links to the hub."""
+    out: dict[str, str] = {}
+    for name in [*manifest["skills"]["skills"], *manifest["skills"].get("extra", [])]:
+        src = _source(prayog, name)
+        if src is None:  # the renderer refuses a skill its pin lacks
+            raise RuntimeError(f"prayog-skills at {prayog} carries no skill {name}")
+        out[f"{HUB}/{name}"] = os.path.relpath(Path(rel) / src.relative_to(prayog), HUB)
+        for root in RUNTIMES:
+            out[f"{root}/{name}"] = os.path.relpath(Path(HUB) / name, root)
+    return out
+
+
+def link_skills(repo: Path, links: dict[str, str]) -> None:
+    """The links as symlinks in the clone, any other link under the link roots removed, and the block an earlier
+    launchpad wrote to git-ignore them taken out of .gitignore."""
+    for root in LINK_ROOTS:
         d = repo / root
         if d.is_dir():
             for old in d.iterdir():
-                if old.is_symlink() and old.name not in names:
+                if old.is_symlink() and f"{root}/{old.name}" not in links:
                     old.unlink()
-    for name in names:
-        src = _source(repo / rel, name)
-        if src is None:  # the renderer refuses a skill its pin lacks, so the submodule is not at the pin
-            raise RuntimeError(f"{repo.name}/{rel} carries no skill {name} — run git submodule update --init {rel}")
-        hub = repo / HUB / name
-        targets = [(hub, src)] + [(repo / r / name, hub) for r in RUNTIMES]
-        for link, target in targets:
-            link.parent.mkdir(parents=True, exist_ok=True)
-            if link.is_symlink() or link.exists():
-                link.unlink()
-            link.symlink_to(os.path.relpath(target, link.parent), target_is_directory=True)
+    for path, target in links.items():
+        link = repo / path
+        link.parent.mkdir(parents=True, exist_ok=True)
+        if link.is_symlink() or link.exists():
+            link.unlink()
+        link.symlink_to(target, target_is_directory=True)
     gi = repo / ".gitignore"
-    text = gi.read_text(encoding="utf-8") if gi.is_file() else ""
-    if GITIGNORE_MARKER not in text:
-        gi.write_text(text + ("\n" if text and not text.endswith("\n") else "") + GITIGNORE_BLOCK, encoding="utf-8")
+    if gi.is_file() and OLD_GITIGNORE_MARKER in gi.read_text(encoding="utf-8"):
+        lines, skip = [], False
+        for line in gi.read_text(encoding="utf-8").splitlines():
+            if line == OLD_GITIGNORE_MARKER:
+                skip = True
+                continue
+            if skip and line.rstrip("/") in LINK_ROOTS:
+                continue
+            skip = False
+            lines.append(line)
+        text = "\n".join(lines).rstrip("\n")
+        gi.write_text(text + "\n" if text else "", encoding="utf-8")

@@ -1,44 +1,31 @@
-"""Tests: env.d/<client>.env is SSOT for factory secrets."""
+"""The org's setup token in env.d/<org>.env: read as written, never from the environment."""
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
-from launchpad import clients as clients_mod
+from launchpad import clients
 
 
-def test_load_client_env_overrides_ambient_github_token(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    env_d = tmp_path / "env.d"
-    env_d.mkdir()
-    (env_d / "drivestream.env").write_text(
-        "GITHUB_TOKEN=github_pat_FROM_ENV_D\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(clients_mod, "ENV_D_DIR", env_d)
+@pytest.fixture
+def env_d(tmp_path, monkeypatch):
+    monkeypatch.setattr(clients, "ENV_D_DIR", tmp_path / "env.d")
+    return tmp_path / "env.d"
+
+
+def test_the_token_is_read_from_the_orgs_file_with_or_without_export(env_d, monkeypatch) -> None:
     monkeypatch.setenv("GITHUB_TOKEN", "github_pat_STALE_SHELL")
-    monkeypatch.setenv("GH_TOKEN", "gho_STALE_GH")
-
-    clients_mod.apply_client_context("drivestream")
-
-    assert clients_mod.os.environ["GITHUB_TOKEN"] == "github_pat_FROM_ENV_D"
-
-
-def test_load_client_env_export_prefix_overrides(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    env_d = tmp_path / "env.d"
     env_d.mkdir()
-    (env_d / "drivestream.env").write_text(
-        "export GITHUB_TOKEN=github_pat_EXPORT_STYLE\n",
-        encoding="utf-8",
-    )
-    monkeypatch.setattr(clients_mod, "ENV_D_DIR", env_d)
-    monkeypatch.setenv("GITHUB_TOKEN", "stale")
+    (env_d / "acme.env").write_text("# a comment\nexport GITHUB_TOKEN='github_pat_ACME'\n")
+    assert clients.org_token("acme") == "github_pat_ACME"
 
-    clients_mod.apply_client_context("drivestream")
 
-    assert clients_mod.os.environ["GITHUB_TOKEN"] == "github_pat_EXPORT_STYLE"
+def test_an_exported_token_is_never_used(env_d, monkeypatch) -> None:
+    monkeypatch.setenv("GITHUB_TOKEN", "github_pat_STALE_SHELL")
+    with pytest.raises(clients.ClientRegistryError, match="no setup token for the org acme .* launchpad org add acme"):
+        clients.org_token("acme")
+
+
+def test_the_written_token_is_private(env_d) -> None:
+    path = clients.write_org_token("acme", "github_pat_X")
+    assert oct(path.stat().st_mode)[-3:] == "600" and clients.org_token("acme") == "github_pat_X"

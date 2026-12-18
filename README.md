@@ -24,8 +24,12 @@ launchpad --help
 | `launchpad apply [--repo X]` | every managed repo's manifest from its own pin: the content through a pull request, then the forge state |
 | `launchpad status [--repo X]` | the manifests against live: drift, a manual step not done, a pin whose version is behind its channel, mixed versions, delivery keys a pin does not apply |
 | `launchpad archive-repo NAME` | archives a repo the setup file marks `archived` |
-| `launchpad doctor` | the token, the org and the setup file |
+| `launchpad org add ORG` | the kickoff: stores the org's setup token (a PAT) once it is checked |
+| `launchpad register NAME --meta M` | the kickoff: names the programme whose meta clone is `M` |
+| `launchpad doctor` | the org's token, the org, the setup file, the org's other programmes |
+| `launchpad clients` | the programmes on this machine, each with its org |
 
+Only whoever sets programmes up runs launchpad, with the org's token (`~/.config/launchpad/env.d/<org>.env`).
 `apply`, `add-repo` and `archive-repo` print the plan until you pass `--apply`. `apply` runs only from the meta
 clone's integration branch: what is applied is what was merged.
 
@@ -42,7 +46,7 @@ clone's integration branch: what is applied is what was merged.
 | You | Read |
 |---|---|
 | Stand up a new programme, add a repo | [docs/bootstrap.md](docs/bootstrap.md) |
-| Run launchpad for a programme on your machine | [docs/join.md](docs/join.md) |
+| Kick a programme off: the org's token, the programme on this machine | [docs/kickoff.md](docs/kickoff.md) |
 | What a setup key means | [docs/setup-file.md](docs/setup-file.md) |
 | Moving from the governance and harness files | [docs/migration-setup-file.md](docs/migration-setup-file.md) |
 | Hack on or release launchpad | [docs/contributing.md](docs/contributing.md) |

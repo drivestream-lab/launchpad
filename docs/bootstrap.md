@@ -6,9 +6,7 @@ command prints its plan until you pass `--apply`. Run them from the meta clone's
 ## 1. Before you start
 
 - A GitHub org on a plan whose private repos take rulesets (GitHub Team), or public repos.
-- A fine-grained PAT on the org ([../examples/env.d/client.env.example](../examples/env.d/client.env.example))
-  in `~/.config/launchpad/env.d/<id>.env`, and the meta clone registered in
-  `~/.config/launchpad/clients.yaml` ([join.md](join.md)).
+- The org's setup token stored: `launchpad org add <org>` ([kickoff.md](kickoff.md)).
 
 ## 2. Day 1 — the meta repo
 
@@ -21,6 +19,8 @@ mkdir .prayog
 #   .prayog/service-catalog-example-org.yaml
 git add .prayog && git commit -m "chore: the programme's setup and delivery files"
 
+launchpad register example --meta .                          # the programme on this machine (kickoff.md)
+launchpad --client example doctor
 launchpad --client example add-repo example-meta            # the plan
 launchpad --client example add-repo example-meta --apply
 ```
@@ -61,7 +61,12 @@ and `add-repo`, `apply` and `status` print each one not done yet, as `manual: �
 
 - the org secret the policy checks read the teams with (its name is the pin's) — read live where the token may
   read secrets, otherwise named as one launchpad cannot check;
-- people in the decider teams — a team with no members is named.
+- people in the decider teams — a team with no members is named (members are added by hand; a team launchpad
+  created starts with the setup account, see [kickoff.md](kickoff.md)).
+
+The skill links are committed with the content (relative symlinks into `prayog-skills`), so a developer's
+`git clone` plus `git submodule update --init` has them — no launchpad. A plain `git pull` leaves `prayog-skills`
+behind a pin move; launchpad brings its own clones up to date before it writes.
 
 `status` counts a manual step not done as drift. A planned repo build waits on (`waiting-on-setup` in the lanes)
 needs `add-repo`.

@@ -54,8 +54,8 @@ check "no contract interpreter: no lock reading, no rendering of a delivery file
   bash -c '! grep -rnE "delivery-contract.yaml|governance-|harness-<org>|LOCK_NAME|SUPPORTED_CONTRACTS" launchpad --include=*.py | grep -v "OLD_LAYOUT\|governance-\*"'
 check "the example setup file loads" "$PYTHON" -c "from pathlib import Path; from launchpad.setup_file import load_setup; load_setup(Path('examples/setup-example-org.yaml'))"
 check "launchpad ships no templates of delivery content" test ! -e launchpad/templates
-check "docs/setup-file.md, docs/migration-setup-file.md, docs/bootstrap.md and docs/join.md exist" \
-  test -f docs/setup-file.md -a -f docs/migration-setup-file.md -a -f docs/bootstrap.md -a -f docs/join.md
+check "docs/setup-file.md, docs/migration-setup-file.md, docs/bootstrap.md and docs/kickoff.md exist" \
+  test -f docs/setup-file.md -a -f docs/migration-setup-file.md -a -f docs/bootstrap.md -a -f docs/kickoff.md
 
 printf '\npassed=%s failed=%s\n' "$pass" "$fail"
 if [[ "$fail" -ne 0 ]]; then

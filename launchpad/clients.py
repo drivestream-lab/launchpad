@@ -1,13 +1,16 @@
-"""Client registry: `~/.config/launchpad/clients.yaml` names each programme's meta clone on this machine, and
-`env.d/<id>.env` holds its token. The programme's other repos are cloned beside the meta clone.
+"""This machine's launchpad config, under `~/.config/launchpad/`:
 
-The client is the explicit --client, else LAUNCHPAD_CLIENT, else the registry's default, else its only entry.
+- `env.d/<org>.env` — the setup token (a PAT) of one GitHub org, shared by every programme in it. Launchpad reads
+  no other token: not `gh`, not an exported GITHUB_TOKEN. `launchpad org add <org>` writes it.
+- `clients.yaml` — each programme's name and meta clone; its org is its setup file's, never repeated here.
+  `launchpad register <name> --meta <clone>` writes it.
+
+The programme is --meta, else --client, else LAUNCHPAD_CLIENT, else the registry's default, else its only entry.
 """
 
 from __future__ import annotations
 
 import os
-import sys
 from pathlib import Path
 from typing import Any
 
@@ -16,49 +19,49 @@ import yaml
 CONFIG_DIR = Path.home() / ".config" / "launchpad"
 CLIENTS_FILE = CONFIG_DIR / "clients.yaml"
 ENV_D_DIR = CONFIG_DIR / "env.d"
+TOKEN_KEY = "GITHUB_TOKEN"
 
 
 class ClientRegistryError(RuntimeError):
     pass
 
 
-def _load_dotenv_file(path: Path) -> None:
-    """Load client secrets from env.d; file values win over ambient env.
+# ── the org's token ──────────────────────────────────────────────────────────
 
-    ``~/.config/launchpad/env.d/<client>.env`` is SSOT for factory PATs on
-    operator machines. Ambient ``GITHUB_TOKEN`` / ``GH_TOKEN`` must not shadow
-    the file (common cause of private-repo 404s when a stale shell export wins).
-    """
-    if not path.is_file():
-        return
-    ambient = os.environ.get("GITHUB_TOKEN", "")
-    try:
-        from dotenv import load_dotenv
 
-        load_dotenv(path, override=True)
-    except ImportError:
+def token_file(org: str) -> Path:
+    return ENV_D_DIR / f"{org}.env"
+
+
+def org_token(org: str) -> str:
+    """The org's setup token from env.d/<org>.env."""
+    path = token_file(org)
+    if path.is_file():
         for line in path.read_text(encoding="utf-8").splitlines():
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
-            if line.startswith("export "):
-                line = line[7:].strip()
-            if "=" not in line:
-                continue
-            key, _, value = line.partition("=")
-            key = key.strip()
-            value = value.strip().strip("'\"")
-            if key:
-                os.environ[key] = value
-    if ambient and os.environ.get("GITHUB_TOKEN", "") != ambient:
-        print(f"note: using GITHUB_TOKEN from {path} (it wins over the exported GITHUB_TOKEN)", file=sys.stderr)
+            key, _, value = line.strip().removeprefix("export ").partition("=")
+            if key.strip() == TOKEN_KEY and value.strip().strip("'\""):
+                return value.strip().strip("'\"")
+    raise ClientRegistryError(f"no setup token for the org {org} ({path}) — run launchpad org add {org}")
+
+
+def write_org_token(org: str, token: str) -> Path:
+    path = token_file(org)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(f"# the setup token of the GitHub org {org} (launchpad org add)\n{TOKEN_KEY}={token}\n")
+    path.chmod(0o600)
+    return path
+
+
+# ── the programmes ───────────────────────────────────────────────────────────
 
 
 def load_clients_registry() -> dict[str, Any]:
     """~/.config/launchpad/clients.yaml, or {} when there is none."""
     if not CLIENTS_FILE.is_file():
         return {}
-    data = yaml.safe_load(CLIENTS_FILE.read_text(encoding="utf-8"))
+    data = yaml.safe_load(CLIENTS_FILE.read_text(encoding="utf-8")) or {}
     if not isinstance(data, dict):
         raise ClientRegistryError(f"expected a mapping in {CLIENTS_FILE}")
     return data
@@ -85,34 +88,60 @@ def resolve_client_id(explicit: str = "") -> str | None:
 
 
 def meta_path(client_id: str) -> Path:
-    """The client's meta clone."""
+    """The programme's meta clone."""
     client = next((c for c in list_clients() if c["id"] == client_id), None)
     if client is None:
         known = ", ".join(c["id"] for c in list_clients()) or "(none)"
-        raise ClientRegistryError(f"unknown client {client_id!r} — known: {known}; edit {CLIENTS_FILE}")
+        raise ClientRegistryError(f"unknown programme {client_id!r} — known: {known}; "
+                                  f"launchpad register {client_id} --meta <its meta clone>")
     path = Path(client["path"]).expanduser().resolve()
     if not path.is_dir():
-        raise ClientRegistryError(f"client {client_id!r}: {path} is not a directory — fix its path in {CLIENTS_FILE}")
+        raise ClientRegistryError(f"programme {client_id!r}: {path} is not a directory — fix its path in {CLIENTS_FILE}")
     return path
 
 
-def apply_client_context(explicit: str = "") -> str | None:
-    """Resolve the client, load its env.d secrets, export LAUNCHPAD_CLIENT; None when no client resolves."""
-    client_id = resolve_client_id(explicit)
-    if client_id:
-        os.environ["LAUNCHPAD_CLIENT"] = client_id
-        _load_dotenv_file(ENV_D_DIR / f"{client_id}.env")
-    return client_id
+def register(client_id: str, meta: Path) -> None:
+    """Add the programme to clients.yaml (the default when it is the first)."""
+    data = load_clients_registry()
+    clients = list(data.get("clients") or [])
+    meta = meta.expanduser().resolve()
+    for c in clients:
+        if c.get("id") == client_id:
+            raise ClientRegistryError(f"{client_id} is registered already ({c.get('path')}) — edit {CLIENTS_FILE} to move it")
+        if c.get("path") and Path(str(c["path"])).expanduser().resolve() == meta:
+            raise ClientRegistryError(f"{meta} is registered already as {c.get('id')}")
+    clients.append({"id": client_id, "path": str(meta)})
+    data["clients"] = clients
+    data.setdefault("default", client_id)
+    CLIENTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CLIENTS_FILE.write_text(yaml.safe_dump(data, sort_keys=False), encoding="utf-8")
+
+
+def programmes() -> list[tuple[str, Path, Any]]:
+    """Every registered programme whose meta clone holds a setup file: (name, meta clone, setup)."""
+    from launchpad.setup_file import SetupError, find_setup_file, load_setup
+    out = []
+    for c in list_clients():
+        path = Path(c["path"]).expanduser()
+        try:
+            out.append((c["id"], path, load_setup(find_setup_file(path))))
+        except (SetupError, OSError):
+            continue
+    return out
 
 
 def format_clients_table() -> str:
     default = str(load_clients_registry().get("default", "")).strip()
+    found = {name: setup for name, _, setup in programmes()}
     clients = list_clients()
     if not clients:
-        return f"No clients configured.\nCreate {CLIENTS_FILE} — see docs/setup-file.md"
-    lines = ["Configured clients:", ""]
+        return "No programmes registered.\nlaunchpad register <name> --meta <meta clone> (docs/kickoff.md)"
+    lines = ["Programmes:", ""]
     for c in clients:
-        secrets = "yes" if (ENV_D_DIR / f"{c['id']}.env").is_file() else "no env.d file"
-        lines += [f"  {c['id']}{' (default)' if c['id'] == default else ''}", f"    meta:    {c['path']}",
-                  f"    secrets: {secrets}", ""]
-    return "\n".join(lines + [f"Registry: {CLIENTS_FILE}", f"Secrets:  {ENV_D_DIR}/<id>.env"])
+        setup = found.get(c["id"])
+        org = setup.org if setup else "(no setup file at its path)"
+        token = ("token: yes" if token_file(setup.org).is_file() else f"token: none — launchpad org add {setup.org}") \
+            if setup else ""
+        lines += [f"  {c['id']}{' (default)' if c['id'] == default else ''}", f"    meta:  {c['path']}",
+                  f"    org:   {org}", *([f"    {token}"] if token else []), ""]
+    return "\n".join(lines + [f"Registry: {CLIENTS_FILE}", f"Tokens:   {ENV_D_DIR}/<org>.env"])

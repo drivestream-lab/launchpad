@@ -1,6 +1,6 @@
-# ~/.config/launchpad/clients.yaml — one entry per programme on this machine.
-#   id:    your name for the programme (env.d/<id>.env holds its token)
-#   path:  the meta clone; the other repos are cloned beside it
+# ~/.config/launchpad/clients.yaml — one entry per programme on this machine (`launchpad register` writes it).
+#   id:    the programme's name (--client <id>)
+#   path:  its meta clone; the other repos are cloned beside it. The org is the setup file's.
 default: example
 clients:
   - id: example

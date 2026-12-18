@@ -1,4 +1,4 @@
-"""GitHub REST + GraphQL client using PAT (GITHUB_TOKEN)."""
+"""GitHub REST + GraphQL client with the org's setup token (a PAT)."""
 
 from __future__ import annotations
 
@@ -76,16 +76,9 @@ def _cached(key: tuple[str, ...], read: Any) -> Any:
 
 
 class GitHubClient:
-    def __init__(self, token: str | None = None, *, dry_run: bool = True) -> None:
-        self.token = token or os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
-        if not self.token:
-            if dry_run:
-                self.token = "dry-run"
-            else:
-                raise GitHubError(
-                    "GITHUB_TOKEN not set. Add it to ~/.config/launchpad/env.d/<client-id>.env "
-                    "or export GITHUB_TOKEN. See docs/join.md."
-                )
+    def __init__(self, token: str, *, dry_run: bool = True) -> None:
+        """`token`: the org's setup token (launchpad org add); launchpad reads no token from the environment."""
+        self.token = token
         self.dry_run = dry_run
         self._rest = httpx.Client(
             base_url="https://api.github.com",
@@ -107,8 +100,6 @@ class GitHubClient:
         self.close()
 
     def whoami(self) -> str:
-        if self.dry_run and self.token == "dry-run":
-            return "dry-run"
         return self.rest("GET", "/user")["login"]
 
     def _request(self, method: str, path: str, *, json_body: dict | None = None, params: dict | None = None,

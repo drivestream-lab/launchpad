@@ -13,6 +13,24 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Changed — the kickoff, the org's token, committed skill links
+
+- The setup token is the org's: `~/.config/launchpad/env.d/<org>.env`, chosen by the setup file's `org:`, the same
+  for `--meta` and `--client`. Launchpad reads no other token (no exported `GITHUB_TOKEN`, no `gh`); `--meta`
+  used to skip the config. python-dotenv is no longer a dependency.
+- The kickoff (docs/kickoff.md, replacing join.md): `launchpad org add <org>` checks a PAT (membership, plan,
+  scopes, a fine-grained token's reads) before storing it; `launchpad register <name> --meta <clone>`; `doctor`
+  names the org's other programmes and the teams they share, and on Windows whether git makes symlinks.
+  `whoami` is gone (`doctor` shows the login).
+- The skill links are committed relative symlinks, so `git clone` + `git submodule update --init` has them with no
+  launchpad; `status` names a link missing, retargeted or not declared. The `.gitignore` block an earlier
+  launchpad wrote is taken out with the next content change.
+
+### Fixed
+
+- A clone whose `prayog-skills` a plain `git pull` left behind a pin move is brought to its branch's commit before
+  the clean check, not refused as having uncommitted changes.
+
 ## [0.5.42-rc.4] — 2026-12-17
 
 ### Fixed
