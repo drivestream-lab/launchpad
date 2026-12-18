@@ -13,6 +13,8 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+## [0.5.42-rc.6] — 2026-12-18
+
 ### Added — orgs under an enterprise
 
 - An org on a GitHub Enterprise Server or `<name>.ghe.com`: `launchpad org add <org> --host HOST` keeps the host
