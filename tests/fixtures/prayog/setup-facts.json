@@ -6,6 +6,7 @@
   "branches": {"integration": "develop", "release": "main"},
   "board": {"name": "example-org Board"},
   "teams": ["pm-team", "pe-team", "backend-devs"],
+  "evaluator": {"credential": "app", "app": "example-prayog"},
   "repos": {
     "example-meta": {"role": "meta", "stack": "meta-pm", "visibility": "public", "status": "live"},
     "example-api": {"role": "service", "stack": "python-backend", "visibility": "public", "status": "live",

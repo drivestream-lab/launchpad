@@ -23,10 +23,10 @@ HEAD = "b" * 40
 PARENT = "c" * 40
 V = "0.5.41-rc.1"
 TAG = f"v{V}"
-CONTRACT = "manifest_schema 1"
+CONTRACT = "manifest_schema 2"
 PYPROJECT = '[project]\nname = "launchpad"\nversion = "0.5.41rc1"\n'
 INIT = '"""Launchpad.\n\nv0.5.41-rc.1 — sdd-delivery/v3.\n"""\n\n__version__ = "0.5.41rc1"\n'
-CONTRACT_PY = 'SUPPORTED_MANIFEST_SCHEMAS = (1,)\n'
+CONTRACT_PY = 'SUPPORTED_MANIFEST_SCHEMAS = (2,)\n'
 README = f"applies any prayog-skills release whose manifest is **`{CONTRACT}`**.\n"
 CHANGELOG = f"## [Unreleased]\n\n## [{V}] — 2026-12-16\n"
 PR_JSON = f'[{{"number":9,"baseRefName":"contract-v3","mergeCommit":{{"oid":"{SHA}"}},"headRefOid":"{HEAD}"}}]'

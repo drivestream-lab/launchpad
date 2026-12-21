@@ -10,7 +10,10 @@ from typing import Any
 
 from launchpad.github_client import GitHubError
 
-APP_IDS = {"github-actions": 15368}
+APP_IDS = {"github-actions": 15368, "example-prayog": 900001}
+# The evaluator App's permissions as installed on the org (a test narrows them).
+EVALUATOR_PERMISSIONS = {"contents": "read", "pull_requests": "write", "members": "read", "issues": "write",
+                         "statuses": "write", "metadata": "read"}
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -32,7 +35,14 @@ class FakeGitHub:
         self.branches_at_ruleset: dict[str, set[str]] = {}
         self._ids = itertools.count(100)
         self.templates: set[str] = set()
-        self.org_secrets: set[str] = set()
+        # the org's App installations (slug → installation), each repo's Environments, their branch policies,
+        # variables and the secrets a person stored (repo, environment, name)
+        self.installations: dict[str, dict] = {"example-prayog": {
+            "id": 7001, "app_id": APP_IDS["example-prayog"], "app_slug": "example-prayog",
+            "repository_selection": "all", "permissions": dict(EVALUATOR_PERMISSIONS)}}
+        self.installed_on: dict[int, set[str]] = {}
+        self.environments: dict[tuple[str, str], dict] = {}
+        self.env_secrets: set[tuple[str, str, str]] = set()
         self.members: dict[str, list[str]] = {}
         self.issues: dict[str, list[dict]] = {}
         # the token: its login, its org membership, the org's plan, a classic token's scopes (None: fine-grained)
@@ -111,7 +121,27 @@ class FakeGitHub:
             (r"/user/memberships/orgs/{o}", ("GET", lambda b, p: {"state": "active", "role": self.role})),
             (r"/orgs/{o}", ("GET", lambda b, p: {"login": self.org, "plan": {"name": self.plan}})),
             (r"/orgs/{o}/teams", ("GET", lambda b, p: [{"slug": t} for t in self.teams])),
-            (r"/orgs/{o}/actions/secrets", ("GET", lambda b, p: {"secrets": [{"name": n} for n in self.org_secrets]})),
+            (r"/orgs/{o}/installations", ("GET", lambda b, p: {"installations": list(self.installations.values())})),
+            (r"/user/installations/(\d+)/repositories", ("GET", lambda b, p, i: {"repositories": self._page(
+                [{"name": n} for n in sorted(self.installed_on.get(int(i), set()))], p)})),
+            (r"/repos/{o}/([^/]+)/environments/([^/]+)", ("GET", lambda b, p, r, e: self._have(
+                (r, e) in self.environments, {"name": e, **{k: v for k, v in self.environments.get((r, e), {}).items()
+                                                            if k == "deployment_branch_policy"}}))),
+            (r"/repos/{o}/([^/]+)/environments/([^/]+)", ("PUT", self._put_environment)),
+            (r"/repos/{o}/([^/]+)/environments/([^/]+)/deployment-branch-policies", ("GET", lambda b, p, r, e: {
+                "branch_policies": list(self.environments[(r, e)]["branches"].values())})),
+            (r"/repos/{o}/([^/]+)/environments/([^/]+)/deployment-branch-policies", ("POST", self._post_branch_policy)),
+            (r"/repos/{o}/([^/]+)/environments/([^/]+)/deployment-branch-policies/(\d+)", ("DELETE", lambda b, p, r, e, i:
+                self.environments[(r, e)]["branches"].pop(int(i)) and {})),
+            (r"/repos/{o}/([^/]+)/environments/([^/]+)/variables/([^/]+)", ("GET", lambda b, p, r, e, n: self._have(
+                n in self.environments.get((r, e), {}).get("variables", {}),
+                {"name": n, "value": self.environments.get((r, e), {}).get("variables", {}).get(n)}))),
+            (r"/repos/{o}/([^/]+)/environments/([^/]+)/variables", ("POST", lambda b, p, r, e:
+                self.environments[(r, e)]["variables"].__setitem__(b["name"], b["value"]))),
+            (r"/repos/{o}/([^/]+)/environments/([^/]+)/variables/([^/]+)", ("PATCH", lambda b, p, r, e, n:
+                self.environments[(r, e)]["variables"].__setitem__(n, b["value"]))),
+            (r"/repos/{o}/([^/]+)/environments/([^/]+)/secrets/([^/]+)", ("GET", lambda b, p, r, e, n: self._have(
+                (r, e) in self.environments and (r, e, n) in self.env_secrets, {"name": n}))),
             (r"/repos/{o}/([^/]+)", ("GET", self._get_repo)),
             (r"/repos/{o}/([^/]+)/actions/permissions", ("GET", lambda b, p, r: self.actions.get(
                 r, {"enabled": True, "allowed_actions": "all"}))),
@@ -129,8 +159,6 @@ class FakeGitHub:
                 (t, r) in self.access, {"permissions": {self.access.get((t, r), ""): True}}))),
             (r"/orgs/{o}/teams/([^/]+)/members", ("GET", lambda b, p, t: self._have(
                 t in self.teams, self.members.get(t, [])[:int(p.get("per_page") or 30)]))),
-            (r"/repos/{o}/([^/]+)/actions/organization-secrets", ("GET", lambda b, p, r: {
-                "secrets": [{"name": n} for n in sorted(self.org_secrets)]})),
             (r"/orgs/{o}/teams/([^/]+)/repos/{o}/([^/]+)", ("PUT", lambda b, p, t, r: self.access.__setitem__((t, r), b["permission"]))),
             (r"/repos/{o}/([^/]+)/branches/([^/]+)", ("GET", lambda b, p, r, br: self._have(br in self.branches(r), {}))),
             (r"/repos/{o}/([^/]+)/git/ref/heads/(.+)", ("GET", lambda b, p, r, br: {
@@ -200,6 +228,16 @@ class FakeGitHub:
     def _generate(self, b, p, owner, template):
         self.templates.add(f"{owner}/{template}")
         self.add_repo(b["name"], "private" if b.get("private") else "public", {"FOUNDATION.md": f"from {template}\n"})
+        return {}
+
+    def _put_environment(self, b, p, r, e):
+        env = self.environments.setdefault((r, e), {"branches": {}, "variables": {}})
+        env["deployment_branch_policy"] = b.get("deployment_branch_policy")
+        return {}
+
+    def _post_branch_policy(self, b, p, r, e):
+        i = next(self._ids)
+        self.environments[(r, e)]["branches"][i] = {"id": i, "name": b["name"], "type": b["type"]}
         return {}
 
     def _post_ruleset(self, b, p, r):

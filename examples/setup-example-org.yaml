@@ -7,11 +7,14 @@ org: example-org
 code_host: github
 prayog:                                   # the programme's default pin; a repo may set its own
   source: https://github.com/drivestream-lab/prayog-skills.git
-  ref: v3.0.0-rc.9.1
+  ref: v3.0.0-rc.9.2                      # manifest_schema 2: this launchpad refuses an older pin
   channel: pre-release                    # status compares each pin with its channel's newest
 branches: {integration: develop, release: main}
 board: {name: example-org Board}          # add number: N once the board exists, to pin it
 teams: [pm-team, pe-team, backend-devs]   # members are added by hand in GitHub
+evaluator:                                # what posts the prayog check (docs/setup-file.md)
+  credential: app                         # app (the default: the check is pinned to it) | token
+  app: example-org-prayog                 # the programme's GitHub App, created and installed by the org owner
 stacks:
   python-backend:
     template: example-org/python-template # the foundation of a new repo (its first commit)
@@ -30,4 +33,4 @@ repos:
     role: service
     stack: python-backend
     status: planned
-    prayog: {ref: v3.0.0-rc.9.2}          # this repo moves ahead of the programme default
+    prayog: {ref: v3.0.0-rc.9.3}          # this repo moves ahead of the programme default

@@ -1,12 +1,14 @@
 """The GitHub adapter: makes a repo's forge state what its manifest declares. Each `sync_*` compares desired with
 live and returns one line per difference; with `apply` it also makes the change. `status` runs them without
 `apply`, so drift and apply are one comparison. The only translation here is GitHub's ids for the manifest's
-symbolic names (a team or App slug, a repository role); no rule is decided here."""
+symbolic names (a team or App slug, a repository role); no rule is decided here. A `refused:` line is a promise of
+the manifest that cannot hold yet (the evaluator's credential): the repo's protection waits for it."""
 from __future__ import annotations
 
 from typing import Any, Callable
 
 from launchpad.github_client import GitHubError
+from launchpad.pins import ACCESS_LEVELS
 
 REPOSITORY_ROLE_IDS = {"maintain": 2, "write": 4, "admin": 5}
 ACTOR_TYPES = {"org-admin": "OrganizationAdmin", "team": "Team", "integration": "Integration",
@@ -87,22 +89,10 @@ def sync_teams(gh: Any, org: str, repo: str, teams: list[str], access: dict[str,
 
 def manual_steps(gh: Any, org: str, repo: str, steps: list[dict[str, Any]]) -> list[str]:
     """The manifest's manual steps a person has not done yet, read live where GitHub lets the token read them;
-    launchpad never does them (an org secret, a team's people)."""
+    launchpad never does them (a team's people)."""
     out: list[str] = []
     for step in steps:
-        if step["kind"] == "secret":
-            try:
-                org_secrets = get(gh, f"/repos/{org}/{repo}/actions/organization-secrets", per_page=100) or {}
-                done = any(s.get("name") == step["name"] for s in org_secrets.get("secrets") or []) or \
-                    get(gh, f"/repos/{org}/{repo}/actions/secrets/{step['name']}") is not None
-            except GitHubError as e:
-                if e.status != 403:
-                    raise
-                out.append(f"manual: secret {step['name']}: this token cannot read secrets — if it is not set, {step['fix']}")
-                continue
-            if not done:
-                out.append(f"manual: secret {step['name']}: not set — {step['fix']}")
-        elif step["kind"] == "team-members":
+        if step["kind"] == "team-members":
             empty = [t for t in step["teams"] if not get(gh, f"/orgs/{org}/teams/{t}/members", per_page=1)]
             if empty:
                 out.append(f"manual: team{'s' if len(empty) > 1 else ''} {', '.join(empty)}: no members — {step['fix']}")
@@ -191,7 +181,7 @@ def github_ruleset(gh: Any, org: str, rs: dict[str, Any]) -> dict[str, Any]:
         r = {**r, "parameters": dict(r["parameters"])} if "parameters" in r else dict(r)
         if r["type"] == "required_status_checks":
             r["parameters"]["required_status_checks"] = [
-                {"context": c["context"], "integration_id": app_id(gh, c["app"])}
+                {"context": c["context"], **({"integration_id": app_id(gh, c["app"])} if c.get("app") else {})}
                 for c in r["parameters"]["required_status_checks"]]
         rules.append(r)
     return {"name": rs["name"], "target": rs["target"], "enforcement": rs["enforcement"],
@@ -259,6 +249,113 @@ def sync_event_policies(gh: Any, org: str, repo: str, policies: list[dict[str, A
             do(apply, f"event policy {p['name']}: differs",
                 lambda p=p, pid=pid: gh.rest("PUT", f"/repos/{org}/{repo}/actions/policies/{pid}", json_body=p), out)
     return out
+
+
+# ── the evaluator's credential ───────────────────────────────────────────────
+
+LEVELS = {level: n for n, level in enumerate(ACCESS_LEVELS, 1)}
+
+
+def app_installation(gh: Any, org: str, cred: dict[str, Any]) -> dict[str, Any]:
+    """The org's installation of the credential's App, its permissions covering the declared ones; ForgeError naming
+    the fix otherwise (launchpad cannot create or install an App: a person does, once per programme)."""
+    slug = cred["app"]
+    if not get(gh, f"/apps/{slug}"):
+        raise ForgeError(f"evaluator: GitHub App {slug} does not exist — create it (docs/kickoff.md), or fix "
+                         f"evaluator.app in the setup file")
+    listed = (get(gh, f"/orgs/{org}/installations", per_page=100) or {}).get("installations") or []
+    inst = next((i for i in listed if i.get("app_slug") == slug), None)
+    if inst is None:
+        raise ForgeError(f"evaluator: GitHub App {slug} is not installed on {org} — install it on the programme's repos")
+    have = inst.get("permissions") or {}
+    lacking = [f"{k}: {v}" for k, v in cred["permissions"].items() if LEVELS.get(have.get(k), 0) < LEVELS[v]]
+    if lacking:
+        raise ForgeError(f"evaluator: GitHub App {slug} lacks {', '.join(lacking)} on {org} — grant it in the App's "
+                         f"permissions, then accept the change on the org's installation")
+    return inst
+
+
+def _app_reaches(gh: Any, repo: str, inst: dict[str, Any]) -> bool | None:
+    """The App's installation reaches the repo (None: this token cannot read its selected repos)."""
+    if inst.get("repository_selection") == "all":
+        return True
+    try:
+        for page in range(1, 1000):
+            got = (get(gh, f"/user/installations/{inst['id']}/repositories", per_page=100, page=page) or {})
+            names = [r.get("name") for r in got.get("repositories") or []]
+            if repo in names:
+                return True
+            if len(names) < 100:
+                return False
+    except GitHubError as e:
+        if e.status not in (401, 403):
+            raise
+        return None
+    return False
+
+
+def sync_evaluator(gh: Any, org: str, repo: str, branch: str, evaluator: dict[str, Any], inst: dict[str, Any] | None,
+                   apply: bool) -> tuple[list[str], list[str]]:
+    """(changes, refusals) of the evaluator's credential in the repo: its Environment, limited to the default branch
+    (a pull request's own workflow cannot use it), the App's id as its variable, the App reaching the repo, and the
+    secrets a person stores in it. A refusal names what is missing and its fix."""
+    cred, out, refused = evaluator["credential"], [], []
+    env = cred["environment"]
+    base = f"/repos/{org}/{repo}/environments/{env}"
+    policy = {"protected_branches": False, "custom_branch_policies": True}
+
+    def limit() -> None:
+        gh.rest("PUT", base, json_body={"deployment_branch_policy": policy})
+
+    def only() -> None:
+        gh.rest("POST", f"{base}/deployment-branch-policies", json_body={"name": branch, "type": "branch"})
+    got = get(gh, base)
+    if got is None:
+        do(apply, f"environment {env}: missing (create it, limited to {branch})", lambda: (limit(), only()), out)
+    else:
+        if got.get("deployment_branch_policy") != policy:
+            do(apply, f"environment {env}: not limited to chosen branches (limit it)", limit, out)
+        have = (get(gh, f"{base}/deployment-branch-policies", per_page=100) or {}).get("branch_policies") or []
+        for bp in have:
+            if (bp.get("name"), bp.get("type", "branch")) != (branch, "branch"):
+                do(apply, f"environment {env}: deploys from {bp.get('name')} (remove it)",
+                   lambda bp=bp: gh.rest("DELETE", f"{base}/deployment-branch-policies/{bp['id']}"), out)
+        if not any((bp.get("name"), bp.get("type", "branch")) == (branch, "branch") for bp in have):
+            do(apply, f"environment {env}: does not deploy from {branch} (add it)", only, out)
+    what = "the App's private key" if cred["kind"] == "app" else f"a token with {_grants(cred)}"
+    fix = f"store {what} in it: gh secret set <name> --env {env} --repo {org}/{repo}"
+    if inst is not None:
+        var, value = cred["app_id_variable"], str(inst["app_id"])
+        now = (get(gh, f"{base}/variables/{var}") if got else None) or {}
+        if now.get("value") != value:
+            body = {"name": var, "value": value}
+            do(apply, f"environment {env}: variable {var} {'missing' if not now else 'differs'} (the App's id)",
+               (lambda: gh.rest("PATCH", f"{base}/variables/{var}", json_body=body)) if now else
+               (lambda: gh.rest("POST", f"{base}/variables", json_body=body)), out)
+        reaches = _app_reaches(gh, repo, inst)
+        if reaches is None:
+            out.append(f"manual: evaluator: this token cannot read which repos GitHub App {cred['app']} is installed "
+                       f"on — if {repo} is not one, add it to the App's installation")
+        elif not reaches:
+            refused.append(f"evaluator: GitHub App {cred['app']} is not installed on {repo} — add {repo} to the App's "
+                           f"installation on {org}")
+    for name in cred["secrets"]:
+        try:
+            present = (got is not None or apply) and get(gh, f"{base}/secrets/{name}") is not None
+        except GitHubError as e:
+            if e.status != 403:
+                raise
+            out.append(f"manual: evaluator: this token cannot read the {env} environment's secrets — if {name} is "
+                       f"not in it, {fix.replace('<name>', name)}")
+            continue
+        if not present:
+            refused.append(f"evaluator: secret {name} is not in the {env} environment of {repo} — "
+                           f"{fix.replace('<name>', name)}")
+    return out, refused
+
+
+def _grants(cred: dict[str, Any]) -> str:
+    return ", ".join(f"{k}: {v}" for k, v in cred["permissions"].items()) + " on every programme repo"
 
 
 # ── the board ────────────────────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 """apply, add-repo, archive-repo and status over one programme: every managed repo rendered by its own pin, its
 content landed through a pull request (or as the first commit of a repo created in this run), then its forge state.
 Protection waits until the repo's content is on its default branch, so a required check never blocks the pull
-request that brings its workflow."""
+request that brings its workflow, and until the evaluator's credential is in place, so its check can be posted."""
 from __future__ import annotations
 
 import os
@@ -25,6 +25,17 @@ class Programme:
     checkouts: dict[str, pins.Checkout] = field(default_factory=dict)
     ids_taken: list[str] = field(default_factory=list)  # the item ids this run gave to change requests
     _ids_in_use: str | None = None
+    _installations: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+    def installation(self, name: str) -> dict[str, Any] | None:
+        """The org's installation of the App that posts the repo's evaluator check (None for a token); refused with
+        a ForgeError when the App is missing, not installed or short of a permission the pin declares."""
+        cred = self.rendered[name].manifest["evaluator"]["credential"]
+        if cred["kind"] != "app":
+            return None
+        if cred["app"] not in self._installations:
+            self._installations[cred["app"]] = github.app_installation(self.gh, self.setup.org, cred)
+        return self._installations[cred["app"]]
 
     @property
     def workspace(self) -> Path:
@@ -160,7 +171,12 @@ def forge(p: Programme, name: str, *, protect: bool, apply: bool) -> list[str]:
     out += github.sync_labels(p.gh, org, name, m["labels"], apply)
     out += github.sync_event_policies(p.gh, org, name, m["github"]["event_policies"], apply)
     out += github.manual_steps(p.gh, org, name, m["manual_steps"])
-    if protect:
+    changes, refused = github.sync_evaluator(p.gh, org, name, m["default_branch"], m["evaluator"], p.installation(name),
+                                             apply)
+    out += changes + [f"refused: {x}" for x in refused]
+    if protect and refused:
+        out.append("protection: refused until the evaluator's credential is in place — then run apply again")
+    elif protect:
         out += github.sync_branches(p.gh, org, name, m, apply)
         out += github.sync_rulesets(p.gh, org, name, m["github"]["rulesets"], apply)
     elif github.get(p.gh, f"/repos/{org}/{name}/rulesets"):
@@ -183,6 +199,9 @@ def apply_programme(p: Programme, repos: list[str], apply: bool) -> dict[str, li
         if name not in p.rendered:
             r = p.setup.repo(name)
             raise SetupError(f"repos.{name}", f"is {r.status}", "only planned and live repos are applied")
+    for name in repos or list(p.rendered):
+        p.installation(name)  # the App is refused before anything changes
+    for name in repos or list(p.rendered):
         lines: list[str] = []
         exists = github.get(p.gh, f"/repos/{p.setup.org}/{name}") is not None
         if not exists:
@@ -202,6 +221,7 @@ def add_repo(p: Programme, name: str, apply: bool) -> list[str]:
     r = p.setup.repo(name)
     if not r.managed:
         raise SetupError(f"repos.{name}", f"is {r.status}", "set it to planned or live to add it")
+    p.installation(name)  # the App is refused before anything changes
     existed = github.get(p.gh, f"/repos/{p.setup.org}/{name}") is not None
     out = github.sync_repo(p.gh, p.setup.org, name, r.visibility,
                            p.setup.stacks[r.stack].template if r.stack in p.setup.stacks else "", apply)

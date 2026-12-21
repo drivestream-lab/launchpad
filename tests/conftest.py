@@ -23,6 +23,7 @@ prayog: {source: PIN, ref: REF}
 branches: {integration: develop, release: main}
 board: {name: example-org Board}
 teams: [pm-team, pe-team, backend-devs]
+evaluator: {credential: app, app: example-prayog}
 stacks:
   python-backend:
     ci_checks: {integration: [ci], feature: [ci], release: [ci]}
@@ -64,7 +65,7 @@ def git(cwd: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, check=True).stdout.strip()
 
 
-def make_pin(root: Path, version: str, *, manifest_schema: int = 1, edit=None) -> Path:
+def make_pin(root: Path, version: str, *, manifest_schema: int = 2, edit=None) -> Path:
     """A prayog-skills repo tagged v<version>: VERSION, the lock, bin/prayog, the skills the manifests name."""
     pin = root / "prayog-skills"
     if not pin.exists():
@@ -107,9 +108,6 @@ class World:
         if commit:
             git(self.meta, "commit", "-qam", "setup")
 
-    def seen(self, repo: str) -> dict:
-        return json.loads((self.pin / "seen" / f"{repo}.json").read_text())
-
 
 @pytest.fixture(autouse=True)
 def _env(monkeypatch, tmp_path):
@@ -129,7 +127,8 @@ def world(tmp_path, monkeypatch) -> World:
     monkeypatch.setenv("LAUNCHPAD_GIT_BASE", f"file://{remotes}")
     pin = make_pin(tmp_path / "upstream", "3.0.0-rc.9.1")
     gh = FakeGitHub(remotes, ORG)
-    gh.org_secrets.add("PRAYOG_POLICY_TOKEN")  # the manual steps, done by a person
+    # a person stored the App's key in each repo's environment (launchpad creates the environment)
+    gh.env_secrets |= {(r, "prayog", "PRAYOG_APP_KEY") for r in ("example-meta", "example-api", "example-web")}
     gh.members.update({"pm-team": ["pm"], "pe-team": ["pe"]})
     files = {f".prayog/{p.name}": p.read_text() for p in (PRAYOG / ".prayog").iterdir()}
     files[f".prayog/setup-{ORG}.yaml"] = SETUP.replace("PIN", str(pin)).replace("REF", "v3.0.0-rc.9.1")

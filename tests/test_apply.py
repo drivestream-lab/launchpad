@@ -41,7 +41,8 @@ def test_rulesets_resolve_symbolic_ids_and_the_event_policies_apply_as_given(wor
     integration = next(r for r in world.gh.rulesets["example-api"].values() if r["name"] == "sdd-governed-integration")
     assert integration["bypass_actors"] == [{"actor_id": 1, "actor_type": "OrganizationAdmin", "bypass_mode": "always"}]
     checks = next(r for r in integration["rules"] if r["type"] == "required_status_checks")
-    assert {"context": "policy-gate", "integration_id": 15368} in checks["parameters"]["required_status_checks"]
+    assert {"context": "prayog", "integration_id": 900001} in checks["parameters"]["required_status_checks"], \
+        "the evaluator's check is pinned to the App that posts it"
     assert list(world.gh.policies["example-api"].values()) == API["github"]["event_policies"]
     assert set(world.gh.labels["example-api"]) == {l["name"] for l in API["labels"]}
 
@@ -135,28 +136,31 @@ def test_apply_refuses_off_the_integration_branch(world) -> None:
         programme.apply_programme(load(world), [], apply=False)
 
 
-def test_an_unsupported_manifest_schema_is_refused(world) -> None:
-    make_pin(world.pin.parent, "4.0.0", manifest_schema=2)
+@pytest.mark.parametrize("schema", [1, 3])
+def test_an_unsupported_manifest_schema_is_refused(world, schema) -> None:
+    """Schema 1 is the pin before the evaluator's credential and the owned files: refused, no compatibility."""
+    make_pin(world.pin.parent, "4.0.0", manifest_schema=schema)
     world.write_setup(world.setup_text().replace("ref: v3.0.0-rc.9.1", "ref: v4.0.0"))
-    with pytest.raises(SetupError, match="speaks manifest_schema 2 — this launchpad applies 1"):
+    with pytest.raises(SetupError, match=f"speaks manifest_schema {schema} — this launchpad applies 2"):
         load(world)
 
 
 def test_pins_of_mixed_manifest_schemas_are_refused(world, monkeypatch) -> None:
     from launchpad import pins
-    make_pin(world.pin.parent, "4.0.0", manifest_schema=2)
-    monkeypatch.setattr(pins, "SUPPORTED_MANIFEST_SCHEMAS", (1, 2))
+    make_pin(world.pin.parent, "4.0.0", manifest_schema=3)
+    monkeypatch.setattr(pins, "SUPPORTED_MANIFEST_SCHEMAS", (2, 3))
     world.write_setup(world.setup_text().replace("role: service\n", "role: service\n    prayog: {ref: v4.0.0}\n"))
-    with pytest.raises(SetupError, match=r"the pins mix manifest_schema \(example-api 2, example-meta 1\)"):
+    with pytest.raises(SetupError, match=r"the pins mix manifest_schema \(example-api 3, example-meta 2\)"):
         load(world)
 
 
-def test_a_manifest_without_a_key_launchpad_applies_is_refused(world) -> None:
+@pytest.mark.parametrize("key", ["manual_steps", "evaluator", "owned"])
+def test_a_manifest_without_a_key_launchpad_applies_is_refused(world, key) -> None:
     def older(name, m):
-        del m["manual_steps"]
+        del m[key]
     make_pin(world.pin.parent, "3.0.0-rc.9.2", edit=older)
     world.write_setup(world.setup_text().replace("ref: v3.0.0-rc.9.1", "ref: v3.0.0-rc.9.2"))
-    with pytest.raises(RenderError, match="has no manual_steps — raise repos.example-(meta|api).prayog.ref"):
+    with pytest.raises(RenderError, match=f"has no {key} — raise repos.example-(meta|api).prayog.ref"):
         load(world)
 
 
@@ -278,40 +282,14 @@ def test_team_access_is_read_with_the_repository_media_type(world) -> None:
 
 
 def test_the_manual_steps_not_done_are_named_with_their_fix(world) -> None:
-    """The org secret and the decider teams' people are a person's to do; add-repo names each one not done
-   , from the manifest — launchpad knows no secret's name."""
-    world.gh.org_secrets.clear()
+    """The decider teams' people are a person's to do; add-repo names each team with none, from the manifest."""
     world.gh.members["pe-team"] = []
     out = programme.add_repo(load(world), "example-api", apply=True)
-    secret, members = API["manual_steps"]
-    assert f"manual: secret {secret['name']}: not set — {secret['fix']}" in out
+    (members,) = API["manual_steps"]
     assert f"manual: team pe-team: no members — {members['fix']}" in out
-    world.gh.org_secrets.add(secret["name"])
     world.gh.members["pe-team"] = ["pe"]
     out = programme.apply_programme(load(world), ["example-api"], apply=True)["example-api"]
     assert not [l for l in out if l.startswith("manual:")]
-
-
-def test_a_repo_secret_counts_and_a_secret_the_token_cannot_read_is_said_so(world, monkeypatch) -> None:
-    from launchpad import github
-    from launchpad.github_client import GitHubError
-    world.gh.org_secrets.clear()
-    steps = [API["manual_steps"][0]]
-    real = world.gh.rest
-
-    def repo_secret(method, path, **kw):
-        if path.endswith("/actions/secrets/PRAYOG_POLICY_TOKEN"):
-            return {"name": "PRAYOG_POLICY_TOKEN"}
-        return real(method, path, **kw)
-    monkeypatch.setattr(world.gh, "rest", repo_secret)
-    assert github.manual_steps(world.gh, "example-org", "example-api", steps) == []
-
-    def forbidden(method, path, **kw):
-        raise GitHubError("forbidden", 403, "")
-    monkeypatch.setattr(world.gh, "rest", forbidden)
-    out = github.manual_steps(world.gh, "example-org", "example-api", steps)
-    assert out == [f"manual: secret PRAYOG_POLICY_TOKEN: this token cannot read secrets — if it is not set, "
-                   f"{steps[0]['fix']}"]
 
 
 def test_a_manual_step_launchpad_cannot_check_is_shown_as_given(world) -> None:

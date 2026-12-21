@@ -1,6 +1,7 @@
 """Write a manifest's repo content into a local clone: its files, folders and empty files, the prayog-skills pin as a
 submodule, and the skills it names linked where each runtime looks for them. The links are committed (relative
-symlinks into the submodule), so a clone with its submodule has them. Nothing here reads what a file says."""
+symlinks into the submodule), so a clone with its submodule has them. A file the render owns (`owned`) that it no
+longer produces is removed. Nothing here reads what a file says."""
 from __future__ import annotations
 
 import os
@@ -10,6 +11,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from launchpad.pins import owned
 from launchpad.setup_file import Pin
 
 PRAYOG_DIR = "prayog-skills"
@@ -38,7 +40,8 @@ def git(repo: Path, *args: str, check: bool = True) -> str:
 
 
 def plan_ref(repo: Path, ref: str, manifest: dict[str, Any], links: dict[str, str]) -> Changes:
-    """Compare the manifest's files, folders and empty files, and the skill links, with a commit (no checkout)."""
+    """Compare the manifest's files, folders and empty files, and the skill links, with a commit (no checkout). An
+    owned file the manifest does not hold is not declared, like a link it does not name."""
     out = Changes()
     tree = set(git(repo, "ls-tree", "-r", "--name-only", ref).splitlines())
     for path, text in manifest["files"].items():
@@ -66,11 +69,21 @@ def plan_ref(repo: Path, ref: str, manifest: dict[str, Any], links: dict[str, st
         elif have[path] != target:
             out.changed.append(path)
     out.removed += sorted(set(have) - set(links))
+    out.removed += retired(manifest, tree)
     return out
 
 
+def retired(manifest: dict[str, Any], paths: set[str] | list[str]) -> list[str]:
+    """The paths the render owns that it no longer produces."""
+    return sorted(p for p in paths if p not in manifest["files"] and owned(manifest, p))
+
+
 def write_files(repo: Path, manifest: dict[str, Any]) -> None:
-    """The manifest's files (its text, as given), folders (kept with .gitkeep) and empty files (created if missing)."""
+    """The manifest's files (its text, as given), folders (kept with .gitkeep) and empty files (created if missing);
+    the tracked files it owns and no longer produces removed (staged)."""
+    gone = retired(manifest, git(repo, "ls-files").splitlines())
+    if gone:
+        git(repo, "rm", "-q", "--", *gone)
     for path, text in manifest["files"].items():
         f = repo / path
         f.parent.mkdir(parents=True, exist_ok=True)
