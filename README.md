@@ -5,9 +5,10 @@
 Launchpad creates the repos, teams and board, and mounts prayog-skills into every repo. It never interprets a
 delivery rule: each repo's own prayog pin renders that repo's manifest (`prayog render-setup`, run as a separate
 process), and launchpad applies it as given — the policy files and evaluator, workflows, CODEOWNERS, issue forms,
-labels, protected branches and their required checks, Actions event policies, and the board.
+labels, protected branches and their required checks, Actions event policies, and the board — and provisions the
+credential the evaluator's check is posted with (a GitHub App by default, kept in an Environment per repo).
 
-Launchpad releases on its own line; it applies any prayog-skills release whose manifest is **`manifest_schema 1`**.
+Launchpad releases on its own line; it applies any prayog-skills release whose manifest is **`manifest_schema 2`**.
 
 ## Install
 
@@ -26,7 +27,7 @@ launchpad --help
 | `launchpad archive-repo NAME` | archives a repo the setup file marks `archived` |
 | `launchpad org add ORG [--host H]` | the kickoff: stores the org's setup token (a PAT), and its GitHub host if not github.com, once it is checked |
 | `launchpad register NAME --meta M` | the kickoff: names the programme whose meta clone is `M` |
-| `launchpad doctor` | the org's token, what the setup needs of each repo and team, the Actions policy, the org's other programmes |
+| `launchpad doctor` | the org's token, the evaluator's App, what the setup needs of each repo and team, the Actions policy, the org's other programmes |
 | `launchpad clients` | the programmes on this machine, each with its org |
 
 Only whoever sets programmes up runs launchpad, with the org's token (`~/.config/launchpad/env.d/<org>.env`).
@@ -37,7 +38,7 @@ clone's integration branch: what is applied is what was merged.
 
 | File | Owner | Holds |
 |---|---|---|
-| `<meta>/.prayog/setup-<org>.yaml` | launchpad | the setup facts: org, repos, stacks, teams, branches, board, prayog pins ([docs/setup-file.md](docs/setup-file.md)) |
+| `<meta>/.prayog/setup-<org>.yaml` | launchpad | the setup facts: org, repos, stacks, teams, branches, board, prayog pins, the evaluator's credential ([docs/setup-file.md](docs/setup-file.md)) |
 | `<meta>/.prayog/delivery-<org>.yaml` | prayog | the delivery rules |
 | `<meta>/.prayog/service-catalog-<org>.yaml` | prayog | delivery knowledge per repo |
 
@@ -46,7 +47,7 @@ clone's integration branch: what is applied is what was merged.
 | You | Read |
 |---|---|
 | Stand up a new programme, add a repo | [docs/bootstrap.md](docs/bootstrap.md) |
-| Kick a programme off: the org's token, the programme on this machine | [docs/kickoff.md](docs/kickoff.md) |
+| Kick a programme off: the org's token, the programme on this machine, the evaluator's App | [docs/kickoff.md](docs/kickoff.md) |
 | What a setup key means | [docs/setup-file.md](docs/setup-file.md) |
 | Moving from the governance and harness files | [docs/migration-setup-file.md](docs/migration-setup-file.md) |
 | Hack on or release launchpad | [docs/contributing.md](docs/contributing.md) |

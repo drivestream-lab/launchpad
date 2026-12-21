@@ -13,10 +13,10 @@ bin/launchpad --help
 |---|---|
 | `launchpad/setup_file.py` | the setup file: schema, refusals, the facts handed to the renderer |
 | `launchpad/pins.py` | each repo's pin: fetched once per commit, its renderer run as a separate process, `manifest_schema` checks, channel versions |
-| `launchpad/mount.py` | a manifest's content in a clone: files, folders, the pin as a submodule, skill links |
-| `launchpad/github.py` | the GitHub adapter: one `sync_*` per resource, a plan without `apply` and the change with it |
+| `launchpad/mount.py` | a manifest's content in a clone: files, folders, the pin as a submodule, skill links; owned files the pin no longer writes removed |
+| `launchpad/github.py` | the GitHub adapter: one `sync_*` per resource, a plan without `apply` and the change with it; the evaluator's App, Environment and secrets |
 | `launchpad/programme.py` | `apply`, `add-repo`, `archive-repo`, `status` |
-| `launchpad/kickoff.py` | the kickoff: what the org's token may do, what the setup needs of each repo and team, the Actions policy |
+| `launchpad/kickoff.py` | the kickoff: what the org's token may do, the evaluator's App, what the setup needs of each repo and team, the Actions policy |
 | `launchpad/cli.py`, `clients.py`, `github_client.py` | the commands; the org tokens and the programme registry; the REST and GraphQL client, its host and the org-policy refusals |
 
 Launchpad never imports prayog and never decides a rule: a change that needs a delivery rule belongs in

@@ -2,7 +2,7 @@
 
 Run once when a programme starts, by its PM — or by an org owner on the programme's behalf. Only whoever sets
 programmes up runs launchpad; developers, deciders and agents never need it (each works on GitHub as themselves:
-the policy checks count an approval only from a decider who did not author the change).
+the pin's check counts an Approve only from a decider who did not author the change).
 
 One GitHub org may hold many programmes. The token belongs to the org and is stored once; each programme is a
 meta clone on this machine.
@@ -32,11 +32,12 @@ Repository permissions:
 | Permission | Access | What launchpad does with it |
 |---|---|---|
 | Administration | Read and write | creates repos (from a stack's template too), sets visibility and the default branch, rulesets, the repo's Actions event policies, gives teams access; reads the Actions policy (`doctor`) |
+| Environments | Read and write | creates the evaluator's Environment, limits it to the default branch, stores the App's id in it |
 | Contents | Read and write | reads branches and the integration branch's merges (ids in use), creates the change-request branch |
-| Workflows | Read and write | that branch carries the policy workflows: GitHub refuses a ref with workflow files without it |
+| Workflows | Read and write | that branch carries the pin's workflows: GitHub refuses a ref with workflow files without it |
 | Pull requests | Read and write | opens the change request, finds an open one to reuse |
 | Issues | Read and write | creates and updates labels, reads issues (the ids in use) |
-| Secrets | Read-only | checks that each repo can see the policy checks' org secret |
+| Secrets | Read-only | checks the evaluator's secret is in each repo's Environment (a person stores it: launchpad never writes a secret) |
 | Metadata | Read-only | always on (GitHub requires it) |
 
 Organization permissions:
@@ -45,8 +46,7 @@ Organization permissions:
 |---|---|---|
 | Members | Read and write | creates teams, reads their members and maintainers |
 | Projects | Read and write | creates the board, its fields, links it to the repos |
-| Secrets | Read-only | checks the policy checks' org secret exists (a person sets it: launchpad never writes a secret) |
-| Administration | Read-only | reads the org's Actions policy for repos not created yet (`doctor`) |
+| Administration | Read-only | reads the org's Actions policy for repos not created yet (`doctor`), and the evaluator App's installation |
 | Custom repository roles | Read-only | only when a ruleset's bypass actor is a custom repository role |
 
 Leave every other permission at *No access*. If the org requires approval of fine-grained tokens, the token works
@@ -78,7 +78,8 @@ launchpad --client example doctor
 
 `clients.yaml` keeps the name and the meta clone ([../examples/clients.yaml.example](../examples/clients.yaml.example));
 the org is the setup file's. `--client example` and `--meta <clone>` then use the same org token. `doctor` checks
-the token again, then what the setup needs of each repo and team (below) and the Actions policy against the
+the token again, then the evaluator's App (section 5), what the setup needs of each repo and team (below) and the
+Actions policy against the
 actions the repos' workflows use, and names the org's other registered programmes and the teams they share: a
 shared team's people decide for every programme that names it.
 
@@ -87,8 +88,39 @@ shared team's people decide for every programme that names it.
 | Thing | Who | Note |
 |---|---|---|
 | Team members | added by hand in GitHub | GitHub makes a team's creator its maintainer, so each team launchpad creates starts with the setup account: launchpad flags only a team with no members, it cannot tell a decider from the setup account |
-| The policy checks' org secret (its name is the pin's) | the PM or owner | a token that reads the org's teams (`read:org`) — a dedicated one, not the setup token; visible to every repo of the programme. `status` names a repo that cannot see it |
+| The evaluator's credential | the org owner (the App), the PM (the secret) | see below |
 | Team names | the setup files | the org's teams are shared by its programmes: prefix them with the programme unless they are meant to be shared |
+
+## 5. The evaluator's credential — once per programme
+
+Each repo's pin posts one required check from an evaluator that reads every repo of the programme. It posts with a
+credential of its own, kept in a GitHub Environment that deploys from the default branch only, so a pull request's
+own workflow can neither use it nor post the check. The pin declares what it needs (`launchpad status` and
+`doctor` name it); the setup file says which kind ([setup-file.md](setup-file.md#the-evaluators-credential)).
+
+**A GitHub App (the default).** The org owner, once per programme:
+
+1. Creates a GitHub App owned by the org (*org Settings → Developer settings → GitHub Apps → New*): no webhook;
+   the permissions the pin declares — today Repository *Contents*, *Pull requests*, *Issues*: read; *Commit
+   statuses*: write; Organization *Members*: read.
+2. Generates its private key, and installs it on the programme's repos (all of them, or each as it is added).
+3. Names it in the setup file: `evaluator: {credential: app, app: <its slug>}`.
+
+Each ruleset then requires the check from that App. A changed permission must be accepted on the installation;
+`doctor` and `apply` refuse an App that is missing, not installed, or short of a permission.
+
+**A token.** `evaluator: {credential: token}` — a token of a machine user with the same reads on every programme
+repo and statuses write. GitHub cannot pin a required check to a token, so any workflow allowed to write statuses
+could post one of that name: choose it only where the org allows no App.
+
+**The secret, per repo.** `add-repo` and `apply` create each repo's Environment (with the App's id), then refuse
+its protection until the secret is in it, naming the repo and the command:
+
+```bash
+gh secret set <secret> --env <environment> --repo <org>/<repo> < app-private-key.pem   # or the token
+```
+
+The names are the pin's (`status` prints them). Then run `apply --apply` again: protection follows.
 
 Then stand the programme up: [bootstrap.md](bootstrap.md).
 

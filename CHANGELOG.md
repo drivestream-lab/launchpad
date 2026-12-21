@@ -13,6 +13,34 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Changed — signing is Approve (prayog-skills v3.0.0-rc.9.2): one check, posted by the evaluator's credential
+
+- Applies **`manifest_schema 2`** only: a pin of schema 1 is refused, naming the fix (raise the pin). Schema 2
+  adds two keys launchpad requires: `evaluator` (the one required check and the credential that posts it) and
+  `owned` (the paths the pin's render owns).
+- The setup file names the evaluator's credential: `evaluator: {credential: app, app: <slug>}` (the default) or
+  `{credential: token}`; it reaches the renderer in the setup facts. A setup file without it is refused.
+- `apply` and `add-repo` provision it per repo: an Environment that deploys from the default branch only (a pull
+  request's own workflow cannot use it), the App's id as its variable. They check the App exists, is installed on
+  the org with the permissions the pin declares, and reaches the repo, and that each declared secret is in the
+  Environment. A missing App or permission refuses the run before anything changes; a repo the App does not reach,
+  or whose secret is not stored, is refused by name (`refused: evaluator: … — <fix>`), its protection waits, and
+  the command exits 1. `status` shows the same lines as drift; `doctor` checks the App.
+- Each ruleset requires the evaluator's check from the App that posts it; a check whose manifest entry names no
+  App (a token credential) is required with no `integration_id`. A manifest that pins the check to another identity
+  is refused.
+- A tracked file the pin owns and no longer writes (a retired workflow, a removed issue form) is drift
+  (`not declared`) and is removed in the content pull request; files it does not own are kept. A manifest that
+  writes a file no `owned` glob covers is refused.
+
+### Removed — the org secret
+
+- The `secret` manual step: launchpad no longer reads the org secret the policy checks read the teams with
+  (`read:org`), nor a repo secret of that name. The evaluator's credential replaces it.
+- The fine-grained token's organization Secrets read (`org add`, `doctor`); it reads the org's App installations
+  instead (organization Administration: read). Repository Environments: read and write is added.
+- An unused test helper (`World.seen`).
+
 ### Removed
 
 - The step that took out the `.gitignore` block an earlier launchpad wrote for the skill links: the one
