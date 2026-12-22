@@ -228,7 +228,7 @@ def test_the_board_is_the_union_of_every_repos_declaration(world) -> None:
     programme.add_repo(load(world), "example-api", apply=True)
     programme.apply_programme(load(world), [], apply=True)
     status = [o["name"] for o in world.gh.project["fields"]["Status"]["options"]]
-    assert status == ["planned", "in-progress", "blocked", "in-review", "done", "stopped"]
+    assert status == ["planned", "ready", "in-progress", "in-review", "blocked", "done", "stopped"]
     assert "data" in [o["name"] for o in world.gh.project["fields"]["Lane"]["options"]]
     assert world.gh.project["repos"] == {"example-meta", "example-api"}
 

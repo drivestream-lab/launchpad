@@ -99,6 +99,7 @@
   "name": "example-org Board",
   "states": [
    "planned",
+   "ready",
    "in-progress",
    "blocked",
    "done",

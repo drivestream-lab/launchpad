@@ -13,6 +13,11 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Added — the board's `ready` Status (prayog-skills v3.0.0-rc.9.2)
+
+- The pin's board states carry `ready` (a planned task a builder may claim) after `planned`; apply adds it to the
+  Project's Status options like every state. Re-vendored goldens.
+
 ### Added — only the release team approves into main (prayog-skills v3.0.0-rc.9.2)
 
 - The release ruleset's `required_reviewers` (the pin names the release decider's team by slug) is resolved to the
