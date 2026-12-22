@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from launchpad import github, mount, pins
-from launchpad.setup_file import Repo, Setup, SetupError, find_setup_file, load_setup
+from launchpad.setup_file import PERMISSIONS, Repo, Setup, SetupError, find_setup_file, load_setup
 
 def remote_url(host: str, org: str, repo: str) -> str:
     """A repo's git URL on the org's GitHub host (LAUNCHPAD_GIT_BASE replaces `https://<host>`, for tests)."""
@@ -41,7 +41,25 @@ def load(meta: Path, gh: Any) -> Programme:
     p.checkouts = {r.name: pins.fetch(r.pin) for r in managed}
     pins.check_schemas(p.checkouts)
     p.rendered = {r.name: pins.render(p.checkouts[r.name], p.setup, r.name) for r in managed}
+    for r in managed:
+        team_access(p.setup, r, p.rendered[r.name].manifest)
     return p
+
+
+def team_access(setup: Setup, repo: Repo, manifest: dict[str, Any]) -> dict[str, str]:
+    """The repo's team permissions: the setup file's, and each the pin's render grants (`github.team_access`), which
+    the team needs at least. A team the setup file does not declare, or grants less on the repo, is refused: the
+    setup file then says it once, and no apply lowers what the pin needs."""
+    out = dict(repo.teams)
+    for team, perm in manifest["github"]["team_access"].items():
+        if team not in setup.teams:
+            raise SetupError(f"{setup.path.name}.teams", f"does not declare {team}, which the pin of {repo.name} "
+                             f"grants {perm}", f"add {team} to teams:")
+        have = out.setdefault(team, perm)
+        if PERMISSIONS.index(have) < PERMISSIONS.index(perm):
+            raise SetupError(f"{setup.path.name}.repos.{repo.name}.teams.{team}", f"is {have}, below the {perm} the "
+                             f"repo's pin grants", f"raise it to {perm}, or remove it")
+    return out
 
 
 def require_integration_branch(p: Programme) -> None:
@@ -156,9 +174,10 @@ def forge(p: Programme, name: str, *, protect: bool, apply: bool) -> list[str]:
     out = github.sync_repo(p.gh, org, name, r.visibility, template, apply)
     if missing and not apply:
         return out
-    out += github.sync_teams(p.gh, org, name, p.setup.teams, r.teams, apply)
+    out += github.sync_teams(p.gh, org, name, p.setup.teams, team_access(p.setup, r, m), apply)
     out += github.sync_labels(p.gh, org, name, m["labels"], apply)
     out += github.sync_event_policies(p.gh, org, name, m["github"]["event_policies"], apply)
+    out += github.sync_workflow_permissions(p.gh, org, name, m["github"]["workflow_permissions"], apply)
     out += github.manual_steps(p.gh, org, name, m["manual_steps"])
     if protect:
         out += github.sync_branches(p.gh, org, name, m, apply)

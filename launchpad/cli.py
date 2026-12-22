@@ -94,10 +94,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         login, notes, problems = kickoff.check_token(gh, setup.org)
         print(f"org {setup.org} on {gh.host}: as {login or '(no login)'}")
         if not problems:  # what the setup needs of each repo: its pins render the workflows (the actions used)
-            rendered = programme.load(setup.meta_dir, gh).rendered
-            more, problems = kickoff.check_repos(gh, setup.org, login, {n: r.manifest for n, r in rendered.items()},
-                                                 setup.teams)
-            notes += more
+            manifests = {n: r.manifest for n, r in programme.load(setup.meta_dir, gh).rendered.items()}
+            more, problems = kickoff.check_repos(gh, setup.org, login, manifests, setup.teams)
+            notes += more + kickoff.org_workflow_permissions(gh, setup.org, manifests)
     for line in [*notes, *kickoff.shared_with(setup, clients.programmes()), kickoff.windows_note()]:
         if line:
             print(f"  note: {line}")

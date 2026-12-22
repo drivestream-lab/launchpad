@@ -210,3 +210,12 @@ def test_register_names_the_programme_once(run, world, config) -> None:
     assert rc == 0 and f"programme example: {world.meta} (org {ORG})" in out
     rc, _, err = run("register", "again", "--meta", str(world.meta), meta=False)
     assert rc == 1 and "is registered already as example" in err
+
+
+def test_doctor_notes_an_org_whose_workflows_may_approve_pull_requests(run, world) -> None:
+    rc, out, _ = run("doctor")
+    assert rc == 0 and "can_approve_pull_request_reviews" not in out
+    world.gh.org_workflow["can_approve_pull_request_reviews"] = True
+    rc, out, _ = run("doctor")
+    assert rc == 0 and (f"note: {ORG} sets can_approve_pull_request_reviews to True for its repos; the pins declare "
+                        f"False: apply sets it in each programme repo") in out

@@ -44,6 +44,9 @@ class FakeGitHub:
         self.selected: dict[str, dict] = {}
         self.org_actions: dict = {"enabled_repositories": "all", "allowed_actions": "all"}
         self.maintainers: dict[str, list[str]] = {}
+        # Actions workflow permissions: the org's default and each repo's own (GitHub's defaults)
+        self.org_workflow: dict = {"default_workflow_permissions": "read", "can_approve_pull_request_reviews": False}
+        self.workflow: dict[str, dict] = {}
 
     # ── git-backed repos ──
     def bare(self, repo: str) -> Path:
@@ -115,6 +118,11 @@ class FakeGitHub:
                 r, {"enabled": True, "allowed_actions": "all"}))),
             (r"/repos/{o}/([^/]+)/actions/permissions/selected-actions", ("GET", lambda b, p, r: self.selected[r])),
             (r"/orgs/{o}/actions/permissions", ("GET", lambda b, p: self.org_actions)),
+            (r"/repos/{o}/([^/]+)/actions/permissions/workflow", ("GET", lambda b, p, r: dict(self.workflow.setdefault(
+                r, dict(self.org_workflow))))),
+            (r"/repos/{o}/([^/]+)/actions/permissions/workflow", ("PUT", lambda b, p, r: self.workflow.setdefault(
+                r, dict(self.org_workflow)).update(b) or {})),
+            (r"/orgs/{o}/actions/permissions/workflow", ("GET", lambda b, p: dict(self.org_workflow))),
             (r"/orgs/{o}/actions/permissions/selected-actions", ("GET", lambda b, p: self.selected[""])),
             (r"/orgs/{o}/teams/([^/]+)/memberships/([^/]+)", ("GET", lambda b, p, t, u: self._have(
                 u in self.maintainers.get(t, []), {"role": "maintainer", "state": "active"}))),

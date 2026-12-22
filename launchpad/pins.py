@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from launchpad.setup_file import Pin, Setup, SetupError
+from launchpad.setup_file import PERMISSIONS, Pin, Setup, SetupError
 
 # The manifest_schema versions this launchpad applies.
 SUPPORTED_MANIFEST_SCHEMAS = (2,)
@@ -23,6 +23,7 @@ LOCK_FILE = "delivery-contract.lock.json"
 # The manifest keys launchpad applies; a pin whose manifest lacks one is refused, naming them.
 MANIFEST_KEYS = ("files", "owned", "skills", "protected_branches", "default_branch", "labels", "board", "github",
                  "change_request", "manual_steps")
+GITHUB_KEYS = ("rulesets", "event_policies", "team_access", "workflow_permissions")
 CACHE = Path(os.environ.get("LAUNCHPAD_CACHE", Path.home() / ".cache" / "launchpad")) / "prayog"
 
 
@@ -109,6 +110,7 @@ def render(checkout: Checkout, setup: Setup, repo: str) -> Rendered:
     if manifest.get("manifest_schema") not in SUPPORTED_MANIFEST_SCHEMAS:
         raise RenderError(f"{repo}: manifest_schema {manifest.get('manifest_schema')} is not supported")
     missing = [k for k in MANIFEST_KEYS if k not in manifest]
+    missing += [f"github.{k}" for k in GITHUB_KEYS if "github" in manifest and k not in manifest["github"]]
     if missing:
         raise RenderError(f"{repo}: the manifest of prayog {checkout.pin.ref} has no {', '.join(missing)} — "
                           f"raise repos.{repo}.prayog.ref to a release that declares it")
@@ -125,10 +127,13 @@ def owned(manifest: dict[str, Any], path: str) -> bool:
 
 def manifest_problem(m: dict[str, Any]) -> str:
     """What makes the manifest's promises unappliable ("" when none): a file no `owned` glob covers (it could never
-    be retired)."""
+    be retired), or a team permission this launchpad does not know."""
     stray = [f for f in m["files"] if not owned(m, f)]
     if stray:
         return f"writes {', '.join(stray)}, which no owned glob covers — a pin defect: report it to prayog-skills"
+    unknown = sorted({p for p in m["github"]["team_access"].values() if p not in PERMISSIONS})
+    if unknown:
+        return f"grants a team {', '.join(unknown)} — upgrade launchpad (it grants {', '.join(PERMISSIONS)})"
     return ""
 
 

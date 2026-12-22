@@ -164,6 +164,21 @@ def check_repos(gh: Any, org: str, login: str, repos: dict[str, dict], teams: li
     return notes, problems
 
 
+def org_workflow_permissions(gh: Any, org: str, repos: dict[str, dict]) -> list[str]:
+    """Notes where the org's Actions workflow permissions differ from what the pins declare: apply sets each repo's
+    own; the org's default for its other repos is the owner's. `repos`: name → manifest."""
+    want = {k: v for m in repos.values() for k, v in m["github"]["workflow_permissions"].items()}
+    if not want:
+        return []
+    try:
+        have = gh.rest("GET", f"/orgs/{org}/actions/permissions/workflow") or {}
+    except GitHubError as e:
+        return [f"{_refused(e, f'cannot read the workflow permissions of {org}')} — apply sets each repo's own"]
+    return [f"{org} sets {k} to {have.get(k)} for its repos; the pins declare {v}: apply sets it in each programme "
+            f"repo, and the owner may set it for the org (Settings → Actions → General)"
+            for k, v in want.items() if have.get(k) != v]
+
+
 def shared_with(setup: Any, others: list[tuple[str, Path, Any]]) -> list[str]:
     """The org's other registered programmes, and the teams this programme shares with them."""
     out: list[str] = []

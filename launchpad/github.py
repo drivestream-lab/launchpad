@@ -249,6 +249,19 @@ def sync_event_policies(gh: Any, org: str, repo: str, policies: list[dict[str, A
     return out
 
 
+def sync_workflow_permissions(gh: Any, org: str, repo: str, want: dict[str, Any], apply: bool) -> list[str]:
+    """The repo's Actions workflow permissions the manifest declares, by GitHub's names (e.g. whether a workflow's
+    own token may approve pull requests); a setting it does not name is left as it is."""
+    out: list[str] = []
+    path = f"/repos/{org}/{repo}/actions/permissions/workflow"
+    have = get(gh, path) or {}
+    differs = [f"{k} {have.get(k)} → {v}" for k, v in want.items() if have.get(k) != v]
+    if differs:
+        do(apply, f"workflow permissions: {', '.join(differs)}",
+           lambda: gh.rest("PUT", path, json_body=dict(want)), out)
+    return out
+
+
 # ── the board ────────────────────────────────────────────────────────────────
 
 _PROJECTS = """query($org:String!){organization(login:$org){id projectsV2(first:100){nodes{id number title}}}}"""

@@ -583,7 +583,13 @@
      }
     ]
    }
-  ]
+  ],
+  "team_access": {
+   "pe-team": "push"
+  },
+  "workflow_permissions": {
+   "can_approve_pull_request_reviews": false
+  }
  },
  "change_request": {
   "kind": "harness",
