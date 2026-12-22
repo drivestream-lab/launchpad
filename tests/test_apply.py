@@ -150,7 +150,7 @@ def test_pins_of_mixed_manifest_schemas_are_refused(world, monkeypatch) -> None:
     make_pin(world.pin.parent, "4.0.0", manifest_schema=3)
     monkeypatch.setattr(pins, "SUPPORTED_MANIFEST_SCHEMAS", (2, 3))
     world.write_setup(world.setup_text().replace("role: service\n", "role: service\n    prayog: {ref: v4.0.0}\n"))
-    with pytest.raises(SetupError, match=r"the pins mix manifest_schema \(example-api 3, example-meta 2\)"):
+    with pytest.raises(SetupError, match=r"the pins mix manifest_schema \(example-api 3, example-design 2, example-meta 2\)"):
         load(world)
 
 

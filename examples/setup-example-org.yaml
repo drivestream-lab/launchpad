@@ -19,6 +19,8 @@ stacks:
     ci_checks: {integration: [ci], feature: [ci], release: [ci]}
 repos:
   example-meta: {role: meta, stack: meta-pm, visibility: private, teams: {pm-team: maintain}}
+  # the one solution-design repo: the design lanes (impact, solution, plan, ux); pinned with meta
+  example-design: {role: solution-design, stack: solution-design, visibility: private}
   example-api:
     role: service
     stack: python-backend

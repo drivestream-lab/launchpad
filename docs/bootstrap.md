@@ -1,6 +1,7 @@
 # Stand up a programme
 
-On Day 1 there is only the meta repo; service repos are added as the solution lane decides (Day N). Every
+On Day 1 there are the meta repo and the solution-design repo (the design lanes' papers: impact, solution, plan,
+ux); service repos are added as the solution lane decides (Day N). Every
 command prints its plan until you pass `--apply`. Run them from the meta clone's integration branch.
 
 ## 1. Before you start
@@ -23,7 +24,12 @@ launchpad register example --meta .                          # the programme on 
 launchpad --client example doctor
 launchpad --client example add-repo example-meta            # the plan
 launchpad --client example add-repo example-meta --apply
+launchpad --client example add-repo example-design --apply  # the solution-design repo, at meta's pin
 ```
+
+The setup file names exactly one `solution-design` repo, pinned with meta: the design lanes read the PRD lane's
+contract. Its pin gives the intent decider's team `triage` there (it reads and comments, never approves), and the
+design decider's team `triage` on meta.
 
 `add-repo` creates the repo, pushes your commit plus the content its pin declares as its first commit, cuts the
 branches, and turns on protection last. From here every change to the meta repo goes through a pull request.

@@ -28,6 +28,7 @@ stacks:
     ci_checks: {integration: [ci], feature: [ci], release: [ci]}
 repos:
   example-meta: {role: meta, stack: meta-pm, visibility: public, teams: {pm-team: maintain}}
+  example-design: {role: solution-design, stack: solution-design, visibility: public}
   example-api:
     role: service
     stack: python-backend
@@ -76,7 +77,7 @@ def make_pin(root: Path, version: str, *, manifest_schema: int = 2, edit=None) -
     (pin / "bin").mkdir(exist_ok=True)
     (pin / "bin" / "prayog").write_text(RENDERER)
     (pin / "manifests").mkdir(exist_ok=True)
-    for name in ("example-api", "example-meta"):
+    for name in ("example-api", "example-design", "example-meta"):
         m = json.loads((PRAYOG / f"{name}.json").read_text())
         m["manifest_schema"] = manifest_schema
         if edit:

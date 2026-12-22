@@ -16,7 +16,7 @@ Example: [../examples/setup-example-org.yaml](../examples/setup-example-org.yaml
 | `board` | `name`, and `number` once it exists |
 | `teams` | the team slugs; members are added by hand in GitHub |
 | `stacks.<name>` | `template` (owner/repo: a new repo's foundation), `constitution` (`repo`, `ref`, `path`: the stack's rules, mounted as a submodule), `ci_checks` (per branch role, the checks its CI posts) |
-| `repos.<name>` | `role` (a repo role of the pin's contract, checked by its renderer; exactly one `meta`), `stack`, `visibility` (default `private`), `status`, `teams` (team → `pull`/`triage`/`push`/`maintain`/`admin`), `prayog` (this repo's pin; unset keys come from the default), `code_owners_extra` (CODEOWNERS lines of its own), `check_apps` (check → the App that posts it) |
+| `repos.<name>` | `role` (a repo role of the pin's contract, checked by its renderer; exactly one `meta` and exactly one `solution-design`, the repo the design lanes run in, pinned with meta), `stack`, `visibility` (default `private`), `status`, `teams` (team → `pull`/`triage`/`push`/`maintain`/`admin`), `prayog` (this repo's pin; unset keys come from the default), `code_owners_extra` (CODEOWNERS lines of its own), `check_apps` (check → the App that posts it) |
 
 ## Status
 
@@ -52,4 +52,5 @@ The pin decides every rule; launchpad applies each key as given, names the drift
 The old layout (`governance-*.yaml`, `harness-*.yaml`, `programme-*.yaml` beside it) — see
 [migration-setup-file.md](migration-setup-file.md); an unknown key (delivery choices go in the delivery file);
 a code host other than `github`; a team access naming an undeclared team, or lower than the repo's pin grants
-the team; other than one meta repo.
+the team; other than one meta repo; other than one `solution-design` repo, or one pinned to a release other than the meta
+repo's (source and ref).

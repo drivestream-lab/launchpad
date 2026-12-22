@@ -5,7 +5,7 @@ programmes up runs launchpad; developers, deciders and agents never need it (eac
 an approval counts only from someone with write access who neither authored the change nor pushed last).
 
 One GitHub org may hold many programmes. The token belongs to the org and is stored once; each programme is a
-meta clone on this machine.
+meta clone on this machine, with its one solution-design repo (the design lanes) and its service repos.
 
 ## 1. Install
 

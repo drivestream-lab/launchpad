@@ -18,6 +18,7 @@ agents:
 # repo scope, per repo (validated by that repo's pin)
 repos:
   example-meta: {code: META}
+  example-design: {code: DSN}
   example-api: {code: API, task_gate: verified, required_checks: {feature: [pytest]}}
 
 # extra skills per stack; prayog's own skills always mount

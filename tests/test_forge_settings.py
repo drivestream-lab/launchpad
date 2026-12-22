@@ -33,6 +33,17 @@ def test_a_team_the_pin_grants_gets_its_permission_and_a_higher_setup_grant_stay
     assert world.gh.access[("pe-team", "example-meta")] == "push"
 
 
+def test_the_pin_grants_triage_on_the_other_lanes_repo(world) -> None:
+    """The intent decider's team reads the solution-design repo with triage (comments and labels, no approval)."""
+    applied(world)
+    programme.add_repo(load(world), "example-design", apply=True)
+    assert world.gh.access[("pm-team", "example-design")] == "triage"
+    assert world.gh.access[("pe-team", "example-design")] == "push"
+    world.gh.access[("pm-team", "example-design")] = "push"
+    assert "team pm-team on example-design: push → triage" in \
+        programme.status(load(world), ["example-design"])["example-design"]
+
+
 @pytest.mark.parametrize("live", ["pull", "admin"])
 def test_a_teams_permission_out_of_step_is_drift_and_apply_sets_it(world, live) -> None:
     applied(world)

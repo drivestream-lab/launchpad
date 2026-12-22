@@ -13,6 +13,17 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Changed — the solution-design repo (prayog-skills v3.0.0-rc.9.2)
+
+- The setup file names **exactly one `solution-design` repo**, where the pin's design lanes run (impact, solution,
+  plan, ux); none, or two, is refused. Its pin must be the meta repo's (source and ref): a different one is refused,
+  naming the fix (pin it with meta).
+- The pin's `github.team_access` grants `triage` across the lanes (the intent decider's team on solution-design,
+  the design decider's on meta); `apply` sets it and `status` names its drift, as for every grant.
+- The example setup file and the test programme carry `example-design`; launchpad's fixtures are re-vendored from
+  prayog's render (each repo's gate drops are its own role's papers) and its example delivery and setup facts;
+  the contract test renders example-design too.
+
 ### Changed — minimal governance (prayog-skills v3.0.0-rc.9.2): one check, native approvals
 
 The pin's one required check runs on the workflow's own token in its own repo: launchpad provisions no credential

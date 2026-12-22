@@ -80,7 +80,7 @@ def test_mixed_versions_and_a_key_one_pin_does_not_apply(world) -> None:
     world.write_setup(world.setup_text().replace("role: service\n", "role: service\n    prayog: {ref: v3.0.0-rc.9.0}\n"))
     p = load(world)
     warnings = programme.programme_warnings(p)
-    assert "repos run different prayog versions: example-api 3.0.0-rc.9.0, example-meta 3.0.0-rc.9.1" in warnings
+    assert "repos run different prayog versions: example-api 3.0.0-rc.9.0, example-design 3.0.0-rc.9.1, example-meta 3.0.0-rc.9.1" in warnings
     assert "delivery.ux_lane: example-api's pin v3.0.0-rc.9.0 does not apply it — raise its pin to apply it" in warnings
 
 
@@ -98,7 +98,7 @@ def test_the_real_renderer_gives_the_golden_manifests_from_launchpads_facts(worl
     """The contract test: launchpad's facts through the sibling prayog-skills' own renderer, as a separate process."""
     setup = load_setup(find_setup_file(world.meta))
     co = pins.Checkout(setup.pin, "", real_prayog)
-    for repo in ("example-api", "example-meta"):
+    for repo in ("example-api", "example-design", "example-meta"):
         got = pins.render(co, setup, repo).manifest
         assert got == json.loads((PRAYOG / f"{repo}.json").read_text()), f"{repo}: re-vendor tests/fixtures/prayog"
 

@@ -8,6 +8,7 @@
   "teams": ["pm-team", "pe-team", "backend-devs"],
   "repos": {
     "example-meta": {"role": "meta", "stack": "meta-pm", "visibility": "public", "status": "live"},
+    "example-design": {"role": "solution-design", "stack": "solution-design", "visibility": "public", "status": "live"},
     "example-api": {"role": "service", "stack": "python-backend", "visibility": "public", "status": "live",
                     "code_owners_extra": ["/migrations/ @backend-devs"], "ci_checks": {"integration": ["ci"], "feature": ["ci"], "release": ["ci"]}}
   }

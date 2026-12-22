@@ -21,6 +21,7 @@ TRACKERS = ("github",)
 STATUSES = ("planned", "live", "archived", "external")
 VISIBILITIES = ("public", "private", "internal")
 PERMISSIONS = ("pull", "triage", "push", "maintain", "admin")
+DESIGN_ROLE = "solution-design"   # the one repo the design lanes run in; launchpad knows it and meta, no other role
 CHANNELS = ("pre-release", "stable")
 MIGRATION_GUIDE = "docs/migration-setup-file.md"
 OLD_LAYOUT = ("governance-*.yaml", "harness-*.yaml", "programme-*.yaml")
@@ -205,5 +206,15 @@ def load_setup(path: Path) -> Setup:
     metas = [r.name for r in repos.values() if r.role == "meta"]
     if len(metas) != 1:
         raise SetupError(f"{w}.repos", f"{len(metas)} repos with role meta", "name exactly one meta repo")
+    designs = [r.name for r in repos.values() if r.role == DESIGN_ROLE]
+    if len(designs) != 1:
+        raise SetupError(f"{w}.repos", f"{len(designs)} repos with role {DESIGN_ROLE}"
+                         + (f" ({', '.join(designs)})" if designs else ""),
+                         f"name exactly one {DESIGN_ROLE} repo: the design lanes (impact, solution, plan, ux) run there")
+    meta, design = repos[metas[0]], repos[designs[0]]
+    if (design.pin.source, design.pin.ref) != (meta.pin.source, meta.pin.ref):
+        raise SetupError(f"{w}.repos.{design.name}.prayog", f"pins {design.pin.ref} ({design.pin.source}), not the meta "
+                         f"repo's {meta.pin.ref} ({meta.pin.source})",
+                         f"pin {design.name} with {meta.name}: the design lanes read the PRD lane's contract")
     return Setup(path, org, code_host, tracker, pin, {k: str(v) for k, v in branches.items()},
                  dict(board), list(teams), stacks, repos)
