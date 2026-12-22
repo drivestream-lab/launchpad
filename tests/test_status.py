@@ -47,12 +47,12 @@ def test_drift_in_files_and_forge_is_named(world) -> None:
     (clone / ".github" / "CODEOWNERS").write_text("* @someone\n")
     git(clone, "commit", "-qam", "hand edit")
     git(clone, "push", "-q", "origin", "develop")
-    world.gh.labels["example-api"].pop("spec/approved")
+    world.gh.labels["example-api"].pop("task/verified")
     rid = next(i for i, r in world.gh.rulesets["example-api"].items() if r["name"] == "sdd-governed-integration")
     world.gh.rulesets["example-api"][rid]["enforcement"] = "disabled"
     out = programme.status(load(world), ["example-api"])["example-api"]
     assert "file .github/CODEOWNERS: differs" in out
-    assert "label spec/approved: missing" in out
+    assert "label task/verified: missing" in out
     assert "ruleset sdd-governed-integration: differs" in out
     assert "run launchpad apply --repo example-api" in out
 

@@ -25,7 +25,7 @@ def test_add_repo_lays_the_foundation_first_and_protection_last(world) -> None:
     gh = world.gh
     assert "example-org/python-template" in gh.templates, "the stack's template is the foundation"
     assert show(world, "example-api", "develop", "FOUNDATION.md")
-    assert show(world, "example-api", "develop", ".github/workflows/policy.yml") == API["files"][".github/workflows/policy.yml"].rstrip("\n")
+    assert show(world, "example-api", "develop", ".github/workflows/prayog.yml") == API["files"][".github/workflows/prayog.yml"].rstrip("\n")
     gitlink = git(gh.bare("example-api"), "ls-tree", "develop", "prayog-skills").split()
     assert gitlink[1] == "commit" and gitlink[2] == git(world.pin, "rev-parse", "v3.0.0-rc.9.1")
     assert gh.default_branch("example-api") == "develop"
@@ -39,7 +39,7 @@ def test_add_repo_lays_the_foundation_first_and_protection_last(world) -> None:
 def test_rulesets_resolve_symbolic_ids_and_the_event_policies_apply_as_given(world) -> None:
     programme.add_repo(load(world), "example-api", apply=True)
     integration = next(r for r in world.gh.rulesets["example-api"].values() if r["name"] == "sdd-governed-integration")
-    assert integration["bypass_actors"] == [{"actor_id": 1, "actor_type": "OrganizationAdmin", "bypass_mode": "always"}]
+    assert integration["bypass_actors"] == []
     checks = next(r for r in integration["rules"] if r["type"] == "required_status_checks")
     assert {"context": "prayog", "integration_id": 15368} in checks["parameters"]["required_status_checks"], \
         "a check is pinned to the App that posts it"
@@ -280,7 +280,7 @@ def test_status_reads_a_dirty_clone_and_apply_refuses_it(world) -> None:
     clone = world.meta.parent / "example-api"
     (clone / ".github" / "CODEOWNERS").write_text("* @someone\n")
     assert programme.status(load(world), ["example-api"])["example-api"] == []
-    world.gh.labels["example-api"].pop("spec/approved")
+    world.gh.labels["example-api"].pop("task/verified")
     with pytest.raises(SetupError, match="has uncommitted changes — commit or stash them"):
         programme.apply_programme(load(world), ["example-api"], apply=True)
 

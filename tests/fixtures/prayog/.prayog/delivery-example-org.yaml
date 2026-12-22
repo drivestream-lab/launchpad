@@ -12,13 +12,8 @@ deciders:
 
 # programme scope: the contract's governance keys
 programme_code: EX
-verify_independent: true
 agents:
   - {login: "example-agent[bot]", type: app, model: example-model}
-autonomy:
-  verify: {"*": agent}
-bypass:
-  - {type: org-admin}
 
 # repo scope, per repo (validated by that repo's pin)
 repos:
