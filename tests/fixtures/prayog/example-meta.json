@@ -194,6 +194,9 @@
    },
    "Contract": {
     "type": "text"
+   },
+   "Order": {
+    "type": "number"
    }
   }
  },

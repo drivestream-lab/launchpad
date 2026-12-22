@@ -233,6 +233,25 @@ def test_the_board_is_the_union_of_every_repos_declaration(world) -> None:
     assert world.gh.project["repos"] == {"example-meta", "example-api"}
 
 
+def test_the_order_field_is_a_number_and_a_field_of_another_type_is_reported(world) -> None:
+    programme.add_repo(load(world), "example-api", apply=True)
+    fields = world.gh.project["fields"]
+    assert (fields["Order"]["dataType"], fields["Contract"]["dataType"]) == ("NUMBER", "TEXT")
+    fields["Order"]["dataType"] = "TEXT"
+    out = programme.apply_programme(load(world), [], apply=True)
+    assert "board field Order: is TEXT, the pins declare NUMBER — delete it on GitHub, then apply" in out["(board)"]
+    assert fields["Order"]["dataType"] == "TEXT", "never changed in place"
+
+
+def test_issues_disabled_on_a_programme_repo_is_drift_and_apply_enables_them(world) -> None:
+    programme.add_repo(load(world), "example-api", apply=True)
+    world.gh.repos["example-api"]["has_issues"] = False
+    line = "repo example-org/example-api: issues disabled → enabled (the board's tickets live there)"
+    assert line in programme.status(load(world), ["example-api"])["example-api"]
+    assert line in programme.apply_programme(load(world), ["example-api"], apply=True)["example-api"]
+    assert world.gh.repos["example-api"]["has_issues"] is True
+
+
 def test_a_new_repo_is_named_for_add_repo_not_created_by_apply(world) -> None:
     out = programme.apply_programme(load(world), ["example-api"], apply=True)
     assert out["example-api"] == ["repo example-api: not created — run launchpad add-repo example-api"]

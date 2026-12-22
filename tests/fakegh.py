@@ -67,7 +67,7 @@ class FakeGitHub:
         _git(work, "add", "-A")
         _git(work, "commit", "-q", "-m", "init")
         _git(work, "push", "-q", "origin", branch)
-        self.repos[repo] = {"visibility": visibility, "archived": False}
+        self.repos[repo] = {"visibility": visibility, "archived": False, "has_issues": True}
 
     def branches(self, repo: str) -> set[str]:
         out = _git(self.bare(repo), "for-each-ref", "--format=%(refname:short)", "refs/heads")
@@ -198,7 +198,7 @@ class FakeGitHub:
         else:
             self.bare(name).mkdir(parents=True)
             _git(self.bare(name), "init", "-q", "--bare", "-b", "main")
-            self.repos[name] = {"visibility": visibility, "archived": False}
+            self.repos[name] = {"visibility": visibility, "archived": False, "has_issues": True}
         return {}
 
     def _generate(self, b, p, owner, template):
@@ -235,7 +235,8 @@ class FakeGitHub:
             nodes = [{"id": "P1", "number": 1, "title": self.project["title"]}] if self.project else []
             return {"organization": {"id": "O1", "projectsV2": {"nodes": nodes}}}
         if "createProjectV2(" in query:
-            self.project = {"title": v["t"], "fields": {"Status": {"id": "F0", "name": "Status", "options": []}},
+            self.project = {"title": v["t"], "fields": {"Status": {"id": "F0", "name": "Status", "options": [],
+                                                                   "dataType": "SINGLE_SELECT"}},
                             "repos": set()}
             return {"createProjectV2": {"projectV2": {"id": "P1", "number": 1}}}
         if "projectV2(number" in query:
@@ -248,7 +249,7 @@ class FakeGitHub:
             return {}
         if "createProjectV2Field" in query:
             fid = f"F{len(self.project['fields'])}"
-            self.project["fields"][v["name"]] = {"id": fid, "name": v["name"],
+            self.project["fields"][v["name"]] = {"id": fid, "name": v["name"], "dataType": v["type"],
                                                  "options": [{"name": o["name"]} for o in v["o"] or []]}
             return {}
         if "linkProjectV2ToRepository" in query:

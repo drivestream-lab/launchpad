@@ -50,8 +50,8 @@ def do(apply: bool, line: str, act: Callable[[], Any], out: list[str]) -> None:
 
 
 def sync_repo(gh: Any, org: str, repo: str, visibility: str, template: str, apply: bool) -> list[str]:
-    """The repo exists with its visibility; a new one starts from its stack's template, else empty (its content is
-    its first commit, so every branch descends from it)."""
+    """The repo exists with its visibility and its issues on (the board's tickets live there); a new one starts
+    from its stack's template, else empty (its content is its first commit, so every branch descends from it)."""
     out: list[str] = []
     got = get(gh, f"/repos/{org}/{repo}")
     if got is None:
@@ -66,6 +66,9 @@ def sync_repo(gh: Any, org: str, repo: str, visibility: str, template: str, appl
     elif got.get("visibility") != visibility:
         do(apply, f"repo {org}/{repo}: visibility {got.get('visibility')} → {visibility}",
             lambda: gh.rest("PATCH", f"/repos/{org}/{repo}", json_body={"visibility": visibility}), out)
+    if got is not None and got.get("has_issues") is False:
+        do(apply, f"repo {org}/{repo}: issues disabled → enabled (the board's tickets live there)",
+            lambda: gh.rest("PATCH", f"/repos/{org}/{repo}", json_body={"has_issues": True}), out)
     return out
 
 
@@ -266,7 +269,7 @@ def sync_workflow_permissions(gh: Any, org: str, repo: str, want: dict[str, Any]
 
 _PROJECTS = """query($org:String!){organization(login:$org){id projectsV2(first:100){nodes{id number title}}}}"""
 _PROJECT = """query($org:String!,$n:Int!){organization(login:$org){projectV2(number:$n){id
-  fields(first:50){nodes{... on ProjectV2FieldCommon{id name} ... on ProjectV2SingleSelectField{options{name}}}}
+  fields(first:50){nodes{... on ProjectV2FieldCommon{id name dataType} ... on ProjectV2SingleSelectField{options{name}}}}
   repositories(first:100){nodes{name}}}}}"""
 _CREATE_PROJECT = """mutation($o:ID!,$t:String!){createProjectV2(input:{ownerId:$o,title:$t}){projectV2{id number}}}"""
 _SET_OPTIONS = """mutation($f:ID!,$o:[ProjectV2SingleSelectFieldOptionInput!]!){
@@ -293,13 +296,18 @@ def board_union(boards: list[dict[str, Any]]) -> dict[str, Any]:
     return out
 
 
+# a pin's board field type → the Project's field data type
+FIELD_TYPES = {"single_select": "SINGLE_SELECT", "text": "TEXT", "number": "NUMBER"}
+
+
 def _opts(names: list[str]) -> list[dict[str, str]]:
     return [{"name": n, "color": "GRAY", "description": ""} for n in names]
 
 
 def sync_board(gh: Any, org: str, number: int | None, board: dict[str, Any], repos: list[str], apply: bool) -> list[str]:
     """The org's board (by number, else by name) with the states as its Status options, the fields, and each repo
-    linked. A field that exists is left alone apart from options it lacks."""
+    linked. A field that exists is left alone apart from options it lacks; one of another type is reported (a
+    Project field's type never changes in place, and deleting it loses its values)."""
     out: list[str] = []
     data = (gh.graphql(_PROJECTS, {"org": org}) or {}).get("organization") or {}
     nodes = (data.get("projectsV2") or {}).get("nodes") or []
@@ -317,11 +325,15 @@ def sync_board(gh: Any, org: str, number: int | None, board: dict[str, Any], rep
         do(apply, f"board Status: {have} → {board['states']}",
             lambda: gh.graphql(_SET_OPTIONS, {"f": status["id"], "o": _opts(board["states"])}), out)
     for name, spec in board["fields"].items():
-        kind = "SINGLE_SELECT" if spec["type"] == "single_select" else "TEXT"
+        kind = FIELD_TYPES[spec["type"]]
         got = fields.get(name)
         if got is None:
             do(apply, f"board field {name}: missing", lambda name=name, kind=kind, spec=spec: gh.graphql(
                 _CREATE_FIELD, {"p": project["id"], "name": name, "type": kind, "o": _opts(spec["options"]) or None}), out)
+            continue
+        if got.get("dataType", kind) != kind:
+            out.append(f"board field {name}: is {got['dataType']}, the pins declare {kind} — delete it on GitHub, "
+                       f"then apply")
             continue
         names = [o["name"] for o in got.get("options") or []]
         lacking = [o for o in spec["options"] if o not in names]

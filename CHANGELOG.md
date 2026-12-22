@@ -13,6 +13,15 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Added — the board's Order field and issues on every repo (prayog-skills v3.0.0-rc.9.2)
+
+- A pin's board field of type `number` (prayog's `Order`: the signed plan's wave order, the fallback where a
+  cross-repo blocked-by dependency is refused) is created as a NUMBER field; `text` and `single_select` as before.
+  A field that exists with another type is reported, never changed in place (that loses its values): delete it on
+  GitHub, then apply.
+- Every programme repo has its issues on (the board's tickets live there): issues disabled is drift, reported by
+  `status` and enabled by `apply`.
+
 ### Added — `scripts/revendor.py`
 
 - Re-vendors prayog-skills' example facts, delivery files and golden manifests into `tests/fixtures/prayog/`
