@@ -13,6 +13,12 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Added — `scripts/revendor.py`
+
+- Re-vendors prayog-skills' example facts, delivery files and golden manifests into `tests/fixtures/prayog/`
+  from a checkout (`--prayog DIR`, default the sibling one): the goldens come from that checkout's renderer on
+  launchpad's facts (the contract test, `LAUNCHPAD_REVENDOR=1`), then the contract test runs again on them.
+
 ### Changed — the solution-design repo (prayog-skills v3.0.0-rc.9.2)
 
 - The setup file names **exactly one `solution-design` repo**, where the pin's design lanes run (impact, solution,

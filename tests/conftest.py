@@ -4,6 +4,7 @@ records the setup facts it was given), and a fake GitHub. Nothing touches the ne
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -144,8 +145,9 @@ def load(world: World):
 
 @pytest.fixture
 def real_prayog() -> Path:
-    """The sibling prayog-skills checkout, for the end-to-end contract test (skipped without one)."""
-    p = Path(__file__).resolve().parents[2] / "prayog-skills"
+    """The prayog-skills checkout for the end-to-end contract test: LAUNCHPAD_PRAYOG (scripts/revendor.py --prayog),
+    else the sibling one (skipped without one)."""
+    p = Path(os.environ.get("LAUNCHPAD_PRAYOG") or Path(__file__).resolve().parents[2] / "prayog-skills")
     if not (p / "bin" / "prayog").is_file():
         pytest.skip("no prayog-skills checkout beside launchpad")
     return p

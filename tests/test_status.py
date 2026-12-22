@@ -3,6 +3,7 @@ repo's pin does not apply — and the real prayog renderer giving its golden man
 from __future__ import annotations
 
 import json
+import os
 
 from conftest import PRAYOG, git, load, make_pin
 from launchpad import pins, programme
@@ -95,12 +96,16 @@ def test_a_key_no_pin_knows_is_only_the_renderers_warning(world) -> None:
 
 
 def test_the_real_renderer_gives_the_golden_manifests_from_launchpads_facts(world, real_prayog) -> None:
-    """The contract test: launchpad's facts through the sibling prayog-skills' own renderer, as a separate process."""
+    """The contract test: launchpad's facts through the sibling prayog-skills' own renderer, as a separate process.
+    With LAUNCHPAD_REVENDOR=1 (scripts/revendor.py) it writes the goldens from that render instead."""
     setup = load_setup(find_setup_file(world.meta))
     co = pins.Checkout(setup.pin, "", real_prayog)
     for repo in ("example-api", "example-design", "example-meta"):
         got = pins.render(co, setup, repo).manifest
-        assert got == json.loads((PRAYOG / f"{repo}.json").read_text()), f"{repo}: re-vendor tests/fixtures/prayog"
+        golden = PRAYOG / f"{repo}.json"
+        if os.environ.get("LAUNCHPAD_REVENDOR") == "1":
+            golden.write_text(json.dumps(got, indent=1) + "\n")
+        assert got == json.loads(golden.read_text()), f"{repo}: re-vendor with scripts/revendor.py"
 
 
 def test_a_pin_given_as_a_commit_is_compared_by_its_version(world) -> None:

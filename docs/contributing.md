@@ -32,7 +32,10 @@ bash scripts/prove.sh
 `tests/fixtures/prayog/` holds prayog's example setup facts, delivery files and golden manifests (vendored from
 prayog-skills `tests/fixtures/setup/` and `docs/examples/`). The tests run a fake pin that returns them and a
 fake GitHub whose branches are real bare repos; `test_the_real_renderer_gives_the_golden_manifests…` runs the
-sibling prayog-skills checkout's own renderer when there is one. When prayog's goldens change, copy them again.
+sibling prayog-skills checkout's own renderer when there is one. When prayog's render or example files change,
+re-vendor them with `scripts/revendor.py [--prayog DIR]` (default: the sibling checkout): it copies the example
+facts and delivery files, writes the goldens from that checkout's renderer on launchpad's facts, re-runs the
+contract test and lists what changed. Commit the result as its own launchpad change.
 
 ## Releasing (maintainers)
 
