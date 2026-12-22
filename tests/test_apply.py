@@ -243,6 +243,20 @@ def test_the_order_field_is_a_number_and_a_field_of_another_type_is_reported(wor
     assert fields["Order"]["dataType"] == "TEXT", "never changed in place"
 
 
+def test_the_context_field_is_a_single_select_with_its_options_and_a_wrong_type_is_reported(world) -> None:
+    programme.add_repo(load(world), "example-api", apply=True)
+    fields = world.gh.project["fields"]
+    assert (fields["Appetite"]["dataType"], fields["Estimate"]["dataType"], fields["Actual"]["dataType"]) == \
+        ("NUMBER", "TEXT", "TEXT")
+    assert fields["Context"]["dataType"] == "SINGLE_SELECT"
+    assert [o["name"] for o in fields["Context"]["options"]] == ["supplied", "partial", "missing"]
+    fields["Context"]["dataType"] = "TEXT"
+    out = programme.apply_programme(load(world), [], apply=True)
+    assert "board field Context: is TEXT, the pins declare SINGLE_SELECT — delete it on GitHub, then apply" in \
+        out["(board)"]
+    assert fields["Context"]["dataType"] == "TEXT", "never changed in place"
+
+
 def test_issues_disabled_on_a_programme_repo_is_drift_and_apply_enables_them(world) -> None:
     programme.add_repo(load(world), "example-api", apply=True)
     world.gh.repos["example-api"]["has_issues"] = False

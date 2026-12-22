@@ -197,6 +197,23 @@
    },
    "Order": {
     "type": "number"
+   },
+   "Appetite": {
+    "type": "number"
+   },
+   "Estimate": {
+    "type": "text"
+   },
+   "Actual": {
+    "type": "text"
+   },
+   "Context": {
+    "type": "single_select",
+    "options": [
+     "supplied",
+     "partial",
+     "missing"
+    ]
    }
   }
  },
