@@ -74,7 +74,7 @@
    "required_checks": [
     {
      "context": "prayog",
-     "app": "example-prayog"
+     "app": "github-actions"
     }
    ]
   },
@@ -84,7 +84,7 @@
    "required_checks": [
     {
      "context": "prayog",
-     "app": "example-prayog"
+     "app": "github-actions"
     }
    ]
   },
@@ -94,7 +94,7 @@
    "required_checks": [
     {
      "context": "prayog",
-     "app": "example-prayog"
+     "app": "github-actions"
     }
    ]
   }
@@ -335,7 +335,7 @@
        "required_status_checks": [
         {
          "context": "prayog",
-         "app": "example-prayog"
+         "app": "github-actions"
         }
        ]
       }
@@ -386,7 +386,7 @@
        "required_status_checks": [
         {
          "context": "prayog",
-         "app": "example-prayog"
+         "app": "github-actions"
         }
        ]
       }
@@ -440,7 +440,7 @@
        "required_status_checks": [
         {
          "context": "prayog",
-         "app": "example-prayog"
+         "app": "github-actions"
         }
        ]
       }
@@ -530,25 +530,6 @@
     ]
    }
   ]
- },
- "evaluator": {
-  "check": "prayog",
-  "credential": {
-   "kind": "app",
-   "app": "example-prayog",
-   "permissions": {
-    "contents": "read",
-    "pull_requests": "read",
-    "members": "read",
-    "issues": "read",
-    "statuses": "write"
-   },
-   "environment": "prayog",
-   "app_id_variable": "PRAYOG_APP_ID",
-   "secrets": [
-    "PRAYOG_APP_KEY"
-   ]
-  }
  },
  "change_request": {
   "kind": "harness",

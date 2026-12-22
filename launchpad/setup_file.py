@@ -2,7 +2,7 @@
 
 It holds what the setup needs and nothing of delivery: the org and code host, the repos (role, stack, visibility, team
 access, status, an optional prayog pin), the stacks (foundation template, constitution, the checks their CI posts), the
-programme's default prayog pin, team names, branch names, the board and the evaluator's credential (an App or a token). Delivery rules live in the delivery file and
+programme's default prayog pin, team names, branch names and the board. Delivery rules live in the delivery file and
 delivery knowledge in the service catalogue — both prayog formats launchpad never reads.
 """
 from __future__ import annotations
@@ -22,8 +22,6 @@ STATUSES = ("planned", "live", "archived", "external")
 VISIBILITIES = ("public", "private", "internal")
 PERMISSIONS = ("pull", "triage", "push", "maintain", "admin")
 CHANNELS = ("pre-release", "stable")
-# What posts the evaluator's check: a GitHub App (the default: the ruleset pins the check to it) or a token.
-CREDENTIALS = ("app", "token")
 MIGRATION_GUIDE = "docs/migration-setup-file.md"
 OLD_LAYOUT = ("governance-*.yaml", "harness-*.yaml", "programme-*.yaml")
 _NAME = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -44,16 +42,6 @@ class Pin:
     source: str
     ref: str
     channel: str = "pre-release"
-
-
-@dataclass(frozen=True)
-class Evaluator:
-    """The team's choice of the identity that posts the evaluator's check (docs/setup-file.md)."""
-    credential: str
-    app: str = ""
-
-    def facts(self) -> dict[str, str]:
-        return {"credential": self.credential, **({"app": self.app} if self.app else {})}
 
 
 @dataclass
@@ -94,7 +82,6 @@ class Setup:
     teams: list[str]
     stacks: dict[str, Stack]
     repos: dict[str, Repo]
-    evaluator: Evaluator
 
     @property
     def meta(self) -> Repo:
@@ -115,7 +102,7 @@ class Setup:
         return {
             "org": self.org, "code_host": self.code_host, "meta_repo": self.meta.name,
             "tracker": {"kind": self.tracker}, "branches": dict(self.branches), "board": dict(self.board),
-            "teams": list(self.teams), "evaluator": self.evaluator.facts(),
+            "teams": list(self.teams),
             "repos": {r.name: {"role": r.role, "stack": r.stack, "visibility": r.visibility, "status": r.status,
                                "code_owners_extra": list(r.code_owners_extra), "check_apps": dict(r.check_apps),
                                "ci_checks": {k: list(v) for k, v in self.stacks.get(r.stack, Stack(r.stack)).ci_checks.items()}}
@@ -163,28 +150,12 @@ def _pin(raw: Any, where: str, default: Pin | None = None) -> Pin:
     return Pin(str(source), str(ref), _choice(raw, "channel", where, CHANNELS, default.channel if default else "pre-release"))
 
 
-def _evaluator(raw: Any, where: str) -> Evaluator:
-    if not isinstance(raw, dict) or set(raw) - {"credential", "app"}:
-        raise SetupError(where, "is {credential, app}",
-                         "e.g. evaluator: {credential: app, app: <the programme's GitHub App slug>} (docs/setup-file.md)")
-    credential = _choice(raw, "credential", where, CREDENTIALS, "app")
-    if credential == "token":
-        if raw.get("app"):
-            raise SetupError(f"{where}.app", "names an App for a token credential", "remove it, or use credential: app")
-        return Evaluator("token")
-    if not isinstance(raw.get("app"), str) or not _SLUG.match(raw["app"]):
-        raise SetupError(f"{where}.app", f"{raw.get('app')!r} is not a GitHub App slug",
-                         "name the programme's GitHub App (docs/kickoff.md), or set credential: token")
-    return Evaluator("app", raw["app"])
-
-
 def load_setup(path: Path) -> Setup:
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     w = path.name
     if not isinstance(raw, dict) or raw.get("apiVersion") != API_VERSION or raw.get("kind") != KIND:
         raise SetupError(w, "is not a setup file", f"start it with apiVersion: {API_VERSION} and kind: {KIND}")
-    known = {"apiVersion", "kind", "org", "code_host", "tracker", "prayog", "branches", "board", "teams", "stacks", "repos",
-             "evaluator"}
+    known = {"apiVersion", "kind", "org", "code_host", "tracker", "prayog", "branches", "board", "teams", "stacks", "repos"}
     if set(raw) - known:
         raise SetupError(w, f"unknown keys {sorted(set(raw) - known)}",
                          "the setup file holds setup facts only; delivery choices go in the delivery file")
@@ -235,4 +206,4 @@ def load_setup(path: Path) -> Setup:
     if len(metas) != 1:
         raise SetupError(f"{w}.repos", f"{len(metas)} repos with role meta", "name exactly one meta repo")
     return Setup(path, org, code_host, tracker, pin, {k: str(v) for k, v in branches.items()},
-                 dict(board), list(teams), stacks, repos, _evaluator(raw.get("evaluator"), f"{w}.evaluator"))
+                 dict(board), list(teams), stacks, repos)

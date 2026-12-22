@@ -22,10 +22,7 @@ SUPPORTED_MANIFEST_SCHEMAS = (2,)
 LOCK_FILE = "delivery-contract.lock.json"
 # The manifest keys launchpad applies; a pin whose manifest lacks one is refused, naming them.
 MANIFEST_KEYS = ("files", "owned", "skills", "protected_branches", "default_branch", "labels", "board", "github",
-                 "evaluator", "change_request", "manual_steps")
-# The credential kinds this launchpad provisions, and the access levels it compares (each covers those below it).
-CREDENTIAL_KINDS = ("app", "token")
-ACCESS_LEVELS = ("read", "write", "admin")
+                 "change_request", "manual_steps")
 CACHE = Path(os.environ.get("LAUNCHPAD_CACHE", Path.home() / ".cache" / "launchpad")) / "prayog"
 
 
@@ -128,34 +125,10 @@ def owned(manifest: dict[str, Any], path: str) -> bool:
 
 def manifest_problem(m: dict[str, Any]) -> str:
     """What makes the manifest's promises unappliable ("" when none): a file no `owned` glob covers (it could never
-    be retired), a credential this launchpad cannot provision, or the evaluator's check not pinned to the identity
-    that posts it (an App: that App; a token: none — GitHub pins a check to an App only)."""
+    be retired)."""
     stray = [f for f in m["files"] if not owned(m, f)]
     if stray:
         return f"writes {', '.join(stray)}, which no owned glob covers — a pin defect: report it to prayog-skills"
-    ev = m["evaluator"]
-    cred = ev.get("credential") or {}
-    kind = cred.get("kind")
-    if kind not in CREDENTIAL_KINDS:
-        return f"declares an evaluator credential {kind!r} — upgrade launchpad"
-    needs = ["environment", "secrets", "permissions"] + (["app", "app_id_variable"] if kind == "app" else [])
-    missing = [k for k in needs if not cred.get(k)]
-    if missing or not ev.get("check"):
-        return (f"declares an evaluator without {', '.join(missing or ['check'])} — a pin defect: report it to "
-                f"prayog-skills")
-    unknown = sorted({v for v in cred["permissions"].values() if v not in ACCESS_LEVELS})
-    if unknown:
-        return f"asks the evaluator's credential for {', '.join(unknown)} access — upgrade launchpad"
-    want = cred.get("app") if kind == "app" else None
-    for rs in m["github"]["rulesets"]:
-        for rule in rs["rules"]:
-            if rule["type"] != "required_status_checks":
-                continue
-            for c in rule["parameters"]["required_status_checks"]:
-                if c["context"] == ev["check"] and c.get("app") != want:
-                    by = f"App {c['app']}" if c.get("app") else "any identity"
-                    return (f"requires {ev['check']} in {rs['name']} from {by}, not from the {kind} that posts it — "
-                            f"a pin defect: report it to prayog-skills")
     return ""
 
 

@@ -9,16 +9,14 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from launchpad.github import ForgeError, get
+from launchpad.github import get
 from launchpad.github_client import GitHubError
 
-# A classic token's scopes for every setup step: repos, rulesets and environments, teams and the org's App
-# installations, workflows, the board.
+# A classic token's scopes for every setup step: repos and rulesets, teams, workflows, the board.
 CLASSIC_SCOPES = ("repo", "admin:org", "workflow", "project")
 # A fine-grained token lists no permissions: each is read once to show it was granted (writes cannot be probed).
 FINE_GRAINED_READS = (
     ("/orgs/{org}/teams", "Members (teams)"),
-    ("/orgs/{org}/installations", "Administration (the evaluator App's installation)"),
 )
 BOARD_QUERY = "query($o: String!) { organization(login: $o) { projectsV2(first: 1) { totalCount } } }"
 
@@ -164,17 +162,6 @@ def check_repos(gh: Any, org: str, login: str, repos: dict[str, dict], teams: li
                 notes.append(f"{login} is not a maintainer of team {team}: giving it repo access needs that, or a "
                              f"role that manages teams")
     return notes, problems
-
-
-def check_evaluator(p: Any) -> list[str]:
-    """What apply would refuse of the App that posts the evaluator's check (a token's grants cannot be read)."""
-    out: list[str] = []
-    for name in p.rendered:
-        try:
-            p.installation(name)
-        except ForgeError as e:
-            out += [] if str(e) in out else [str(e)]
-    return out
 
 
 def shared_with(setup: Any, others: list[tuple[str, Path, Any]]) -> list[str]:

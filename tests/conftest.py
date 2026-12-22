@@ -23,7 +23,6 @@ prayog: {source: PIN, ref: REF}
 branches: {integration: develop, release: main}
 board: {name: example-org Board}
 teams: [pm-team, pe-team, backend-devs]
-evaluator: {credential: app, app: example-prayog}
 stacks:
   python-backend:
     ci_checks: {integration: [ci], feature: [ci], release: [ci]}
@@ -127,8 +126,6 @@ def world(tmp_path, monkeypatch) -> World:
     monkeypatch.setenv("LAUNCHPAD_GIT_BASE", f"file://{remotes}")
     pin = make_pin(tmp_path / "upstream", "3.0.0-rc.9.1")
     gh = FakeGitHub(remotes, ORG)
-    # a person stored the App's key in each repo's environment (launchpad creates the environment)
-    gh.env_secrets |= {(r, "prayog", "PRAYOG_APP_KEY") for r in ("example-meta", "example-api", "example-web")}
     gh.members.update({"pm-team": ["pm"], "pe-team": ["pe"]})
     files = {f".prayog/{p.name}": p.read_text() for p in (PRAYOG / ".prayog").iterdir()}
     files[f".prayog/setup-{ORG}.yaml"] = SETUP.replace("PIN", str(pin)).replace("REF", "v3.0.0-rc.9.1")

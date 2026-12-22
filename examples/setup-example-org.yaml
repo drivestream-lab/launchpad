@@ -12,9 +12,6 @@ prayog:                                   # the programme's default pin; a repo 
 branches: {integration: develop, release: main}
 board: {name: example-org Board}          # add number: N once the board exists, to pin it
 teams: [pm-team, pe-team, backend-devs]   # members are added by hand in GitHub
-evaluator:                                # what posts the prayog check (docs/setup-file.md)
-  credential: app                         # app (the default: the check is pinned to it) | token
-  app: example-org-prayog                 # the programme's GitHub App, created and installed by the org owner
 stacks:
   python-backend:
     template: example-org/python-template # the foundation of a new repo (its first commit)

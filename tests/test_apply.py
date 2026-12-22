@@ -41,8 +41,8 @@ def test_rulesets_resolve_symbolic_ids_and_the_event_policies_apply_as_given(wor
     integration = next(r for r in world.gh.rulesets["example-api"].values() if r["name"] == "sdd-governed-integration")
     assert integration["bypass_actors"] == [{"actor_id": 1, "actor_type": "OrganizationAdmin", "bypass_mode": "always"}]
     checks = next(r for r in integration["rules"] if r["type"] == "required_status_checks")
-    assert {"context": "prayog", "integration_id": 900001} in checks["parameters"]["required_status_checks"], \
-        "the evaluator's check is pinned to the App that posts it"
+    assert {"context": "prayog", "integration_id": 15368} in checks["parameters"]["required_status_checks"], \
+        "a check is pinned to the App that posts it"
     assert list(world.gh.policies["example-api"].values()) == API["github"]["event_policies"]
     assert set(world.gh.labels["example-api"]) == {l["name"] for l in API["labels"]}
 
@@ -138,7 +138,7 @@ def test_apply_refuses_off_the_integration_branch(world) -> None:
 
 @pytest.mark.parametrize("schema", [1, 3])
 def test_an_unsupported_manifest_schema_is_refused(world, schema) -> None:
-    """Schema 1 is the pin before the evaluator's credential and the owned files: refused, no compatibility."""
+    """Schema 1 is the pin before the owned files: refused, no compatibility."""
     make_pin(world.pin.parent, "4.0.0", manifest_schema=schema)
     world.write_setup(world.setup_text().replace("ref: v3.0.0-rc.9.1", "ref: v4.0.0"))
     with pytest.raises(SetupError, match=f"speaks manifest_schema {schema} — this launchpad applies 2"):
@@ -154,7 +154,7 @@ def test_pins_of_mixed_manifest_schemas_are_refused(world, monkeypatch) -> None:
         load(world)
 
 
-@pytest.mark.parametrize("key", ["manual_steps", "evaluator", "owned"])
+@pytest.mark.parametrize("key", ["manual_steps", "owned"])
 def test_a_manifest_without_a_key_launchpad_applies_is_refused(world, key) -> None:
     def older(name, m):
         del m[key]
@@ -162,6 +162,35 @@ def test_a_manifest_without_a_key_launchpad_applies_is_refused(world, key) -> No
     world.write_setup(world.setup_text().replace("ref: v3.0.0-rc.9.1", "ref: v3.0.0-rc.9.2"))
     with pytest.raises(RenderError, match=f"has no {key} — raise repos.example-(meta|api).prayog.ref"):
         load(world)
+
+
+def test_a_file_no_owned_glob_covers_is_refused(world) -> None:
+    """A file the render writes but does not own could never be retired: a pin defect."""
+    make_pin(world.pin.parent, "3.0.0-rc.9.2", edit=lambda n, m: m["files"].__setitem__("docs/README.md", "x\n"))
+    world.write_setup(world.setup_text().replace("ref: v3.0.0-rc.9.1", "ref: v3.0.0-rc.9.2"))
+    with pytest.raises(RenderError, match="writes docs/README.md, which no owned glob covers — a pin defect"):
+        load(world)
+
+
+def test_an_owned_file_the_pin_no_longer_produces_is_removed_and_others_are_kept(world) -> None:
+    def older(name, m):
+        m["files"][".github/workflows/policy-audit.yml"] = "name: policy-audit\n"
+    make_pin(world.pin.parent, "3.0.0-rc.9.0", edit=older)
+    world.write_setup(world.setup_text().replace("ref: v3.0.0-rc.9.1", "ref: v3.0.0-rc.9.0"))
+    programme.add_repo(load(world), "example-api", apply=True)
+    clone, bare = world.meta.parent / "example-api", world.gh.bare("example-api")
+    (clone / ".github" / "workflows" / "ci.yml").write_text("name: ci\n")  # the team's own workflow
+    git(clone, "add", "-A")
+    git(clone, "commit", "-qm", "ci")
+    git(clone, "push", "-q", "origin", "develop")
+    world.write_setup(world.setup_text().replace("ref: v3.0.0-rc.9.0", "ref: v3.0.0-rc.9.1"))
+    out = programme.status(load(world), ["example-api"])["example-api"]
+    assert "file .github/workflows/policy-audit.yml: not declared" in out
+    assert not [l for l in out if "ci.yml" in l]
+    programme.apply_programme(load(world), ["example-api"], apply=True)
+    head = world.gh.pulls[-1]["head"]
+    tree = git(bare, "ls-tree", "-r", "--name-only", head).split()
+    assert ".github/workflows/policy-audit.yml" not in tree and ".github/workflows/ci.yml" in tree
 
 
 def test_a_renderer_refusal_names_the_pin(world) -> None:

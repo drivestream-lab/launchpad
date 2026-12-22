@@ -93,10 +93,9 @@ def test_org_add_stores_nothing_for_a_token_that_cannot_set_the_org_up(run, worl
 
 def test_a_fine_grained_token_is_checked_by_what_it_may_read(run, world, monkeypatch) -> None:
     world.gh.scopes = None
-    world.gh.forbidden = {f"/orgs/{ORG}/installations": ""}
+    world.gh.forbidden = {f"/orgs/{ORG}/teams": ""}
     rc, out, _ = run("doctor")
-    assert rc == 1 and "a fine-grained token" in out
-    assert f"FAIL  the token cannot read Administration (the evaluator App's installation) in {ORG}" in out
+    assert rc == 1 and "a fine-grained token" in out and f"FAIL  the token cannot read Members (teams) in {ORG}" in out
 
 
 def test_doctor_names_the_plan_ownership_and_the_orgs_other_programmes(run, world, config, tmp_path) -> None:

@@ -38,16 +38,14 @@ def _gh(org: str, writes: bool) -> GitHubClient:
 
 
 def _print(report: dict[str, list[str]] | list[str], verb: str) -> int:
-    """One section per repo; the exit status is 1 when status finds drift, or a repo's setup was refused."""
+    """One section per repo; the exit status is 1 when status finds drift."""
     sections = report if isinstance(report, dict) else {"": report}
     for name, lines in sections.items():
         if name:
             print(f"{name}: {'in step' if not lines else ''}")
         for line in lines:
             print(f"  {verb}{line}")
-    if verb == "drift: ":
-        return 1 if any(sections.values()) else 0
-    return 1 if any(l.startswith("refused: ") for lines in sections.values() for l in lines) else 0
+    return 1 if verb == "drift: " and any(sections.values()) else 0
 
 
 def _programme(args: argparse.Namespace, writes: bool):
@@ -59,17 +57,17 @@ def _programme(args: argparse.Namespace, writes: bool):
 
 def cmd_apply(args: argparse.Namespace) -> int:
     from launchpad import programme
-    rc = _print(programme.apply_programme(_programme(args, args.apply), args.repo, args.apply),
-                "" if args.apply else "would change: ")
+    _print(programme.apply_programme(_programme(args, args.apply), args.repo, args.apply),
+           "" if args.apply else "would change: ")
     if not args.apply:
         print("dry run — pass --apply to make these changes")
-    return rc
+    return 0
 
 
 def cmd_add_repo(args: argparse.Namespace) -> int:
     from launchpad import programme
-    return _print(programme.add_repo(_programme(args, args.apply), args.name, args.apply),
-                  "" if args.apply else "would change: ")
+    _print(programme.add_repo(_programme(args, args.apply), args.name, args.apply), "" if args.apply else "would change: ")
+    return 0
 
 
 def cmd_archive_repo(args: argparse.Namespace) -> int:
@@ -96,11 +94,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         login, notes, problems = kickoff.check_token(gh, setup.org)
         print(f"org {setup.org} on {gh.host}: as {login or '(no login)'}")
         if not problems:  # what the setup needs of each repo: its pins render the workflows (the actions used)
-            p = programme.load(setup.meta_dir, gh)
-            more, problems = kickoff.check_repos(gh, setup.org, login, {n: r.manifest for n, r in p.rendered.items()},
+            rendered = programme.load(setup.meta_dir, gh).rendered
+            more, problems = kickoff.check_repos(gh, setup.org, login, {n: r.manifest for n, r in rendered.items()},
                                                  setup.teams)
             notes += more
-            problems += kickoff.check_evaluator(p)
     for line in [*notes, *kickoff.shared_with(setup, clients.programmes()), kickoff.windows_note()]:
         if line:
             print(f"  note: {line}")
