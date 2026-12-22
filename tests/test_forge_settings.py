@@ -4,10 +4,13 @@
 approvals, up to date, merge methods, bypass)."""
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from conftest import World, load, make_pin
 from launchpad import programme
+from launchpad.github import ForgeError
 from launchpad.pins import RenderError
 from launchpad.setup_file import SetupError
 
@@ -105,6 +108,41 @@ def test_a_new_repo_gets_the_declared_workflow_permissions(world) -> None:
 
 def _rule(rs: dict, kind: str) -> dict:
     return next(r for r in rs["rules"] if r["type"] == kind)["parameters"]
+
+
+def _release(world) -> tuple[int, dict]:
+    return next((i, r) for i, r in world.gh.rulesets["example-api"].items() if r["name"] == "sdd-governed-release")
+
+
+def test_only_the_release_ruleset_requires_the_release_teams_review(world) -> None:
+    applied(world)
+    by_name = {r["name"]: _rule(r, "pull_request") for r in world.gh.rulesets["example-api"].values()}
+    assert by_name["sdd-governed-release"]["required_reviewers"] == [
+        {"reviewer": {"id": world.gh.teams["pe-team"], "type": "Team"}, "file_patterns": ["*"], "minimum_approvals": 1}]
+    assert all("required_reviewers" not in by_name[n] for n in ("sdd-governed-integration", "sdd-governed-feature"))
+
+
+@pytest.mark.parametrize("change", [
+    lambda pr: pr.pop("required_reviewers"),
+    lambda pr: pr["required_reviewers"][0]["reviewer"].__setitem__("id", 999),
+    lambda pr: pr["required_reviewers"][0].__setitem__("minimum_approvals", 0),
+], ids=["removed", "other-team", "no-approval"])
+def test_a_changed_release_reviewer_on_main_is_drift_and_apply_restores_it(world, change) -> None:
+    applied(world)
+    rid, rs = _release(world)
+    want = json.loads(json.dumps(rs))
+    change(_rule(rs, "pull_request"))
+    assert "ruleset sdd-governed-release: differs" in programme.status(load(world), ["example-api"])["example-api"]
+    programme.apply_programme(load(world), ["example-api"], apply=True)
+    assert world.gh.rulesets["example-api"][rid] == want
+
+
+def test_a_dry_run_names_a_missing_release_team(world) -> None:
+    """apply creates the team before the rulesets; a dry run, which creates nothing, refuses to resolve it."""
+    applied(world)
+    del world.gh.teams["pe-team"]
+    with pytest.raises(ForgeError, match="team 'pe-team' does not exist on example-org"):
+        programme.apply_programme(load(world), ["example-api"], apply=False)
 
 
 @pytest.mark.parametrize("loosen", [

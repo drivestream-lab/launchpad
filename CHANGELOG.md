@@ -13,6 +13,13 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+### Added — only the release team approves into main (prayog-skills v3.0.0-rc.9.2)
+
+- The release ruleset's `required_reviewers` (the pin names the release decider's team by slug) is resolved to the
+  team's id: `{reviewer: {id, type: Team}, file_patterns, minimum_approvals}`. A reviewer removed or changed on
+  GitHub is drift (`ruleset sdd-governed-release: differs`), restored by apply; a team that does not exist is
+  refused. The integration and feature rulesets name no reviewers.
+
 ### Added — the board's Order field and issues on every repo (prayog-skills v3.0.0-rc.9.2)
 
 - A pin's board field of type `number` (prayog's `Order`: the signed plan's wave order, the fallback where a

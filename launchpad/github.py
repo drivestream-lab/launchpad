@@ -175,11 +175,23 @@ def app_id(gh: Any, slug: str) -> int:
     return int(got["id"])
 
 
+def team_id(gh: Any, org: str, slug: str) -> int:
+    got = (get(gh, f"/orgs/{org}/teams/{slug}") or {}).get("id")
+    if got is None:
+        raise ForgeError(f"team {slug!r} does not exist on {org} — create it, or fix the delivery file's deciders")
+    return int(got)
+
+
 def github_ruleset(gh: Any, org: str, rs: dict[str, Any]) -> dict[str, Any]:
-    """The manifest ruleset with its symbolic names resolved to GitHub ids."""
+    """The manifest ruleset with its symbolic names resolved to GitHub ids: each check's App, each required
+    reviewer's team."""
     rules = []
     for r in rs["rules"]:
         r = {**r, "parameters": dict(r["parameters"])} if "parameters" in r else dict(r)
+        if r["type"] == "pull_request" and r["parameters"].get("required_reviewers"):
+            r["parameters"]["required_reviewers"] = [
+                {"reviewer": {"id": team_id(gh, org, x["team"]), "type": "Team"}, "file_patterns": x["file_patterns"],
+                 "minimum_approvals": x["minimum_approvals"]} for x in r["parameters"]["required_reviewers"]]
         if r["type"] == "required_status_checks":
             r["parameters"]["required_status_checks"] = [
                 {"context": c["context"], "integration_id": app_id(gh, c["app"])}
