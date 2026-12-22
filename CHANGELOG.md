@@ -13,32 +13,33 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
-### Changed — signing is Approve (prayog-skills v3.0.0-rc.9.2): one check, posted by the evaluator's credential
+### Changed — minimal governance (prayog-skills v3.0.0-rc.9.2): one check, native approvals
 
-- Applies **`manifest_schema 2`** only: a pin of schema 1 is refused, naming the fix (raise the pin). Schema 2
-  adds two keys launchpad requires: `evaluator` (the one required check and the credential that posts it) and
-  `owned` (the paths the pin's render owns).
-- The setup file names the evaluator's credential: `evaluator: {credential: app, app: <slug>}` (the default) or
-  `{credential: token}`; it reaches the renderer in the setup facts. A setup file without it is refused.
-- `apply` and `add-repo` provision it per repo: an Environment that deploys from the default branch only (a pull
-  request's own workflow cannot use it), the App's id as its variable. They check the App exists, is installed on
-  the org with the permissions the pin declares, and reaches the repo, and that each declared secret is in the
-  Environment. A missing App or permission refuses the run before anything changes; a repo the App does not reach,
-  or whose secret is not stored, is refused by name (`refused: evaluator: … — <fix>`), its protection waits, and
-  the command exits 1. `status` shows the same lines as drift; `doctor` checks the App.
-- Each ruleset requires the evaluator's check from the App that posts it; a check whose manifest entry names no
-  App (a token credential) is required with no `integration_id`. A manifest that pins the check to another identity
-  is refused.
-- A tracked file the pin owns and no longer writes (a retired workflow, a removed issue form) is drift
+The pin's one required check runs on the workflow's own token in its own repo: launchpad provisions no credential
+for it. Approval is GitHub's own, set from what the pin declares.
+
+- Applies **`manifest_schema 2`** only: a pin of schema 1 is refused, naming the fix (raise the pin); a programme
+  whose pins mix schemas is refused. Schema 2 adds three keys launchpad requires: `owned`, `github.team_access` and
+  `github.workflow_permissions`; a manifest without one is refused, naming it.
+- `owned`: a tracked file the pin owns and no longer writes (a retired workflow, a removed issue form) is drift
   (`not declared`) and is removed in the content pull request; files it does not own are kept. A manifest that
   writes a file no `owned` glob covers is refused.
+- `github.team_access`: each team gets at least the permission the pin grants it on the repo (an approval counts
+  only from someone with write access). A higher grant in the setup file stays; a lower one, or a team the setup
+  file does not declare, is refused naming the fix; a permission launchpad does not know refuses the manifest.
+  Live drift either way is named by `status` and set by `apply`.
+- `github.workflow_permissions`: the repo's Actions workflow permissions the pin names (a workflow's token may not
+  approve pull requests) are set by `apply` and their drift named by `status`; `doctor` notes an org whose own
+  setting differs.
+- The rulesets' review settings — one approval, by someone other than the last pusher, stale approvals dismissed,
+  up to date, merge commits only, no bypass — are applied as the pin declares them, like every ruleset field; a
+  loosened live value is drift and `apply` restores it (now tested setting by setting).
 
 ### Removed — the org secret
 
-- The `secret` manual step: launchpad no longer reads the org secret the policy checks read the teams with
-  (`read:org`), nor a repo secret of that name. The evaluator's credential replaces it.
-- The fine-grained token's organization Secrets read (`org add`, `doctor`); it reads the org's App installations
-  instead (organization Administration: read). Repository Environments: read and write is added.
+- The `secret` manual step: launchpad no longer reads the org secret the old policy checks read the teams with
+  (`read:org`), nor a repo secret of that name.
+- The fine-grained token's organization Secrets read (`org add`, `doctor`): it reads the org's teams only.
 - An unused test helper (`World.seen`).
 
 ### Removed
