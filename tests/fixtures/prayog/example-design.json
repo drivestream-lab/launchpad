@@ -92,7 +92,7 @@
   {
    "name": "hold",
    "color": "D73A4A",
-   "description": "pauses the item; skills check it at start and before each forge action; on a pull request it blocks the merge"
+   "description": "pauses the item: skills check it at start and before each forge action; it blocks a PR's merge"
   }
  ],
  "board": {
