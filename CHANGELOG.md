@@ -13,6 +13,8 @@ Pick `<tag>` from the latest section below or [GitHub Releases](https://github.c
 
 ## [Unreleased]
 
+## [0.5.42-rc.7] — 2026-12-22
+
 ### Added — the board's `ready` Status (prayog-skills v3.0.0-rc.9.2)
 
 - The pin's board states carry `ready` (a planned task a builder may claim) after `planned`; apply adds it to the

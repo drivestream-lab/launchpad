@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "launchpad"
-version = "0.5.42rc6"
+version = "0.5.42rc7"
 description = "Sets up a prayog-skills programme and applies what each repo's pinned prayog declares"
 readme = "README.md"
 license = { text = "MIT" }
